@@ -501,10 +501,11 @@ export class Game {
         // map view: the game is paused and the mouse scrubs the camera over the level
         if (input.hit('mapview') && !this.dialog) this.toggleMapView();
         if (this.mapView) {
-          if (input.hit('pause') || input.hit('back')) this.toggleMapView();
+          if (input.hit('pause') || input.hit('back') || input.hit('dodge')) this.toggleMapView();
           else this.updateMapView(dt);
           break;
         }
+        if (this.paused && input.hit('dodge')) { this.paused = false; break; } // Space resumes (without rolling)
         if (input.hit('pause') || (input.hit('back') && !this.dialog)) this.paused = !this.paused;
         if (this.paused) break;
         if (this.dialog) this.updateDialog();
@@ -1590,25 +1591,25 @@ export class Game {
           h.quest = { need: this.questNeed, got: 0 };
           this.changed();
           this.say(this.questNeed
-            ? `Take down ${this.questNeed} of their troops anywhere in this level. Come back and I will give you my best find, and you can bust me out.`
+            ? `Take down ${this.questNeed} of their troops anywhere in this level. Come back and I will give you my best find, and you can bust me out. Or pay the guards off, if you have the scrap.`
             : 'The guards fled already. Just get me out of here!');
         },
       });
     } else if (h.quest.got < h.quest.need) {
       opts.push({ label: `Job: ${h.quest.got}/${h.quest.need} troops`, fn: () => this.say('Still guards out there. I can hear their boots.') });
+    }
+    if (h.quest && h.quest.got >= h.quest.need) {
+      opts.push({ label: 'Free them and recruit', fn: () => this.freeHostage() });
     } else {
+      // the other way out: skip the job and pay the guards off (a big scrap sink)
+      const cost = this.ransom();
       opts.push({
-        label: 'Free them and recruit',
+        label: `Buy their freedom (${cost} scrap)`,
         fn: () => {
-          h.state = 'free';
-          run.companions.push(d.id);
-          this.followers.push({ id: d.id, x: h.x + 4, y: h.y });
-          this.player.hp = this.maxHp;
-          this.changed();
-          this.spawnPickup({ kind: 'gun', gun: rollGun({ level: run.level + 2, luck: this.luck, minClass: 'rifle' }) }, h.x + 12, h.y);
-          this.burst(h.x + 12, h.y + 10, '#ffd23f', 20, 120);
-          sfx('rare');
-          this.say(`${d.name} joins your band! Your luck improves and your hearts are restored.`);
+          if (run.scrap < cost) return this.say(`The guards want ${cost} scrap for my cage key. You have ${run.scrap}. Or take down their troops instead.`);
+          run.scrap -= cost;
+          this.log(`You paid ${cost} scrap for ${d.name}'s freedom.`, '#ffd23f');
+          this.freeHostage();
         },
       });
     }
@@ -1618,6 +1619,24 @@ export class Game {
       : `Psst! Over here! I'm ${d.name} the ${d.kind}. They have kept me in this cage for years.`;
     this.setDialog({ text: greet, speak: !h.greeted, options: opts, sel: 0 });
     h.greeted = true;
+  }
+
+  // Scrap to buy a hostage out instead of doing their job; rises with depth.
+  ransom() {
+    return 30 + 10 * this.run.level;
+  }
+
+  freeHostage() {
+    const h = this.hostage, d = h.data, run = this.run;
+    h.state = 'free';
+    run.companions.push(d.id);
+    this.followers.push({ id: d.id, x: h.x + 4, y: h.y });
+    this.player.hp = this.maxHp;
+    this.changed();
+    this.spawnPickup({ kind: 'gun', gun: rollGun({ level: run.level + 2, luck: this.luck, minClass: 'rifle' }) }, h.x + 12, h.y);
+    this.burst(h.x + 12, h.y + 10, '#ffd23f', 20, 120);
+    sfx('rare');
+    this.say(`${d.name} joins your band! Your luck improves and your hearts are restored.`);
   }
 
   // What a hostage will trade for scrap: a gun, ammo for the gun in hand, or an extended magazine.
@@ -1698,7 +1717,7 @@ export class Game {
       if (this.state === 'clear') this.drawClear();
       if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [`${this.run.lives} lives left`] : []);
       if (this.mapView) this.drawMapView();
-      if (this.paused) this.panel('Paused', ['P or Esc to resume', 'Tab or click the minimap for the map', 'M to mute']);
+      if (this.paused) this.panel('Paused', ['Space, P or Esc to resume', 'Tab or click the minimap for the map', 'M to mute']);
     }
     ctx.restore();
   }
@@ -1793,7 +1812,7 @@ export class Game {
     drawCentered(ctx, 'MAP - PAUSED. MOVE THE MOUSE TO LOOK AROUND', W / 2, 3, '#ffd23f');
     ctx.fillStyle = 'rgba(16,6,18,0.8)';
     ctx.fillRect(0, HPX - 12, W, 12);
-    drawCentered(ctx, 'CLICK THE MAP OR PRESS TAB / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
+    drawCentered(ctx, 'CLICK THE MAP OR PRESS SPACE / TAB / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
   }
 
   drawWorld() {
