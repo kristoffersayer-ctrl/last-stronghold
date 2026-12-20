@@ -24,8 +24,15 @@ export const CH = 10; // room height in tiles (including one wall)
 const SOLID = [0, 1, 1, 1, 1, 0, 0, 1, 1];
 export const isSolid = (c) => SOLID[c] === 1;
 
+// Level size is set by play time: about 3-4 minutes a level in phase 1
+// (levels 1-3), and roughly a minute more each phase after that. ROOMS_*
+// is the total number of rooms; you usually see about half of them.
+export const ROOMS_AT_LEVEL_1 = 36;
+export const ROOMS_PER_LEVEL = 5;
 export function levelSize(level) {
-  return { cx: Math.min(166, 9 + 3 * (level - 1)), cy: Math.min(200, 7 + Math.floor(2.5 * (level - 1))) };
+  const rooms = Math.min(1600, ROOMS_AT_LEVEL_1 + ROOMS_PER_LEVEL * (level - 1));
+  const cx = Math.min(166, Math.round(Math.sqrt(rooms * 1.4)));
+  return { cx, cy: Math.max(4, Math.min(200, Math.round(rooms / cx))) };
 }
 
 // Hand-made room interiors (11 x 9, rows 1..9 of a room). Columns 5-6 stay
@@ -127,7 +134,7 @@ export function buildLevel(seed, level) {
   const onPath = new Set(path);
 
   // Locked gates along the main path, each with its key in a side branch.
-  const gateCount = Math.min(1 + Math.floor((level - 1) / 2), 4);
+  const gateCount = Math.min(1 + Math.floor((level - 1) / 4), 3);
   const gates = [];
   const used = new Set([start, exit]);
   for (let g = 0; g < gateCount; g++) {
@@ -227,7 +234,7 @@ export function buildLevel(seed, level) {
       const farRoom = near === a ? b : a;
       const high = b === a + 1 && !gate && !plug && !used.has(near) && groupOf[a] < 0 && groupOf[b] < 0 && near !== hostageCell && !buildRooms.has(near)
         && farRoom !== exit && farRoom !== hostageCell
-        && buildRooms.size < 2 + level && rng.chance(onPath.has(a) && onPath.has(b) ? 0.3 : 0.05);
+        && buildRooms.size < 2 + level && rng.chance(onPath.has(a) && onPath.has(b) ? 0.45 : 0.06);
       if (high) {
         const side = near === a ? 1 : -1;
         buildRooms.set(near, side);

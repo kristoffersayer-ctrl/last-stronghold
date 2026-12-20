@@ -1021,6 +1021,11 @@ export class Game {
       } else if (state.mag <= 0) p.burst = 0;
       return;
     }
+    // an empty magazine reloads by itself as long as you have rounds left
+    if (state.mag <= 0 && (run.ammo[run.gun] || 0) > 0) {
+      this.startReload();
+      return;
+    }
     if (!this.shooting || p.shootCd > 0 || p.climb || p.dodgeT > 0) return;
     if (state.mag <= 0) {
       if ((run.ammo[run.gun] || 0) > 0) this.startReload();
