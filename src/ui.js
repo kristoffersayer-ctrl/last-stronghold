@@ -15,6 +15,18 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const MAX_LOG = 80;
 
+// Options > Display > Appearance. Each look sets the page colours (index.html) and the minimap's.
+export const LOOKS = {
+  gray: { name: 'Dark gray', swatch: '#30302e', map: { bg: '#1f1e1d', unseen: '#3d3d3a', room: '#8a8984' } },
+  purple: { name: 'Purple', swatch: '#300a22', map: { bg: '#1a0714', unseen: '#4a2f48', room: '#8a6a88' } },
+};
+const lookNow = () => LOOKS[document.documentElement.dataset.look] || LOOKS.gray;
+function setLook(id) {
+  if (!LOOKS[id]) return;
+  document.documentElement.dataset.look = id;
+  try { localStorage.setItem('ls-look', id); } catch { /* storage blocked: the look lasts until reload */ }
+}
+
 export class UI {
   constructor(game) {
     this.g = game;
@@ -122,6 +134,8 @@ export class UI {
     if (act === 'equip') g.switchGun(GUNS[+i].id);
     if (act === 'wear') g.wearSpare(+i);
     if (act === 'mute') this.muted = toggleMute();
+    if (act === 'display' || act === 'options') this.optView = act === 'display' ? 'display' : null;
+    if (act === 'look') { setLook(i); this.mapDirty = true; }
     if (act === 'quit') {
       if (this.confirmQuit) { g.state = 'title'; g.setDialog(null); this.confirmQuit = false; this.log('You retreat to the title screen.'); }
       else this.confirmQuit = true;
@@ -224,7 +238,14 @@ export class UI {
       ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Switch gun', '1-8 or wheel'], ['Reload · Semi/burst', 'R · V'],
       ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk', 'E'], ['Map · Pause · Mute', 'M · P · N'],
     ];
-    return `<div class="row tight"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
+    if (this.optView === 'display') {
+      const cur = document.documentElement.dataset.look || 'gray';
+      const looks = Object.entries(LOOKS).map(([id, l]) => `<button data-act="look" data-i="${id}" class="${id === cur ? 'on' : ''}"><span class="swatch" style="background:${l.swatch}"></span>${l.name}${id === cur ? ' ✓' : ''}</button>`).join('');
+      return `<div class="row tight"><button data-act="options">← Back</button></div>
+        <p class="label">Appearance</p><p class="muted small">Colours of the panels around the game screen.</p>
+        <div class="looks">${looks}</div>`;
+    }
+    return `<div class="row tight"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button><button data-act="display">Display</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }
@@ -263,7 +284,8 @@ export class UI {
     else { cx = ((g.player.x + 5) / TILE / CW) * s; cy = ((g.player.y + 7) / TILE / CH) * s; }
     const ox = mw <= W ? Math.floor((W - mw) / 2) : Math.round(Math.min(0, Math.max(W - mw, W / 2 - cx)));
     const oy = mh <= H ? Math.floor((H - mh) / 2) : Math.round(Math.min(0, Math.max(H - mh, H / 2 - cy)));
-    c.fillStyle = '#1a0714';
+    const mc = lookNow().map;
+    c.fillStyle = mc.bg;
     c.fillRect(0, 0, W, H);
     const box = Math.max(1, s - 1);
     const c0 = Math.max(0, Math.floor(-ox / s)), c1 = Math.min(cols - 1, Math.ceil((W - ox) / s));
@@ -272,7 +294,7 @@ export class UI {
       for (let rx = c0; rx <= c1; rx++) {
         const i = ry * cols + rx, seen = g.visited[i];
         if (!seen && !g.hasMap) continue;
-        c.fillStyle = !seen ? '#4a2f48' : i === lvl.exitCell ? '#ffd23f' : i === lvl.hostageCell ? '#9cf0a0' : i === lvl.startCell ? '#ffffff' : '#8a6a88';
+        c.fillStyle = !seen ? mc.unseen : i === lvl.exitCell ? '#ffd23f' : i === lvl.hostageCell ? '#9cf0a0' : i === lvl.startCell ? '#ffffff' : mc.room;
         // big rooms: close the gap to the next cell of the same room
         const same = (j) => g.groupOf && g.groupOf[i] >= 0 && g.groupOf[i] === g.groupOf[j];
         c.fillRect(ox + rx * s, oy + ry * s, rx + 1 < cols && same(i + 1) ? s : box, ry + 1 < rows && same(i + cols) ? s : box);

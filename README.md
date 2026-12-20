@@ -78,12 +78,14 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 
 - **Your band.** Freed prisoners crawl up to a small icon in the top-left corner instead of following you around, and each one freed is worth 3 score. The band starts empty again at the start of each phase.
 - **Hostages.** You can talk to them, trade scrap for a gun, ammo or an extended magazine, take a small job (take down a few troops), or skip the job and buy their freedom with scrap (30 + 10 per level), then recruit them.
+- **Armour you can see.** Every piece shows on your animal. Tactical is dark kit with a small night-vision helmet; Standard Issue is an olive trooper helmet, field jacket and belt; Heavy is a juggernaut helmet and flak vest, a pixel bulkier than the others (looks only; your hitbox doesn't change). A full set adds a small touch: Tactical flips the goggles down and they glow green, Standard Issue adds a back radio with a blinking light, Heavy adds pauldrons and boots that thump up dust.
+- **Appearance.** Options > Display > Appearance switches the panels around the game between Dark gray (default) and Purple. The choice is saved in the browser.
 - **Bright to dark.** Level 1 is sunlit sandstone. By level 6 it is a dim, burning keep.
 - **Layout.** The screen is set out like an old-school online RPG: a game log and dialogue box under the screen, and a side panel with Pack, Gear, Skills and Options. A status box shows a minimap of the rooms you have explored; scroll over it to zoom in (up to x6) and move the mouse over it to scrub across the rooms; click it (or press Tab) to pause and scrub the big screen across the level. Rooms you haven't visited stay dark.
 
 ## Dev menu
 
-Press **D** on the title screen and type the password to open a dev menu. W/S picks a line, A/D changes it (phase, stop on the world map, animal) and Enter starts there, with the earlier stops of that phase already cleared. The password is stored only as a hash in `src/game.js`, but the code is public, so it only keeps casual players out.
+Press **D** on the title screen and type the password to open a dev menu. W/S picks a line, A/D changes it (phase, stop on the world map, animal) and Enter starts there, with the earlier stops of that phase already cleared. In a run started from the dev menu, **P** toggles free roam (fly through the walls inside the level with WASD, hold Space to go faster; the outer border still stops you) and **I** toggles invincibility. Esc still pauses. The password is stored only as a hash in `src/game.js`, but the code is public, so it only keeps casual players out.
 
 ## Code map
 

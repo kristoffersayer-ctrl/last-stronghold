@@ -43,7 +43,8 @@ function outline(c, x, color = OUTLINE) {
 // ---------------------------------------------------------------- critters
 
 // frame: 0 idle, 1 run A, 2 run B, 3 jump. Facing right, 24x24, feet at y 23.
-export function drawCritter(look, frame, gun = true) {
+// gear: worn armour, { head, body, legs, feet } set ids plus full (the set id when all four match).
+export function drawCritter(look, frame, gun = true, gear = null) {
   const [c, x] = makeCanvas(24, 24);
   const { R, D } = painter(x);
   const { fur, dark, belly } = look;
@@ -66,12 +67,16 @@ export function drawCritter(look, frame, gun = true) {
     R(lx, ly + lh - 1, look.bigFeet ? 4 : 3, 1, dark);
   }
 
+  if (gear) drawGearLower(R, gear, legs, look);
+
   // body
   R(9, 13 + by, 6, 1, fur);
   R(8, 14 + by, 8, 5 - by, fur);
   R(9, 19, 6, 1, fur);
   R(12, 15 + by, 3, 4, belly);
   if (look.stripes) { R(9, 15, 1, 3, dark); R(11, 14, 1, 2, dark); }
+
+  if (gear?.body) KIT[gear.body].body(R);
 
   // head
   D(13, 8 + by, 5, fur);
@@ -96,6 +101,9 @@ export function drawCritter(look, frame, gun = true) {
   R(15, 7 + by, 2, 2, '#18121e');
   R(15, 7 + by, 1, 1, '#ffffff');
 
+  if (gear?.head) KIT[gear.head].head(R, by, gear.full === gear.head);
+  if (gear?.full) KIT[gear.full].extra?.(R);
+
   if (gun) {
     R(13, 15, 4, 2, dark);
     R(16, 14, 6, 3, '#4a4f5a');
@@ -107,6 +115,83 @@ export function drawCritter(look, frame, gun = true) {
   }
   outline(c, x);
   return c;
+}
+
+// ---------------------------------------------------------------- worn armour
+// How each set looks on the player, piece by piece (24x24 critter space, facing right).
+//   Tactical: dark kit with a little night-vision helmet (full set: goggles down, lens glows)
+//   Standard Issue: olive trooper helmet, field jacket, belt (full set: back radio, blinking light)
+//   Heavy: juggernaut helmet and flak vest, a pixel bulkier everywhere (full set: big pauldrons)
+// Glows, blinks and footstep dust are drawn live in game.js (drawGearFx); GEAR_FX gives their spots.
+const K = {
+  tactical: { base: '#262a31', mid: '#3a404c', light: '#555d6e', lens: '#7dff9a', dim: '#2f6a40', boot: '#16181c' },
+  standard: { base: '#5f6e3a', mid: '#46542a', light: '#8fa05a', tan: '#c8b98a', belt: '#3a3424', boot: '#3a2a1c' },
+  heavy: { base: '#6d7482', mid: '#4a505e', light: '#a4acbd', plate: '#c9ced8', dark: '#30343e', boot: '#2a2d35' },
+};
+export const GEAR_FX = {
+  tactical: { lens: [18, 7] }, // goggle lens (add the look's by)
+  standard: { light: [5, 4] }, // radio antenna tip
+  heavy: {},
+};
+const KIT = {
+  tactical: {
+    head: (R, by, full) => {
+      const k = K.tactical;
+      R(8, 3 + by, 10, 1, k.base); R(7, 4 + by, 12, 2, k.base); R(9, 3 + by, 4, 1, k.light); R(8, 6 + by, 2, 2, k.mid);
+      R(15, 2 + by, 2, 2, k.mid); // goggle mount
+      if (full) { R(15, 6 + by, 4, 3, k.boot); R(19, 6 + by, 1, 2, k.mid); R(18, 7 + by, 1, 1, k.lens); }
+      else { R(15, 0 + by, 4, 2, k.boot); R(18, 0 + by, 1, 1, k.dim); }
+    },
+    body: (R) => {
+      const k = K.tactical;
+      R(8, 13, 8, 6, k.base); R(10, 12, 2, 1, k.base); R(9, 14, 6, 1, k.mid);
+      R(9, 16, 2, 2, k.mid); R(12, 16, 2, 2, k.mid); R(14, 14, 1, 1, k.dim);
+    },
+    legs: (R, lx, ly, lh) => { const k = K.tactical; R(lx, ly, 2, lh - 1, k.base); R(lx, ly, 1, 1, k.mid); },
+    hips: (R) => R(9, 19, 6, 1, K.tactical.base),
+    feet: (R, lx, ly, lh, fw) => { const k = K.tactical; R(lx, ly + lh - 2, 2, 1, k.boot); R(lx, ly + lh - 1, fw, 1, k.boot); },
+  },
+  standard: {
+    head: (R, by) => {
+      const k = K.standard;
+      R(9, 2 + by, 8, 1, k.mid); R(8, 3 + by, 10, 2, k.base); R(7, 5 + by, 13, 1, k.mid);
+      R(10, 3 + by, 1, 1, k.light); R(13, 4 + by, 1, 1, k.light); R(16, 3 + by, 1, 1, k.light);
+      R(10, 6 + by, 1, 4, k.belt); // chin strap
+    },
+    body: (R) => {
+      const k = K.standard;
+      R(8, 13, 8, 6, k.base); R(12, 12, 3, 1, k.mid); R(9, 15, 2, 2, k.mid); R(13, 15, 2, 2, k.mid);
+      R(9, 14, 1, 1, k.tan); R(8, 18, 8, 1, k.belt); R(12, 18, 1, 1, k.tan);
+    },
+    legs: (R, lx, ly, lh) => { const k = K.standard; R(lx, ly, 2, lh - 1, k.base); R(lx + 1, ly, 1, 1, k.mid); },
+    hips: (R) => R(9, 19, 6, 1, K.standard.base),
+    feet: (R, lx, ly, lh, fw) => { const k = K.standard; R(lx, ly + lh - 2, 2, 1, k.boot); R(lx, ly + lh - 1, fw, 1, '#1e1610'); },
+    extra: (R) => { const k = K.standard; R(5, 13, 3, 4, k.mid); R(5, 13, 3, 1, k.light); R(5, 5, 1, 8, '#2b2e36'); }, // back radio + antenna
+  },
+  heavy: {
+    head: (R, by) => {
+      const k = K.heavy;
+      R(7, 2 + by, 12, 1, k.base); R(6, 3 + by, 14, 6, k.base); R(8, 3 + by, 6, 1, k.light);
+      R(15, 5 + by, 5, 4, k.mid); R(15, 6 + by, 5, 1, '#111318'); R(17, 6 + by, 1, 1, '#d8e0ff');
+      R(7, 4 + by, 1, 1, k.plate); R(7, 7 + by, 1, 1, k.plate); R(6, 9 + by, 9, 1, k.dark);
+    },
+    body: (R) => {
+      const k = K.heavy;
+      R(7, 12, 10, 8, k.base); R(9, 11, 7, 1, k.mid); R(8, 13, 8, 1, k.light);
+      R(8, 15, 8, 1, k.mid); R(8, 17, 8, 1, k.mid); R(10, 19, 5, 1, k.dark);
+      R(6, 12, 3, 3, k.mid); R(6, 12, 3, 1, k.light);
+    },
+    legs: (R, lx, ly, lh) => { const k = K.heavy; R(lx, ly, 3, lh - 1, k.base); R(lx, ly, 3, 1, k.light); },
+    hips: (R) => R(8, 19, 8, 1, K.heavy.mid),
+    extra: (R) => { const k = K.heavy; R(5, 11, 4, 4, k.mid); R(5, 11, 4, 1, k.plate); R(15, 12, 3, 2, k.mid); R(15, 12, 3, 1, k.plate); }, // pauldrons
+    feet: (R, lx, ly, lh, fw) => { const k = K.heavy; R(lx - 1, ly + lh - 2, 4, 1, k.boot); R(lx - 1, ly + lh - 1, fw + 2, 1, k.dark); R(lx + fw - 1, ly + lh - 2, 1, 1, k.light); },
+  },
+};
+
+function drawGearLower(R, gear, legs, look) {
+  const fw = look.bigFeet ? 4 : 3;
+  if (gear.legs) { KIT[gear.legs].hips(R); for (const [lx, ly, lh] of legs) KIT[gear.legs].legs(R, lx, ly, lh); }
+  if (gear.feet) for (const [lx, ly, lh] of legs) KIT[gear.feet].feet(R, lx, ly, lh, fw);
 }
 
 // Human guard. frame 0/1 walk, 2 aim.

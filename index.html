@@ -10,25 +10,27 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#14060f;--panel:#300a22;--edge:#5c3a2e;--hi:#8a6248;--ink:#ece2d0;--mute:#9a8a99;--gold:#ffd23f}
+:root{color-scheme:dark;--gold:#ffd23f;--bg:#1f1e1d;--frame:#262624;--panel:#30302e;--edge:#4a4945;--hi:#5e5d59;--inset:#3d3d3a;--btn:#3d3d3a;--btnhi:#4a4a46;--well:#262624;--doll:#2b2b29;--slotlbl:#8a8984;--ink:#f0eee6;--mute:#a6a39a}
+/* Options > Display > Appearance: dark gray is the default look; purple is the original one */
+:root[data-look=purple]{--bg:#14060f;--frame:#1d0a16;--panel:#300a22;--edge:#5c3a2e;--hi:#8a6248;--inset:#4a1d38;--btn:#4a1d38;--btnhi:#5e2647;--well:#22081a;--doll:#1d0616;--slotlbl:#7a5a6a;--ink:#ece2d0;--mute:#9a8a99}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.35 "Pixelify Sans",ui-monospace,monospace;display:flex;flex-direction:column;overflow:hidden;font-variant-ligatures:none}
 header{display:flex;gap:12px;align-items:baseline;padding:6px 16px 4px;justify-content:center;flex:none}
 h1{margin:0;font-size:24px;line-height:1.05;color:var(--gold);letter-spacing:1px}
 header span{color:var(--mute)}
-.frame{flex:1;min-height:0;margin:0 8px 8px;display:grid;grid-template-columns:minmax(0,1fr) 250px;grid-template-rows:minmax(0,1fr) 176px;gap:6px;padding:6px;background:#1d0a16;border:3px solid var(--edge);box-shadow:inset 0 0 0 1px var(--hi)}
-.box{background:var(--panel);border:2px solid var(--edge);box-shadow:inset 0 0 0 1px #4a1d38}
+.frame{flex:1;min-height:0;margin:0 8px 8px;display:grid;grid-template-columns:minmax(0,1fr) 250px;grid-template-rows:minmax(0,1fr) 176px;gap:6px;padding:6px;background:var(--frame);border:3px solid var(--edge);box-shadow:inset 0 0 0 1px var(--hi)}
+.box{background:var(--panel);border:2px solid var(--edge);box-shadow:inset 0 0 0 1px var(--inset)}
 #play{padding:0;line-height:0;overflow:hidden;min-height:200px}
 #screen{width:100%;height:100%}
 canvas{display:block;cursor:crosshair;image-rendering:pixelated;image-rendering:crisp-edges;background:#000}
 #side{display:flex;flex-direction:column;overflow:hidden}
 nav{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:2px solid var(--edge)}
-button{font:inherit;color:var(--ink);background:#4a1d38;border:1px solid var(--edge);padding:6px 8px;cursor:pointer;min-height:32px}
-button:hover{background:#5e2647}
+button{font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--edge);padding:6px 8px;cursor:pointer;min-height:32px}
+button:hover{background:var(--btnhi)}
 button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 nav button{border:0;border-right:1px solid var(--edge);background:transparent;font-size:13px;padding:8px 2px}
-nav button.on{background:#4a1d38;color:var(--gold)}
+nav button.on{background:var(--btn);color:var(--gold)}
 #tab-body{padding:10px;overflow:auto;flex:1}
 p{margin:0 0 4px}
 .muted{color:var(--mute)}
@@ -37,15 +39,15 @@ p{margin:0 0 4px}
 .tier{font-size:13px}
 .ability{color:#9cf0a0}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
-.slot{aspect-ratio:1;display:grid;place-items:center;background:#22081a;border:1px solid var(--c,#4a1d38);padding:0;min-height:0}
+.slot{aspect-ratio:1;display:grid;place-items:center;background:var(--well);border:1px solid var(--c,var(--inset));padding:0;min-height:0}
 .slot.on{outline:2px solid var(--gold)}
 .slot{position:relative}
 .slot img{width:60%;image-rendering:pixelated}
-.slot small{position:absolute;left:3px;top:1px;font-size:11px;color:var(--c,#7a5a6a)}
+.slot small{position:absolute;left:3px;top:1px;font-size:11px;color:var(--c,var(--slotlbl))}
 .slot.empty{opacity:.45}
 .guns .slot{aspect-ratio:auto;height:30px}
 .guns .slot img{width:auto;height:auto;transform:scale(1.6)}
-.doll{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(4,38px);grid-template-areas:". head ." "gun body tbd" ". legs ." ". feet .";gap:5px;justify-content:center;padding:6px 0;margin-bottom:6px;background:#1d0616;border:1px solid var(--edge)}
+.doll{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(4,38px);grid-template-areas:". head ." "gun body tbd" ". legs ." ". feet .";gap:5px;justify-content:center;padding:6px 0;margin-bottom:6px;background:var(--doll);border:1px solid var(--edge)}
 .doll .slot{aspect-ratio:auto;padding-top:9px}
 .gslot img{width:auto;transform:scale(1.5)}
 .spares .slot{aspect-ratio:auto;height:34px}
@@ -60,12 +62,16 @@ p{margin:0 0 4px}
 .detail{margin-top:10px}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 table{border-collapse:collapse;width:100%;margin-top:6px}
-td{padding:2px 0;border-bottom:1px solid #4a1d38}
+td{padding:2px 0;border-bottom:1px solid var(--inset)}
 td+td{text-align:end;color:var(--gold)}
 .keys td+td{color:var(--ink)}
 .keys{font-size:12px;margin-top:2px}
 .keys td{padding:1px 0}
 .row.tight{margin-top:0}
+.looks{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.looks button{display:flex;align-items:center;gap:8px;text-align:left}
+.looks button.on{border-color:var(--gold);color:var(--gold)}
+.swatch{width:28px;height:16px;border:1px solid #000;flex:none}
 .row.tight button{flex:1;min-height:26px;padding:3px 6px;font-size:13px}
 .band{list-style:none;margin:4px 0 0;padding:0}
 .band li{display:flex;gap:6px;align-items:center}
@@ -92,7 +98,7 @@ td+td{text-align:end;color:var(--gold)}
 .skill{margin-top:5px}
 .skill .small{font-size:11px;line-height:1.2}
 .skill p{display:flex;justify-content:space-between;margin:0}
-.bar{height:6px;background:#22081a;border:1px solid #4a1d38;margin:2px 0}
+.bar{height:6px;background:var(--well);border:1px solid var(--inset);margin:2px 0}
 .bar i{display:block;height:100%}
 #touch{display:none;gap:8px;padding:10px;width:100%;justify-content:space-between}
 #touch div{display:flex;gap:8px}
@@ -100,6 +106,7 @@ td+td{text-align:end;color:var(--gold)}
 @media (pointer:coarse){#touch{display:flex}}
 @media (max-width:759px){body{overflow:auto}.frame{grid-template-columns:1fr;grid-template-rows:60vh 140px auto auto}#side{min-height:260px}}
 </style>
+<script>try{document.documentElement.dataset.look=localStorage.getItem('ls-look')||'gray'}catch(e){document.documentElement.dataset.look='gray'}</script>
 </head>
 <body>
 <header><h1>Last Stronghold</h1><span>a tiny pixel shooter</span></header>

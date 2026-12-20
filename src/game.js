@@ -9,7 +9,7 @@ import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
 } from './loot.js';
 import {
-  makeCanvas, drawCritter, drawHuman, drawArmor, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
+  makeCanvas, drawCritter, GEAR_FX, drawHuman, drawArmor, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
 import { drawText, drawCentered, textWidth } from './font.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM } from './prices.js';
@@ -539,7 +539,12 @@ export class Game {
           break;
         }
         if (this.paused && input.hit('dodge')) { this.paused = false; break; } // Space resumes (without rolling)
-        if (input.hit('pause') || (input.hit('back') && !this.dialog)) this.paused = !this.paused;
+        if (this.run.dev && !this.paused && !this.dialog) {
+          // dev runs: P flies through inner walls, I toggles invincibility (Esc still pauses)
+          if (input.hit('pause')) this.devToggle('noclip');
+          if (input.hit('god')) this.devToggle('god');
+        } else if (input.hit('pause')) this.paused = !this.paused;
+        if (input.hit('back') && !this.dialog) this.paused = !this.paused;
         if (this.paused) break;
         if (this.dialog) this.updateDialog();
         else this.updatePlay(dt);
@@ -584,10 +589,99 @@ export class Game {
   }
 
   updatePlay(dt) {
-    const p = this.player, a = this.animal, fx = this.fx;
-    const speed = a.speed * fx.move, jump = a.jump * (1 + (fx.move - 1) * 0.5);
+    const p = this.player;
     const dir = (input.down('right') ? 1 : 0) - (input.down('left') ? 1 : 0);
     const upHeld = input.down('up'), downHeld = input.down('down');
+    const vy0 = p.vy, wasGround = p.onGround;
+    if (this.run.noclip) this.noclipMove(dt, dir, upHeld, downHeld);
+    else this.movePlayer(dt, dir, upHeld, downHeld);
+    this.heavySteps(dt, vy0, wasGround);
+
+    if (p.walked >= TILE * 8) {
+      this.addXp('agility', 1);
+      p.walked -= TILE * 8;
+    }
+    if (!this.run.noclip) this.updateDig(dt, dir, upHeld, downHeld);
+    if (input.hit('place')) this.placeDirt();
+    else if (input.down('place') && mouse.right) this.placeDirt(true);
+    if (input.hit('fmj')) this.armFmj();
+
+    this.updateAim();
+    this.updateGun(dt);
+    p.inv -= dt;
+
+    // map exploration
+    const cell = Math.floor((p.y + 7) / TILE / CH) * this.lvl.cols + Math.floor((p.x + 5) / TILE / CW);
+    if (cell >= 0 && cell < this.visited.length && !this.visited[cell]) {
+      this.visited[cell] = 1;
+      if (this.groupOf[cell] >= 0) for (const c of this.lvl.groups[this.groupOf[cell]]) this.visited[c] = 1;
+      this.ui && (this.ui.mapDirty = true);
+    }
+    this.cell = cell;
+
+    this.updateInteractions();
+    this.updateEnemies(dt);
+    this.updateFx(dt);
+
+    this.followers.forEach((f, i) => {
+      const tx = p.x - p.face * 16 * (i + 1), ty = p.y - 10;
+      f.vx = (tx - f.x) * 5;
+      f.x += f.vx * dt;
+      f.y += (ty - f.y) * Math.min(1, dt * 5);
+      f.face = p.face;
+    });
+
+    const tx = p.x + p.w / 2 - W / 2 + p.face * 30;
+    const ty = p.y + p.h / 2 - HPX / 2 + (downHeld && p.onGround ? 50 : 0);
+    this.camX += (tx - this.camX) * Math.min(1, dt * 6);
+    this.camY += (ty - this.camY) * Math.min(1, dt * 6);
+    this.camX = Math.max(0, Math.min(this.worldW - W, this.camX));
+    this.camY = Math.max(0, Math.min(this.worldH - HPX, this.camY));
+    if (this.banner) this.banner.t -= dt;
+  }
+
+  devToggle(what) {
+    const run = this.run, p = this.player;
+    run[what] = !run[what];
+    if (what === 'noclip' && !run.noclip) this.unstick();
+    if (what === 'noclip') p.vx = p.vy = 0;
+    this.log(`Dev: ${what === 'noclip' ? 'free roam' : 'invincible'} ${run[what] ? 'on' : 'off'}.`, '#7fd8ff');
+    sfx('select');
+  }
+
+  // After free roam, step out of any wall: the nearest open spot the player fits in.
+  unstick() {
+    const p = this.player;
+    const fits = (x, y) => [x + 0.5, x + p.w - 0.5].every((px) => [y + 0.5, y + p.h / 2, y + p.h - 0.5].every((py) => !this.solidAt(px, py)));
+    if (fits(p.x, p.y)) return;
+    for (let r = 1; r < 40; r++)
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = Math.floor((p.x + p.w / 2) / TILE + dx) * TILE + (TILE - p.w) / 2;
+          const y = Math.floor((p.y + p.h) / TILE + dy) * TILE - p.h;
+          if (fits(x, y)) { p.x = x; p.y = y; return; }
+        }
+  }
+
+  // Dev free-roam (P): fly through the walls inside the level, but never past its rock border.
+  noclipMove(dt, dir, upHeld, downHeld) {
+    const p = this.player, sp = input.down('dodge') ? 420 : 200;
+    p.climb = false;
+    p.duck = false;
+    p.h = PH;
+    p.vx = dir * sp;
+    p.vy = ((downHeld ? 1 : 0) - (upHeld ? 1 : 0)) * sp;
+    if (dir) p.face = dir;
+    p.x = Math.max(TILE, Math.min(this.worldW - TILE - p.w, p.x + p.vx * dt));
+    p.y = Math.max(TILE, Math.min(this.worldH - TILE - p.h, p.y + p.vy * dt));
+    p.onGround = false;
+  }
+
+  // Normal movement: walking, jumping, ladders, ducking and the dodge roll.
+  movePlayer(dt, dir, upHeld, downHeld) {
+    const p = this.player, a = this.animal, fx = this.fx;
+    const speed = a.speed * fx.move, jump = a.jump * (1 + (fx.move - 1) * 0.5);
     const ptx = Math.floor((p.x + p.w / 2) / TILE);
     const midTy = Math.floor((p.y + p.h / 2) / TILE);
     const footTy = Math.floor((p.y + p.h + 1) / TILE);
@@ -753,48 +847,6 @@ export class Game {
       this.moveBody(p, dt);
       p.walked += Math.abs(p.x - x0);
     }
-
-    if (p.walked >= TILE * 8) {
-      this.addXp('agility', 1);
-      p.walked -= TILE * 8;
-    }
-    this.updateDig(dt, dir, upHeld, downHeld);
-    if (input.hit('place')) this.placeDirt();
-    else if (input.down('place') && mouse.right) this.placeDirt(true);
-    if (input.hit('fmj')) this.armFmj();
-
-    this.updateAim();
-    this.updateGun(dt);
-    p.inv -= dt;
-
-    // map exploration
-    const cell = Math.floor((p.y + 7) / TILE / CH) * this.lvl.cols + Math.floor((p.x + 5) / TILE / CW);
-    if (cell >= 0 && cell < this.visited.length && !this.visited[cell]) {
-      this.visited[cell] = 1;
-      if (this.groupOf[cell] >= 0) for (const c of this.lvl.groups[this.groupOf[cell]]) this.visited[c] = 1;
-      this.ui && (this.ui.mapDirty = true);
-    }
-    this.cell = cell;
-
-    this.updateInteractions();
-    this.updateEnemies(dt);
-    this.updateFx(dt);
-
-    this.followers.forEach((f, i) => {
-      const tx = p.x - p.face * 16 * (i + 1), ty = p.y - 10;
-      f.vx = (tx - f.x) * 5;
-      f.x += f.vx * dt;
-      f.y += (ty - f.y) * Math.min(1, dt * 5);
-      f.face = p.face;
-    });
-
-    const tx = p.x + p.w / 2 - W / 2 + p.face * 30;
-    const ty = p.y + p.h / 2 - HPX / 2 + (downHeld && p.onGround ? 50 : 0);
-    this.camX += (tx - this.camX) * Math.min(1, dt * 6);
-    this.camY += (ty - this.camY) * Math.min(1, dt * 6);
-    this.camX = Math.max(0, Math.min(this.worldW - W, this.camX));
-    this.camY = Math.max(0, Math.min(this.worldH - HPX, this.camY));
-    if (this.banner) this.banner.t -= dt;
   }
 
   // Stand back up from a duck, if there is headroom (or always, when forced).
@@ -1155,7 +1207,7 @@ export class Game {
 
   hurt(amount) {
     const p = this.player;
-    if (p.inv > 0) return;
+    if (p.inv > 0 || this.run.god) return;
     if (Math.random() < this.fx.block) {
       p.inv = 0.5;
       this.popup('Blocked', p.x + 5, p.y - 8, '#6fb6ff');
@@ -1881,6 +1933,53 @@ export class Game {
   }
 
   // An animal with its current weapon in its paws.
+  // The player's four frames wearing their current armour (built once per outfit).
+  playerFrames() {
+    const w = this.run?.worn || {}, a = this.animal || ANIMALS[this.run?.animal ?? this.sel];
+    if (!SLOTS.some((k) => w[k])) return this.sprites.animals[a.id];
+    const full = gearStats(w).full;
+    const key = `${a.id}|${SLOTS.map((k) => w[k] || '-').join(',')}`;
+    this.outfits ??= new Map();
+    if (!this.outfits.has(key)) this.outfits.set(key, [0, 1, 2, 3].map((f) => drawCritter(a.look, f, false, { ...w, full })));
+    return this.outfits.get(key);
+  }
+
+  // Small live touches for a full set: the tactical goggle glow and the radio's blinking light.
+  // (x, y): where the 24x24 sprite was drawn; flip when facing left.
+  drawGearFx(x, y, flip) {
+    const full = this.gear?.full, ctx = this.ctx, t = this.t;
+    if (!full) return;
+    const at = ([px, py]) => [Math.round(flip ? x + 23 - px : x + px), Math.round(y + py)];
+    if (full === 'tactical') {
+      const [lx, ly] = at(GEAR_FX.tactical.lens);
+      ctx.globalAlpha = 0.25 + 0.2 * Math.sin(t * 5);
+      ctx.fillStyle = '#7dff9a';
+      ctx.fillRect(lx - 1, ly - 1, 3, 3);
+      ctx.globalAlpha = 0.12;
+      ctx.fillRect(flip ? lx - 7 : lx + 2, ly - 1, 5, 3); // a faint beam ahead of the lens
+      ctx.globalAlpha = 1;
+    } else if (full === 'standard' && Math.floor(t * 2) % 2) {
+      const [lx, ly] = at(GEAR_FX.standard.light);
+      ctx.fillStyle = '#ff4040';
+      ctx.fillRect(lx, ly, 1, 1);
+      ctx.globalAlpha = 0.3;
+      ctx.fillRect(lx - 1, ly - 1, 3, 3);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // Heavy full set: dust thumps out of the boots on landings and every couple of steps.
+  heavySteps(dt, vy0, wasGround) {
+    const p = this.player;
+    if (this.gear?.full !== 'heavy' || this.run.noclip) return;
+    const puff = (n) => {
+      for (let i = 0; i < n; i++) this.particles.push({ x: p.x + 5 + rnd(-6, 6), y: p.y + p.h - 2, vx: rnd(-30, 30), vy: rnd(-25, -5), t: rnd(0.2, 0.4), color: '#b8b0a0' });
+    };
+    if (p.onGround && !wasGround && vy0 > 220) puff(6);
+    p.stepT = p.onGround ? (p.stepT || 0) + Math.abs(p.vx) * dt : 0;
+    if (p.stepT > 26) { p.stepT = 0; puff(2); }
+  }
+
   critter(frames, frame, x, y, flip, weapon, scale = 1, aim = null) {
     this.sprite(frames[frame], x, y, flip, scale);
     if (!weapon) return;
@@ -2122,7 +2221,9 @@ export class Game {
         ctx.translate(0, -feet);
       }
       const gun = p.climb || p.dodgeT > 0 ? null : this.run.gun;
-      this.critter(S.animals[this.animal.id], p.dodgeT > 0 ? 3 : fr, p.x + 5 - 12, (p.duck ? feet : p.y + p.h) - 24, p.face < 0, gun, 1, this.aim ?? (p.face > 0 ? 0 : Math.PI));
+      const sx = p.x + 5 - 12, sy = (p.duck ? feet : p.y + p.h) - 24;
+      this.critter(this.playerFrames(), p.dodgeT > 0 ? 3 : fr, sx, sy, p.face < 0, gun, 1, this.aim ?? (p.face > 0 ? 0 : Math.PI));
+      if (p.dodgeT <= 0) this.drawGearFx(Math.round(sx), Math.round(sy), p.face < 0);
       ctx.restore();
     }
     for (const b of this.bullets) {
@@ -2293,6 +2394,10 @@ export class Game {
       ctx.globalAlpha = 1;
     }
     if (this.dialog) drawCentered(ctx, 'Talking: choose in the box below', W / 2, HPX - 12, '#ffd23f');
+    if (run.dev) {
+      const t = `DEV  P FREE ROAM ${run.noclip ? 'ON' : 'OFF'}  I INVINCIBLE ${run.god ? 'ON' : 'OFF'}`;
+      drawText(ctx, t, W - 4 - textWidth(t), 28, '#7fd8ff');
+    }
   }
 
   panel(title, lines = []) {
@@ -2371,6 +2476,7 @@ export class Game {
       run.phase = dv.phase;
       run.cleared = { d1: [], pz: ['d1'], d2: ['d1'], sh: ['d1', 'pz', 'd2'], d3: ['d1', 'pz', 'd2', 'sh'] }[id];
       run.at = id;
+      run.dev = true;
       this.log(`Dev: phase ${dv.phase}, ${nodeTitle(dv.phase, id)}.`, '#7fd8ff');
       this.openMap();
       this.enterNode(id);
@@ -2442,7 +2548,7 @@ export class Game {
     drawCentered(ctx, 'The stronghold has fallen', W / 2, 50, '#ffd23f', 3);
     drawCentered(ctx, 'After forty years, the animals rule the world.', W / 2, 86, '#ffffff');
     drawCentered(ctx, `Final score: ${this.run.score}`, W / 2, 108, '#ffd23f', 2);
-    this.critter(this.sprites.animals[this.animal.id], Math.floor(this.t * 4) % 2 ? 0 : 3, W / 2 - 24, 128, false, this.run.gun, 2);
+    this.critter(this.playerFrames(), Math.floor(this.t * 4) % 2 ? 0 : 3, W / 2 - 24, 128, false, this.run.gun, 2);
     if (this.timer > 1.5) drawCentered(ctx, 'Press Enter or click', W / 2, HPX - 16, '#c9ced8');
   }
 
@@ -2491,7 +2597,7 @@ export class Game {
       at = { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k - Math.sin(k * Math.PI) * 6 };
     }
     const fr = this.mapMove ? 1 + (Math.floor(t * 10) % 2) : 0;
-    this.sprite(this.sprites.animals[this.animal.id][fr], Math.round(at.x - 12), Math.round(at.y - 30 + (this.mapMove ? 0 : Math.sin(t * 3))), false);
+    this.sprite(this.playerFrames()[fr], Math.round(at.x - 12), Math.round(at.y - 30 + (this.mapMove ? 0 : Math.sin(t * 3))), false);
     // header and footer
     ctx.fillStyle = 'rgba(20,12,28,0.6)';
     ctx.fillRect(0, 0, W, 24);
