@@ -389,6 +389,23 @@ export function tinted(src, color) {
 // Cheap deterministic noise so tiles have texture without randomness.
 const n2 = (a, b) => ((Math.sin(a * 12.9898 + b * 78.233) * 43758.5453) % 1 + 1) % 1;
 
+// Dungeon back wall: rough stone blocks in uneven courses. v picks one of four
+// variants so the wall doesn't repeat in a tidy grid (no optical-illusion lines).
+function dungeonWall(R, th, v) {
+  const rows = [[0, 5], [5, 6], [11, 5]];
+  rows.forEach(([y, h], r) => {
+    const off = Math.floor(n2(v, r + 1) * 9) + 2;
+    R(0, y + h - 1, 16, 1, th.backDk); // mortar under the course
+    R(off, y, 1, h - 1, th.backDk); // joint between two stones
+    R((off + 8) % 16, y, 1, h - 1, th.backDk);
+    R((off + 1) % 16, y, Math.min(4, 15 - ((off + 1) % 16)), 1, th.backMid); // lit top edge of a stone
+  });
+  for (let i = 0; i < 3; i++) R(Math.floor(n2(v + 9, i) * 15), Math.floor(n2(i, v + 3) * 15), 1, 1, th.backDk); // pits in the stone
+  if (v === 1) { R(3, 4, 1, 6, th.backDk); R(3, 10, 1, 1, th.backMid); } // a damp streak
+  if (v === 2) { R(9, 10, 3, 1, th.moss); R(10, 9, 1, 1, th.moss); } // moss in a crack
+  if (v === 3) { R(4, 6, 1, 3, th.metalDk); R(3, 9, 3, 1, th.metalDk); } // an old iron ring
+}
+
 // Tile art, indexed by tile code from levelgen.T, plus 9 = dirt with a mossy top.
 export function drawTiles(th) {
   const tiles = [];
@@ -410,9 +427,8 @@ export function drawTiles(th) {
       R(0, 0, 8, 16, th.backMid || th.backDk);
     } else if (st === 'stone') {
       R(0, 7, 16, 1, th.backDk); R(0, 15, 16, 1, th.backDk); R(7, 0, 1, 7, th.backDk); R(3, 8, 1, 7, th.backDk); R(12, 8, 1, 7, th.backDk);
-    } else if (st === 'drape') {
-      for (let x = 1; x < 16; x += 5) R(x, 0, 2, 16, th.backDk);
-      R(0, 0, 16, 1, th.accent);
+    } else if (st === 'dungeon') {
+      dungeonWall(R, th, 0);
     } else {
       R(0, 7, 16, 1, th.backDk); R(0, 15, 16, 1, th.backDk); R(5, 0, 1, 7, th.backDk); R(12, 8, 1, 7, th.backDk);
     }
@@ -431,10 +447,13 @@ export function drawTiles(th) {
     } else if (st === 'block') {
       R(0, 0, 16, 1, th.rockHi); R(0, 7, 16, 1, th.rockDk); R(0, 15, 16, 1, th.rockDk); R(8, 0, 1, 7, th.rockDk); R(3, 8, 1, 7, th.rockDk);
       R(1, 1, 6, 1, th.rockHi); R(4, 9, 8, 1, th.rockHi);
-    } else if (st === 'marble') {
-      R(0, 0, 16, 1, th.rockHi); R(0, 15, 16, 1, th.rockHi);
-      for (let i = 0; i < 5; i++) R(Math.floor(n2(i, 4) * 12) + 1, Math.floor(n2(i, 5) * 12) + 2, 4, 1, th.rockDk);
-      R(Math.floor(n2(1, 7) * 12), 7, 3, 1, th.rockHi);
+    } else if (st === 'rough') {
+      // rough-hewn dungeon stone: two uneven courses, chipped edges, a little moss
+      R(0, 0, 16, 1, th.rockHi); R(0, 6, 16, 1, th.rockDk); R(0, 15, 16, 1, th.rockDk);
+      R(6, 0, 1, 6, th.rockDk); R(11, 7, 1, 8, th.rockDk); R(2, 7, 1, 8, th.rockDk);
+      R(1, 1, 4, 1, th.rockHi); R(7, 1, 3, 1, th.rockHi); R(3, 8, 6, 1, th.rockHi); R(12, 8, 3, 1, th.rockHi);
+      for (let i = 0; i < 4; i++) R(Math.floor(n2(i, 4) * 14), Math.floor(n2(i, 5) * 14), 2, 1, th.rockDk);
+      R(13, 5, 3, 1, th.moss || th.grassDk); R(0, 14, 2, 1, th.moss || th.grassDk);
     } else {
       for (let i = 0; i < 7; i++) R(Math.floor(n2(i, 4) * 13), Math.floor(n2(i, 5) * 13), 3, 2, th.rockDk);
       for (let i = 0; i < 4; i++) R(Math.floor(n2(i, 6) * 14), Math.floor(n2(i, 9) * 14), 2, 1, th.rockHi);
@@ -504,6 +523,16 @@ export function drawTiles(th) {
     for (let i = 2; i < 14; i++) { R(i, i, 2, 1, th.metalDk); R(15 - i, i, 1, 1, th.metalDk); }
     for (const [a, b] of [[2, 2], [13, 2], [2, 13], [13, 13]]) R(a, b, 1, 1, '#c9ced8');
   });
+  if (th.backStyle === 'dungeon') {
+    // four back-wall variants, picked per tile in game.js
+    tiles.back = [0, 1, 2, 3].map((v) => {
+      const [c, x] = makeCanvas(16, 16);
+      const { R } = painter(x);
+      R(0, 0, 16, 16, th.back);
+      dungeonWall(R, th, v);
+      return c;
+    });
+  }
   return tiles;
 }
 

@@ -36,6 +36,6 @@ export const difficulty = (phase, id) => (phase - 1) * 3 + (NODES[id].step || 2)
 
 export function nodeTitle(phase, id) {
   const n = NODES[id];
-  if (n.kind === 'dungeon') return phase === PHASE_COUNT && n.gate ? 'The Throne' : `Dungeon ${phase}-${n.step}`;
+  if (n.kind === 'dungeon') return phase === PHASE_COUNT && n.gate ? 'The Deep Cell' : `Dungeon ${phase}-${n.step}`;
   return n.label;
 }

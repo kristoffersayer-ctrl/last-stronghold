@@ -305,7 +305,7 @@ export class Game {
     this.setTheme(run.phase, node.step || 2);
     const boss = node.gate && run.phase === PHASE_COUNT;
     const lvl = node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : boss ? buildThrone(n) : generateLevel((run.seed + n * 7919) >>> 0, n);
-    if (boss) this.theme.light = 0.3; // torches are lit for the king
+    if (boss) this.theme.light = 0.45; // the king's cell is better lit than the tunnels
     this.levelLabel = nodeTitle(run.phase, id);
     this.door = null;
     this.boss = null;
@@ -387,7 +387,7 @@ export class Game {
     this.banner = { text: this.levelLabel, sub: phaseName(run.phase), t: 2.6 };
     const size = `${lvl.width} by ${lvl.height}`;
     if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
-    else if (lvl.boss) this.log('The throne room. The Human King rises from his throne. Bring him down!', '#ff6b81');
+    else if (lvl.boss) this.log('The deepest cell. The Human King has fled down here to make his last stand. Bring him down!', '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
     if (!run.tipShown && (run.tipShown = true)) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold F and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
@@ -2076,11 +2076,12 @@ export class Game {
       for (let x = c0; x <= c1; x++) {
         let c = grid[y * LW + x];
         const px = x * TILE, py = y * TILE;
-        if (c === T.AIR || c === T.PLAT || c === T.LADDER) ctx.drawImage(tiles[0], px, py);
+        if (c === T.AIR || c === T.PLAT || c === T.LADDER) ctx.drawImage(tiles.back ? tiles.back[((x * 73856093) ^ (y * 19349663)) >>> 0 & 3] : tiles[0], px, py);
         if (c === T.AIR) continue;
         if (c === T.DIRT && y > 0 && grid[(y - 1) * LW + x] === T.AIR) c = 9;
         ctx.drawImage(tiles[c], px, py);
       }
+    if (this.theme.torches) this.drawTorches(c0, c1, r0, r1);
     for (const [idx, hp] of this.placed) {
       const x = idx % LW, y = (idx / LW) | 0;
       if (x < c0 || x > c1 || y < r0 || y > r1) continue;
@@ -2297,6 +2298,49 @@ export class Game {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, HPX);
     }
+    if (this.theme.torches) {
+      ctx.save();
+      ctx.translate(-camX + sx, -camY);
+      this.drawTorches(c0, c1, r0, r1, true);
+      ctx.restore();
+    }
+  }
+
+  // Dungeon wall torches: a few open wall tiles that sit one tile above a floor
+  // get a sconce with a flickering flame and a warm pool of light.
+  torchAt(x, y) {
+    const LW = this.lvl.width, g = this.grid;
+    if (((x * 31 + y * 17) % 23) !== 0 || y < 1 || y + 2 >= this.lvl.height) return false;
+    return g[y * LW + x] === T.AIR && g[(y + 1) * LW + x] === T.AIR && isSolid(g[(y + 2) * LW + x]);
+  }
+
+  // Two passes: the sconces with the walls, then the flames and their glow on top
+  // of the darkness, so torches still shine at the edge of what you can see.
+  drawTorches(c0, c1, r0, r1, glow = false) {
+    const ctx = this.ctx, t = this.t;
+    for (let y = r0; y <= r1; y++)
+      for (let x = c0; x <= c1; x++) {
+        if (!this.torchAt(x, y)) continue;
+        const px = x * TILE + 7, py = y * TILE + 6, f = Math.sin(t * 13 + x) * 0.5 + Math.sin(t * 7.3 + y * 3) * 0.5;
+        if (!glow) {
+          ctx.fillStyle = '#2a2520'; ctx.fillRect(px - 1, py + 5, 4, 2); ctx.fillRect(px, py + 7, 2, 3); // iron sconce
+          ctx.fillStyle = '#5a4028'; ctx.fillRect(px, py + 2, 2, 4); // torch handle
+          continue;
+        }
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#ff9a3e';
+        for (const [r, a] of [[26 + f * 2, 0.06], [16, 0.08], [8, 0.12]]) {
+          ctx.globalAlpha = a;
+          ctx.beginPath();
+          ctx.arc(px + 1, py, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = '#ff6a1a'; ctx.fillRect(px - 1, py - 2 - (f > 0 ? 1 : 0), 4, 4 + (f > 0 ? 1 : 0));
+        ctx.fillStyle = '#ffd23f'; ctx.fillRect(px, py - 1, 2, 2);
+        if (f > 0.6) { ctx.fillStyle = '#ff9a3e'; ctx.fillRect(px + (f > 0.8 ? 2 : -1), py - 4, 1, 1); }
+      }
   }
 
   // Freed prisoners: small icons under the top bar. A newly freed one crawls
@@ -2635,7 +2679,7 @@ export class Game {
       else if (ph === 2) { R(x - 7, y - 10, 15, 10, th.plank); R(x - 8, y - 14, 17, 4, i % 2 ? th.accent : '#f2e2bc'); }
       else if (ph === 3) { R(x - 6, y - 4, 13, 4, th.brick); R(x - 1, y - 10, 3, 6, th.brickDk); R(x - 2, y - 12, 5, 2, '#8fd3ff'); }
       else if (ph === 4) { R(x - 4, y - 18, 9, 18, th.rock); R(x - 5, y - 21, 3, 3, th.rock); R(x + 3, y - 21, 3, 3, th.rock); R(x - 1, y - 12, 2, 3, th.window); }
-      else { R(x - 2, y - 20, 5, 20, th.rockHi); R(x - 4, y - 22, 9, 2, th.accent); R(x - 6, y - 2, 13, 2, th.back); }
+      else { R(x - 6, y - 3, 13, 3, th.rock); R(x - 1, y - 15, 3, 12, th.metalDk); R(x - 2, y - 19, 5, 4, '#ff6a1a'); R(x - 1, y - 18, 3, 2, '#ffd23f'); } // torch posts
     }
   }
 

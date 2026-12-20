@@ -43,13 +43,14 @@ export const PHASES = [
     },
   },
   {
-    name: 'The Throne Room', sub: 'The last king of men', back: 'drape', rock: 'marble',
+    // a castle dungeon: rough-cut stone, damp moss and torchlight in dark earthy browns
+    name: 'The Dungeon', sub: 'Cells, crypts and torchlit tunnels', back: 'dungeon', rock: 'rough', torches: true,
     pal: {
-      skyTop: '#06050d', skyBot: '#2a0f1f', far: '#1c1426', farHi: '#281b33', mid: '#120c18', midHi: '#1c1324',
-      grass: '#4b4436', grassDk: '#2d281f', dirt: '#3a2a24', dirtDk: '#24180f', brick: '#4a3a50', brickDk: '#2a1e30',
-      plank: '#5e4228', plankDk: '#3a2614', metal: '#8a7a40', metalDk: '#4a401c', sun: '#ffd23f', window: '#ffd23f',
-      back: '#5a1a2a', backDk: '#40101c', accent: '#d8b040', rock: '#2a2030', rockDk: '#18111c', rockHi: '#8a7a40',
-      clay: '#5e2a26', clayDk: '#3a1815', light: 0.72,
+      skyTop: '#0c0a07', skyBot: '#2a1e14', far: '#221a12', farHi: '#30261a', mid: '#16110c', midHi: '#241b12',
+      grass: '#46522c', grassDk: '#2c361e', dirt: '#4a3624', dirtDk: '#2e2014', brick: '#5e4c38', brickDk: '#382c20',
+      plank: '#5a4028', plankDk: '#36261a', metal: '#6a6458', metalDk: '#3a3630', sun: '#ffb060', window: '#ff9a3e',
+      back: '#3a3026', backDk: '#2a221a', backMid: '#463a2e', accent: '#ff9a3e', rock: '#4c4034', rockDk: '#2e261e', rockHi: '#6a5a46',
+      moss: '#3e4a2a', clay: '#5e3a26', clayDk: '#3c2416', light: 0.7,
     },
   },
 ];
@@ -59,5 +60,5 @@ export const phaseName = (phase) => PHASES[phase - 1].name;
 // Theme for a phase (1-5); later dungeons in a phase are a little darker.
 export function themeFor(phase, step = 1) {
   const ph = PHASES[Math.max(0, Math.min(4, phase - 1))];
-  return { ...ph.pal, light: Math.min(0.85, ph.pal.light + 0.04 * (step - 1)), t: (phase - 1) / 4 + 0.03 * (step - 1), backStyle: ph.back, rockStyle: ph.rock };
+  return { ...ph.pal, light: Math.min(0.85, ph.pal.light + 0.04 * (step - 1)), t: (phase - 1) / 4 + 0.03 * (step - 1), backStyle: ph.back, rockStyle: ph.rock, torches: !!ph.torches };
 }
