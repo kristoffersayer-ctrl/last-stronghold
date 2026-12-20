@@ -1585,6 +1585,11 @@ export class Game {
     const h = this.hostage, d = h.data, run = this.run;
     const opts = [{ label: 'Talk', fn: () => this.say(d.lines[h.talk++ % d.lines.length]) }];
     opts.push({ label: 'Trade', fn: () => this.tradeMenu() });
+    if (h.state !== 'caged') {
+      // already free: no more jobs or ransoms, just talk and trade
+      opts.push({ label: 'Leave', fn: () => this.setDialog(null) });
+      return this.setDialog({ text: 'Thanks to you I am free. Need anything else?', speak: false, options: opts, sel: 0 });
+    }
     if (!h.quest) {
       opts.push({
         label: 'Ask for a job',
@@ -1629,6 +1634,7 @@ export class Game {
 
   freeHostage() {
     const h = this.hostage, d = h.data, run = this.run;
+    if (h.state !== 'caged') return this.menu(); // only once
     h.state = 'free';
     run.companions.push(d.id);
     this.followers.push({ id: d.id, x: h.x + 4, y: h.y });
