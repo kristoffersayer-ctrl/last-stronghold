@@ -362,6 +362,7 @@ export class Game {
     this.shake = 0;
     this.dialog = null;
     this.paused = false;
+    this.mapView = false;
     this.state = 'play';
     this.banner = { text: this.levelLabel, sub: phaseName(run.phase), t: 2.6 };
     const size = `${lvl.width} by ${lvl.height}`;
@@ -497,6 +498,13 @@ export class Game {
         if (input.hit('back')) this.state = 'title';
         break;
       case 'play':
+        // map view: the game is paused and the mouse scrubs the camera over the level
+        if (input.hit('mapview') && !this.dialog) this.toggleMapView();
+        if (this.mapView) {
+          if (input.hit('pause') || input.hit('back')) this.toggleMapView();
+          else this.updateMapView(dt);
+          break;
+        }
         if (input.hit('pause') || (input.hit('back') && !this.dialog)) this.paused = !this.paused;
         if (this.paused) break;
         if (this.dialog) this.updateDialog();
@@ -1657,10 +1665,11 @@ export class Game {
     else if (this.state === 'map' || this.state === 'shop') this.drawMapScreen();
     else {
       this.drawWorld();
-      this.drawHud();
+      if (!this.mapView) this.drawHud();
       if (this.state === 'clear') this.drawClear();
       if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [`${this.run.lives} lives left`] : []);
-      if (this.paused) this.panel('Paused', ['P or Esc to resume', 'M to mute']);
+      if (this.mapView) this.drawMapView();
+      if (this.paused) this.panel('Paused', ['P or Esc to resume', 'Tab or click the minimap for the map', 'M to mute']);
     }
     ctx.restore();
   }
@@ -1696,6 +1705,66 @@ export class Game {
     ctx.rotate(flip ? Math.PI - aim : aim);
     ctx.drawImage(img, -2 * scale, -Math.round(img.height / 2) * scale, img.width * scale, img.height * scale);
     ctx.restore();
+  }
+
+  toggleMapView(on = !this.mapView) {
+    if (this.state !== 'play' || this.dialog) on = false;
+    if (on === this.mapView) return;
+    this.mapView = on;
+    this.paused = false;
+    this.viewMouse = null;
+    sfx('select');
+    this.ui && (this.ui.mapDirty = true);
+  }
+
+  // Paused map view: the mouse over the game screen (or over the minimap) picks
+  // where in the level to look; WASD or the arrow keys pan too.
+  updateMapView(dt) {
+    const spanX = Math.max(0, this.worldW - W), spanY = Math.max(0, this.worldH - HPX);
+    let tx = this.viewX ?? this.camX, ty = this.viewY ?? this.camY;
+    const scrub = this.ui && this.ui.scrub;
+    if (scrub) {
+      tx = scrub.fx * this.worldW - W / 2;
+      ty = scrub.fy * this.worldH - HPX / 2;
+    } else if (mouse.active && (!this.viewMouse || this.viewMouse.x !== mouse.x || this.viewMouse.y !== mouse.y)) {
+      // a small dead zone at the edges so the corners are easy to reach
+      const f = (v, n) => Math.min(1, Math.max(0, (v / n - 0.08) / 0.84));
+      tx = f(mouse.x, W) * spanX;
+      ty = f(mouse.y, HPX) * spanY;
+      this.viewMouse = { x: mouse.x, y: mouse.y };
+    }
+    const kx = (input.down('right') || input.down('aimRight') ? 1 : 0) - (input.down('left') || input.down('aimLeft') ? 1 : 0);
+    const ky = (input.down('down') || input.down('aimDown') ? 1 : 0) - (input.down('up') || input.down('aimUp') ? 1 : 0);
+    tx += kx * 500 * dt;
+    ty += ky * 500 * dt;
+    this.viewX = Math.max(0, Math.min(spanX, tx));
+    this.viewY = Math.max(0, Math.min(spanY, ty));
+    this.camX += (this.viewX - this.camX) * Math.min(1, dt * 10);
+    this.camY += (this.viewY - this.camY) * Math.min(1, dt * 10);
+    if (this.ui) this.ui.mapDirty = true;
+  }
+
+  drawMapView() {
+    const ctx = this.ctx, p = this.player;
+    // mark the player; if they're off screen, an arrow at the edge points to them
+    const px = p.x + 5 - this.camX, py = p.y + 7 - this.camY;
+    const blink = Math.floor(performance.now() / 300) % 2;
+    if (px >= 0 && px < W && py >= 0 && py < HPX) {
+      ctx.strokeStyle = blink ? '#ff4057' : '#ffffff';
+      ctx.strokeRect(Math.round(px) - 9.5, Math.round(py) - 11.5, 19, 23);
+    } else {
+      const ang = Math.atan2(py - HPX / 2, px - W / 2);
+      const ex = Math.min(W - 8, Math.max(8, W / 2 + Math.cos(ang) * W)), ey = Math.min(HPX - 22, Math.max(24, HPX / 2 + Math.sin(ang) * HPX));
+      ctx.fillStyle = '#ff4057';
+      for (let i = 0; i < 6; i++) ctx.fillRect(Math.round(ex - Math.cos(ang) * i) - 1, Math.round(ey - Math.sin(ang) * i) - 1, 3, 3);
+      drawCentered(ctx, 'YOU', Math.round(ex - Math.cos(ang) * 14), Math.round(ey - Math.sin(ang) * 14) - 3, '#ffffff');
+    }
+    ctx.fillStyle = 'rgba(16,6,18,0.8)';
+    ctx.fillRect(0, 0, W, 13);
+    drawCentered(ctx, 'MAP - PAUSED. MOVE THE MOUSE TO LOOK AROUND', W / 2, 3, '#ffd23f');
+    ctx.fillStyle = 'rgba(16,6,18,0.8)';
+    ctx.fillRect(0, HPX - 12, W, 12);
+    drawCentered(ctx, 'CLICK THE MAP OR PRESS TAB / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
   }
 
   drawWorld() {
@@ -1888,6 +1957,21 @@ export class Game {
       ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
     }
     for (const q of this.popups) drawCentered(ctx, q.text, q.x, q.y, q.color);
+    if (this.mapView) {
+      // rooms you haven't been to stay dark (the map chest shows their walls faintly)
+      const rw = CW * TILE, rh = CH * TILE, cols = lvl.cols;
+      for (let ry = Math.floor(camY / rh); ry * rh < camY + HPX; ry++)
+        for (let rx = Math.floor(camX / rw); rx * rw < camX + W; rx++) {
+          const i = ry * cols + rx;
+          if (rx >= cols || i >= this.visited.length || this.visited[i]) continue;
+          ctx.fillStyle = this.hasMap ? 'rgba(10,4,14,0.72)' : '#0a040e';
+          ctx.fillRect(rx * rw, ry * rh, rw, rh);
+        }
+      if (this.hasCompass && this.door) {
+        ctx.strokeStyle = '#ffd23f';
+        ctx.strokeRect(this.door.x - 3.5, this.door.y - 3.5, 23, 39);
+      }
+    }
     ctx.restore();
 
     if (this.theme.t > 0.25) {
@@ -1895,7 +1979,7 @@ export class Game {
       for (const e of this.embers) ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1);
     }
     // darkness closes in on later levels
-    const light = this.theme.light;
+    const light = this.mapView ? 0 : this.theme.light;
     if (light > 0) {
       const px = p.x + 5 - camX, py = p.y + 7 - camY;
       const g = ctx.createRadialGradient(px, py, 30, px, py, 230);

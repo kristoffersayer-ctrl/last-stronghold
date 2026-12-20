@@ -2,9 +2,9 @@
 // magazine, and each gun has its own ammo, carried up to its class limit.
 
 export const CLASSES = {
-  pistol: { label: 'Pistol', maxAmmo: 45, rarity: 'Common', odds: 70 },
-  rifle: { label: 'Rifle', maxAmmo: 250, rarity: 'Uncommon', odds: 25 },
-  heavy: { label: 'Heavy', maxAmmo: 1000, rarity: 'Rare', odds: 5 },
+  pistol: { label: 'Pistol', maxAmmo: 45, rarity: 'Common', odds: 84 },
+  rifle: { label: 'Rifle', maxAmmo: 250, rarity: 'Uncommon', odds: 14 },
+  heavy: { label: 'Heavy', maxAmmo: 1000, rarity: 'Rare', odds: 2 },
 };
 
 // dmg per bullet; rate = seconds between shots; reload in seconds; spread in radians.
@@ -16,9 +16,9 @@ export const GUNS = [
   { id: 'fortyfive', name: '.45 Pistol', cls: 'pistol', mag: 9, ext: 13, dmg: 1.7, rate: 0.27, reload: 1.1, speed: 330, spread: 0.03, fire: 'semi', color: '#9cc8ff', weight: 24 },
   { id: 'hunting', name: 'Hunting Rifle', cls: 'rifle', mag: 6, ext: 10, dmg: 4.5, rate: 0.85, reload: 2.0, speed: 500, spread: 0, fire: 'semi', pierce: true, color: '#d49a5a', weight: 14 },
   { id: 'arburst', name: 'Assault Rifle (semi/burst)', short: 'AR semi/burst', cls: 'rifle', mag: 15, ext: 25, dmg: 1.5, rate: 0.3, burstGap: 0.07, reload: 1.7, speed: 400, spread: 0.04, fire: 'burst', color: '#6fdc6f', weight: 12 },
-  { id: 'arauto', name: 'Assault Rifle (full-auto)', short: 'AR full-auto', cls: 'rifle', mag: 20, ext: 30, dmg: 1.25, rate: 0.1, reload: 1.8, speed: 400, spread: 0.07, fire: 'auto', color: '#b6f07a', weight: 10 },
+  { id: 'arauto', name: 'Assault Rifle (full-auto)', short: 'AR full-auto', cls: 'rifle', mag: 20, ext: 30, dmg: 0.95, rate: 0.1, reload: 1.8, speed: 400, spread: 0.08, fire: 'auto', color: '#b6f07a', weight: 4 },
   { id: 'rockets', name: 'Rocket Launcher', short: 'Rockets', cls: 'heavy', mag: 3, ext: 5, dmg: 6, rate: 0.8, reload: 2.4, speed: 210, spread: 0, fire: 'semi', splash: 30, color: '#ffb030', weight: 4 },
-  { id: 'mg', name: 'Machine Gun', cls: 'heavy', mag: 100, ext: 150, dmg: 1.1, rate: 0.075, reload: 3.4, speed: 380, spread: 0.11, fire: 'auto', color: '#ff7a5a', weight: 4 },
+  { id: 'mg', name: 'Machine Gun', cls: 'heavy', mag: 100, ext: 150, dmg: 0.85, rate: 0.075, reload: 3.4, speed: 380, spread: 0.12, fire: 'auto', color: '#ff7a5a', weight: 2 },
 ];
 export const GUN = Object.fromEntries(GUNS.map((g) => [g.id, g]));
 export const STARTER = 'nine';
@@ -41,11 +41,12 @@ export function newArsenal() {
 
 const rand = Math.random;
 
-// Pistols are common, rifles uncommon and heavy guns rare. Deeper levels and
-// luck nudge the odds up a little, but heavy guns stay rare.
+// Pistols are common, rifles uncommon and heavy guns rare. Within a class the
+// full-auto guns are the hardest to find. Deeper levels and luck nudge the odds
+// up a little, but heavy guns stay rare.
 export function rollGun({ level = 1, luck = 0, minClass = 'pistol' } = {}) {
   const order = ['pistol', 'rifle', 'heavy'];
-  const nudge = 1 + Math.min(0.6, 0.04 * (level - 1) + 0.1 * luck);
+  const nudge = 1 + Math.min(0.4, 0.03 * (level - 1) + 0.08 * luck);
   const cw = order.map((c, i) => (i < order.indexOf(minClass) ? 0 : CLASSES[c].odds * (i ? nudge : 1)));
   let r = rand() * cw.reduce((a, b) => a + b, 0), cls = order[0];
   for (let i = 0; i < order.length; i++) if ((r -= cw[i]) < 0) { cls = order[i]; break; }
@@ -67,7 +68,7 @@ const pickOwned = (run) => {
 export function guardDrops(run, luck, level, rank = 1) {
   const out = [{ kind: 'scrap', amount: rank + Math.floor(rand() * 2) + (luck >= 2 ? 1 : 0) }];
   if (rank >= 2 || rand() < 0.6 + 0.05 * luck) out.push({ kind: 'ammo', gun: pickOwned(run) });
-  if (rand() < 0.06 + 0.04 * rank + 0.03 * luck) out.push({ kind: 'gun', gun: rollGun({ level: level + rank - 1, luck }) });
+  if (rand() < 0.03 + 0.025 * rank + 0.02 * luck) out.push({ kind: 'gun', gun: rollGun({ level: level + rank - 1, luck }) });
   if (rand() < 0.12) out.push({ kind: 'heart' });
   if (rand() < 0.012 + 0.006 * rank) out.push({ kind: 'fmj', amount: 1 }); // very rare
   return out;
@@ -75,14 +76,14 @@ export function guardDrops(run, luck, level, rank = 1) {
 
 export function turretDrops(run, luck, level) {
   const out = [{ kind: 'scrap', amount: 2 + Math.floor(rand() * 2) }, { kind: 'ammo', gun: pickOwned(run) }];
-  if (rand() < 0.2) out.push({ kind: 'gun', gun: rollGun({ level, luck }) });
+  if (rand() < 0.12) out.push({ kind: 'gun', gun: rollGun({ level, luck }) });
   return out;
 }
 
 // Plain chests hold a gun or two ammo boxes; hidden clay caches always hold a rifle or heavier.
 export function chestDrops(run, luck, level, cache = false) {
   const out = [{ kind: 'scrap', amount: 3 + Math.floor(rand() * 4) + luck }, { kind: 'ammo', gun: pickOwned(run) }];
-  if (cache || rand() < 0.55) out.push({ kind: 'gun', gun: rollGun({ level, luck, minClass: cache ? 'rifle' : 'pistol' }) });
+  if (cache || rand() < 0.4) out.push({ kind: 'gun', gun: rollGun({ level, luck, minClass: cache ? 'rifle' : 'pistol' }) });
   else out.push({ kind: 'ammo', gun: pickOwned(run) });
   return out;
 }

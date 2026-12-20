@@ -5,8 +5,11 @@ import { GUNS, GUN, CLASSES, maxAmmo, magSize, dps, extCost } from './loot.js';
 import { phaseName } from './theme.js';
 import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } from './armor.js';
 import { TILE, CW, CH } from './levelgen.js';
+import { W as VIEW_W, HPX } from './game.js';
 import { toggleMute } from './sfx.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
+
+const GW = () => VIEW_W; // the game view's current width
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -39,6 +42,11 @@ export class UI {
     };
     this.map.addEventListener('pointermove', scrubAt);
     this.map.addEventListener('pointerleave', () => { this.scrub = null; this.mapDirty = true; });
+    // click the minimap to pause and look around the level on the big screen
+    this.map.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      game.toggleMapView();
+    });
     new ResizeObserver(() => {
       const w = Math.max(40, Math.round(this.map.clientWidth)), h = Math.max(24, Math.round(this.map.clientHeight));
       if (w !== this.map.width || h !== this.map.height) { this.map.width = w; this.map.height = h; this.mapDirty = true; }
@@ -237,6 +245,7 @@ export class UI {
     const mw = cols * s, mh = rows * s;
     let cx, cy;
     if (this.scrub) { cx = this.scrub.fx * mw; cy = this.scrub.fy * mh; }
+    else if (g.mapView) { cx = ((g.camX + GW() / 2) / TILE / CW) * s; cy = ((g.camY + HPX / 2) / TILE / CH) * s; }
     else { cx = ((g.player.x + 5) / TILE / CW) * s; cy = ((g.player.y + 7) / TILE / CH) * s; }
     const ox = mw <= W ? Math.floor((W - mw) / 2) : Math.round(Math.min(0, Math.max(W - mw, W / 2 - cx)));
     const oy = mh <= H ? Math.floor((H - mh) / 2) : Math.round(Math.min(0, Math.max(H - mh, H / 2 - cy)));
@@ -263,6 +272,11 @@ export class UI {
     if (g.cell >= 0) {
       c.fillStyle = '#ff4057';
       c.fillRect(ox + (g.cell % cols) * s, oy + Math.floor(g.cell / cols) * s, box, box);
+    }
+    if (g.mapView) {
+      // the part of the level the big screen is showing
+      c.strokeStyle = '#ffffff';
+      c.strokeRect(ox + (g.camX / TILE / CW) * s + 0.5, oy + (g.camY / TILE / CH) * s + 0.5, Math.max(3, (GW() / TILE / CW) * s), Math.max(3, (HPX / TILE / CH) * s));
     }
     if (this.scrub && (mw > W || mh > H)) {
       c.fillStyle = 'rgba(26,7,20,0.7)';

@@ -17,7 +17,11 @@ test('pistols common, rifles uncommon, heavy rare', () => {
   const n = { pistol: 0, rifle: 0, heavy: 0 };
   for (let i = 0; i < 20000; i++) n[GUN[rollGun({ level: 1 })].cls]++;
   assert.ok(n.pistol > n.rifle * 2 && n.rifle > n.heavy * 3, JSON.stringify(n));
-  assert.ok(n.heavy / 20000 < 0.08);
+  assert.ok(n.heavy / 20000 < 0.04);
+  // full-auto guns are the rarest of their class
+  const auto = { arauto: 0, mg: 0 };
+  for (let i = 0; i < 20000; i++) { const id = rollGun({ level: 1 }); if (id in auto) auto[id]++; }
+  assert.ok(auto.arauto / 20000 < 0.04 && auto.mg / 20000 < 0.01, JSON.stringify(auto));
 });
 
 test('a new run starts with a loaded 9mm', () => {

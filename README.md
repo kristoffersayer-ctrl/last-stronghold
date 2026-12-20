@@ -29,6 +29,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Dodge roll | Space (or F / Shift); the fox rolls farther |
 | Talk | E |
 | Pause | P or Esc |
+| Map view (pauses; move the mouse to look around the level) | Tab, or click the minimap |
 | Mute | M |
 
 ## How it plays
@@ -50,11 +51,11 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 
   | Class (how often it drops) | Guns (magazine) | Max ammo carried, per gun |
   | --- | --- | --- |
-  | Pistols (common) | Revolver (6), 9mm (9), .45 (9) | 45 |
-  | Rifles (uncommon) | Hunting Rifle (6), Assault Rifle semi/burst (15), Assault Rifle full-auto (20) | 250 |
-  | Heavy (rare) | Rocket Launcher (3, semi-auto), Machine Gun (100, full-auto) | 1000 |
+  | Pistols (common, about 84% of gun drops) | Revolver (6), 9mm (9), .45 (9) | 45 |
+  | Rifles (uncommon, about 14%) | Hunting Rifle (6), Assault Rifle semi/burst (15), Assault Rifle full-auto (20) | 250 |
+  | Heavy (rare, about 2%) | Rocket Launcher (3, semi-auto), Machine Gun (100, full-auto) | 1000 |
 
-  You start with a 9mm. Enemies, turrets and chests drop guns and ammo boxes; a second copy of a gun you own is stripped for its rounds. Hostages sell ammo and fit extended magazines for scrap. Rockets also blast dirt.
+  You start with a 9mm. Guns are hard to come by, and the full-auto ones (AR full-auto, Machine Gun) are the rarest in their class and hit softer per bullet. Enemies, turrets and chests drop guns and ammo boxes; a second copy of a gun you own is stripped for its rounds. Hostages sell ammo and fit extended magazines for scrap. Rockets also blast dirt.
 - **Dirt building.** Digging dirt puts it in a pouch that holds 10. Place it back to climb over obstacles or wall yourself in. Placed dirt has 10 health: bullets (yours and theirs) do 3, a blast within 2 tiles does 10, and one 2 to 3 tiles away does 8. Natural dirt still stops bullets without breaking.
 - **FMJ rounds.** Sold by hostages (8 scrap) or, very rarely, dropped by enemies. Load one with X and your next shot goes straight through dirt and clay.
 - **Five phases on a world map.** Between levels you walk a Mario-style map and choose your next stop. Each phase has five stops: three dungeons, a puzzle room and a shop. The path forks after the first dungeon (puzzle room or second dungeon); both ways lead to the shop and the Gate dungeon, which opens the next phase. Phases: the Meadow, the Market, the Courtyard, the Castle and the Throne Room, where the Human King is the final boss.
@@ -73,7 +74,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 
 - **Hostages.** You can talk to them, trade scrap for a gun, ammo or an extended magazine, take a small job, then free and recruit them.
 - **Bright to dark.** Level 1 is sunlit sandstone. By level 6 it is a dim, burning keep.
-- **Layout.** The screen is set out like an old-school online RPG: a game log and dialogue box under the screen, and a side panel with Pack, Gear, Skills and Options. A status box shows a minimap of the rooms you have explored.
+- **Layout.** The screen is set out like an old-school online RPG: a game log and dialogue box under the screen, and a side panel with Pack, Gear, Skills and Options. A status box shows a minimap of the rooms you have explored; click it (or press Tab) to pause and scrub the big screen across the level. Rooms you haven't visited stay dark.
 
 ## Code map
 
