@@ -718,6 +718,29 @@ export class Game {
         }
   }
 
+  // Dev runs: the Gear tab's slot picker puts anything in any slot. A gun
+  // picked this way has unlimited ammo.
+  devSet(slot, v) {
+    const run = this.run;
+    if (!run?.dev) return;
+    if (SLOTS.includes(slot)) {
+      if (v === 'none') delete run.worn[slot];
+      else run.worn[slot] = v;
+      this.armorChanged();
+    } else if (slot === 'gun' && GUN[v]) {
+      run.guns[v] ??= { mag: GUN[v].mag, ext: false };
+      run.ammo[v] = maxAmmo(v);
+      (run.infinite ??= {})[v] = true;
+      this.switchGun(v);
+    } else if (slot === 'map' || slot === 'compass') {
+      if (this.state !== 'play') return this.log('Dev: the map and compass only work inside a level.', '#7fd8ff');
+      this[slot === 'map' ? 'hasMap' : 'hasCompass'] = v === 'on';
+      if (this.ui) this.ui.mapDirty = true;
+    }
+    this.log(`Dev: ${slot} set to ${v}.`, '#7fd8ff');
+    this.changed();
+  }
+
   // Dev free-roam (P): fly through the walls inside the level, but never past its rock border.
   noclipMove(dt, dir, upHeld, downHeld) {
     const p = this.player, sp = input.down('dodge') ? 420 : 200;
@@ -1214,7 +1237,7 @@ export class Game {
 
   fire() {
     const p = this.player, run = this.run, w = this.gun;
-    run.guns[run.gun].mag--;
+    if (!run.infinite?.[run.gun]) run.guns[run.gun].mag--; // dev-picked guns never run dry
     const ang = this.aim + rnd(-w.spread, w.spread);
     this.bullets.push({
       x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed,
@@ -2519,7 +2542,7 @@ export class Game {
     const c = this.coords();
     const g = this.gun, st = run.guns[run.gun];
     const mode = g.fire === 'burst' ? (run.fireMode === 'burst' ? ' BURST' : ' SEMI') : '';
-    const ammo = p.reload ? 'RELOADING' : `${st.mag}/${magSize(run, run.gun)} | ${run.ammo[run.gun] || 0}`;
+    const ammo = run.infinite?.[run.gun] ? 'UNLIMITED' : p.reload ? 'RELOADING' : `${st.mag}/${magSize(run, run.gun)} | ${run.ammo[run.gun] || 0}`;
     const gunText = `${shortName(g.id)}${mode}  ${ammo}`;
     drawText(ctx, gunText, W - 4 - textWidth(gunText), 4, st.mag === 0 && !p.reload ? '#ff6b81' : g.color);
     if (p.reload) {

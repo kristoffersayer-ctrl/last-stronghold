@@ -321,6 +321,21 @@ export function drawItems() {
   outline(c, x);
   items.key = c;
 
+  // level map (folded parchment, a route and an X) and compass, for the Gear tab
+  [c, x] = makeCanvas(12, 10);
+  p = painter(x);
+  p.R(0, 1, 4, 9, '#e8d8a8'); p.R(4, 0, 4, 9, '#d8c490'); p.R(8, 1, 4, 9, '#e8d8a8');
+  p.R(1, 7, 3, 1, '#7fd8ff'); p.R(3, 4, 1, 3, '#7fd8ff'); p.R(4, 4, 4, 1, '#7fd8ff'); p.R(8, 2, 1, 3, '#7fd8ff');
+  p.R(8, 2, 1, 1, '#ff4057'); p.R(10, 2, 1, 1, '#ff4057'); p.R(9, 3, 1, 1, '#ff4057'); p.R(8, 4, 1, 1, '#ff4057'); p.R(10, 4, 1, 1, '#ff4057');
+  outline(c, x);
+  items.mapIcon = c;
+  [c, x] = makeCanvas(11, 11);
+  p = painter(x);
+  p.D(5, 5, 5, '#c9a040'); p.D(5, 5, 4, '#f2ecd8');
+  p.R(5, 1, 1, 4, '#ff4057'); p.R(5, 6, 1, 4, '#4a505e'); p.R(4, 5, 3, 1, '#2b2e36');
+  outline(c, x);
+  items.compassIcon = c;
+
   for (const open of [0, 1]) {
     [c, x] = makeCanvas(16, 14);
     p = painter(x);

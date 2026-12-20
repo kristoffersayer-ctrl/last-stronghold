@@ -43,6 +43,8 @@ export class UI {
     for (const [k, c] of Object.entries(game.sprites.weapons)) this.gunUrls[k] = c.toDataURL();
     this.armorUrls = {};
     for (const set of SET_IDS) for (const slot of SLOTS) this.armorUrls[set + slot] = game.sprites.armor[set][slot].toDataURL();
+    this.mapUrl = game.sprites.items.mapIcon.toDataURL();
+    this.compassUrl = game.sprites.items.compassIcon.toDataURL();
     this.map = $('minimap');
     this.mapCtx = this.map.getContext('2d');
     // the minimap follows you; hover it and move the mouse to scrub across the whole level
@@ -136,6 +138,8 @@ export class UI {
     if (act === 'mute') this.muted = toggleMute();
     if (act === 'display' || act === 'options') this.optView = act === 'display' ? 'display' : null;
     if (act === 'exitlevel') g.askExitLevel();
+    if (act === 'devpick') this.devPick = i && i !== this.devPick ? i : null;
+    if (act === 'devset') { const [slot, v] = i.split('|'); g.devSet(slot, v); }
     if (act === 'look') { setLook(i); this.mapDirty = true; }
     if (act === 'quit') {
       if (this.confirmQuit) { g.state = 'title'; g.setDialog(null); this.confirmQuit = false; this.log('You retreat to the title screen.'); }
@@ -192,24 +196,46 @@ export class UI {
     if (!run) return '<p class="muted">Nothing equipped yet.</p>';
     const gun = GUN[run.gun], st = run.guns[run.gun];
     const worn = run.worn || {}, gs = gearStats(worn);
+    // in dev runs every slot is a button that opens a picker
+    const dev = !!run.dev, tag = dev ? 'button' : 'span';
+    const pick = (slot) => (dev ? ` data-act="devpick" data-i="${slot}"` : '');
     const slots = SLOTS.map((slot) => {
       const set = worn[slot];
       return set
-        ? `<span class="slot aslot" style="grid-area:${slot};--c:${SETS[set].color}" title="${esc(pieceName(set, slot))}"><img src="${this.armorUrls[set + slot]}" alt=""><small>${SLOT_NAMES[slot]}</small></span>`
-        : `<span class="slot aslot empty" style="grid-area:${slot}"><small>${SLOT_NAMES[slot]}</small></span>`;
+        ? `<${tag} class="slot aslot" style="grid-area:${slot};--c:${SETS[set].color}" title="${esc(pieceName(set, slot))}"${pick(slot)}><img src="${this.armorUrls[set + slot]}" alt=""><small>${SLOT_NAMES[slot]}</small></${tag}>`
+        : `<${tag} class="slot aslot empty" style="grid-area:${slot}"${pick(slot)}><small>${SLOT_NAMES[slot]}</small></${tag}>`;
     }).join('');
+    // the level map and compass: faded until you find them in this level
+    const g = this.g, inLevel = g.state === 'play' || g.state === 'clear' || g.state === 'dead';
+    const kit = (id, have, url, name, color) => `<${tag} class="slot kslot${have ? '' : ' empty'}" style="--c:${have ? color : 'var(--inset)'}" title="${name}${have ? '' : ' (not found yet)'}"${pick(id)}><img src="${url}" alt=""></${tag}>`;
+    const kits = `<div class="kits">${kit('map', inLevel && g.hasMap, this.mapUrl, 'Level map', '#7fd8ff')}${kit('compass', inLevel && g.hasCompass, this.compassUrl, 'Compass', '#ffd23f')}</div>`;
     const spares = (run.spareArmor || []).map((a, i) => `<button class="slot aslot" data-act="wear" data-i="${i}" style="--c:${SETS[a.set].color}" title="Wear ${esc(pieceName(a.set, a.slot))}"><img src="${this.armorUrls[a.set + a.slot]}" alt=""></button>`).join('');
     const bonus = gs.full ? `<span style="color:#ffd23f">${esc(SETS[gs.full].name)} set: ${SETS[gs.full].bonusText}</span>` : '<span class="muted">Wear all four of one set for its bonus.</span>';
     // worn gear laid out like a body: head, body, legs and boots down the middle,
     // the gun on the left and a spare slot (not used yet) on the right
-    const gunSlot = `<span class="slot gslot" style="grid-area:gun;--c:${gun.color}" title="${esc(gun.name)}"><img src="${this.gunUrls[gun.id]}" alt=""><small>Gun</small></span>`;
+    const gunSlot = `<${tag} class="slot gslot" style="grid-area:gun;--c:${gun.color}" title="${esc(gun.name)}"${pick('gun')}><img src="${this.gunUrls[gun.id]}" alt=""><small>Gun${run.infinite?.[gun.id] ? ' ∞' : ''}</small></${tag}>`;
     const spareSlot = '<span class="slot empty" style="grid-area:tbd" title="Not used yet"><small>?</small></span>';
-    return `<div class="doll">${slots}${gunSlot}${spareSlot}</div>
+    return `<div class="doll">${slots}${kits}${gunSlot}${spareSlot}</div>${dev ? this.devPicker() : ''}
       ${this.weaponLine(gun)}
       <p class="small">${st.ext ? `Extended magazine (${gun.ext})` : `<span class="muted">Hostages and the shop fit extended mags.</span>`}</p>
       <div class="spec"><p>Armour ${gs.armor} (${Math.round((1 - gs.hurt) * 100)}% less damage taken) · Damage +${Math.round((gs.dmg - 1) * 100)}%</p><p>${bonus}</p></div>
       <p class="label">Spare armour <span class="muted small">${(run.spareArmor || []).length}/${SPARE_MAX} · click to wear</span></p>
       ${spares ? `<div class="grid spares">${spares}</div>` : '<p class="muted small">Enemies and chests drop armour; the shop sells it.</p>'}`;
+  }
+
+  // Dev runs: the choices for the slot you clicked on the Gear tab.
+  devPicker() {
+    const slot = this.devPick, g = this.g, run = g.run;
+    if (!slot) return '<p class="muted small">Dev: click a slot to choose what goes in it.</p>';
+    let opts;
+    if (SLOTS.includes(slot)) opts = [['none', 'None', !run.worn[slot]], ...SET_IDS.map((id) => [id, SETS[id].name, run.worn[slot] === id])];
+    else if (slot === 'gun') opts = GUNS.map((w) => [w.id, w.name, run.gun === w.id]);
+    else {
+      const have = slot === 'map' ? g.hasMap : g.hasCompass;
+      opts = [['on', 'Have it', have], ['off', "Don't have it", !have]];
+    }
+    const title = slot === 'gun' ? 'Gun (unlimited ammo)' : slot === 'map' ? 'Level map' : slot === 'compass' ? 'Compass' : SLOT_NAMES[slot];
+    return `<p class="label">Dev: ${esc(title)}</p><div class="devpick">${opts.map(([v, label, on]) => `<button data-act="devset" data-i="${slot}|${v}" class="${on ? 'on' : ''}">${esc(label)}</button>`).join('')}<button data-act="devpick" data-i="">Close</button></div>`;
   }
 
   skills() {
