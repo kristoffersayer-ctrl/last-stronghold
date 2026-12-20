@@ -1102,22 +1102,15 @@ export class Game {
         }
         return;
       }
-      if (dir && !p.onGround && !p.duck && p.dodgeT <= 0 && p.vy > -120) {
-        const tx = Math.floor((dir > 0 ? p.x + p.w + 2 : p.x - 2) / TILE);
-        const ty = Math.floor((p.y + 4) / TILE); // the tile at hand height
-        for (const ly of [ty, ty + 1]) {
-          const top = ly * TILE;
-          if (top < p.y - 8 || top > p.y + 6) continue; // has to be very close to your hands
-          if (!this.solid(tx, ly) || this.solid(tx, ly - 1) || this.solid(tx, ly - 2)) continue;
-          if (this.solid(ptx, ly - 1) || this.solid(ptx, ly - 2)) continue; // room to pull up
-          p.hang = { t: 0.16, tx, ty: ly, dir };
-          p.y = top - 2;
-          p.vx = 0;
-          p.vy = 0;
-          p.face = dir;
-          sfx('jump');
-          return;
-        }
+      const ledge = p.vy > -120 ? this.ledgeAt(dir) : null;
+      if (ledge) {
+        p.hang = { t: 0.16, tx: ledge.tx, ty: ledge.ty, dir };
+        p.y = ledge.ty * TILE - 2;
+        p.vx = 0;
+        p.vy = 0;
+        p.face = dir;
+        sfx('jump');
+        return;
       }
       if (p.dodgeT > 0) {
         p.dodgeT -= dt;
@@ -1320,9 +1313,42 @@ export class Game {
   }
 
   // Which way the player is pressing straight into diggable ground, if any.
+  // A ledge you could catch right now: in the air, holding toward it, its top
+  // right at your hands, with room above it and above you to pull up.
+  ledgeAt(dir) {
+    const p = this.player;
+    if (!dir || p.onGround || p.climb || p.duck || p.dodgeT > 0) return null;
+    const ptx = Math.floor((p.x + p.w / 2) / TILE);
+    const tx = Math.floor((dir > 0 ? p.x + p.w + 2 : p.x - 2) / TILE);
+    const ty = Math.floor((p.y + 4) / TILE); // the tile at hand height
+    for (const ly of [ty, ty + 1]) {
+      const top = ly * TILE;
+      if (top < p.y - 8 || top > p.y + 6) continue; // has to be very close to your hands
+      if (!this.solid(tx, ly) || this.solid(tx, ly - 1) || this.solid(tx, ly - 2)) continue;
+      if (this.solid(ptx, ly - 1) || this.solid(ptx, ly - 2)) continue; // room to pull up
+      return { tx, ty: ly };
+    }
+    return null;
+  }
+
+  // Looser check used before digging: in the air beside a ledge whose top is
+  // anywhere from a jump above your head down to your feet, so you're reaching
+  // for it (or about to), and holding toward it shouldn't dig into its face.
+  ledgeNear(dir) {
+    const p = this.player;
+    if (!dir || p.onGround || p.climb || p.cling) return false;
+    const tx = Math.floor((dir > 0 ? p.x + p.w + 2 : p.x - 2) / TILE);
+    for (let ly = Math.floor((p.y - 3 * TILE) / TILE); ly * TILE <= p.y + p.h; ly++) {
+      if (this.solid(tx, ly) && !this.solid(tx, ly - 1) && !this.solid(tx, ly - 2)) return true;
+    }
+    return false;
+  }
+
   pushingInto(dir, upHeld, downHeld) {
     const p = this.player;
     if (p.dodgeT > 0 || this.dialog) return null;
+    // grabbing a ledge comes first: never dig the ledge you're catching
+    if (p.hang || this.ledgeAt(dir) || this.ledgeNear(dir)) return null;
     const cx = Math.floor((p.x + p.w / 2) / TILE);
     const diggable = (tx, ty) => !!this.digTime(this.tile(tx, ty));
     if (dir && !p.climb) {
@@ -1341,6 +1367,7 @@ export class Game {
   // Holding A, D, W or S against diggable ground digs it too.
   updateDig(dt, dir, upHeld, downHeld) {
     const p = this.player, a = this.animal;
+    if (p.hang) { p.dig = null; p.push = null; return; } // hanging on a ledge: no digging
     // on a ladder only up and down make sense
     let dbl = ['down', 'up', 'left', 'right'].find((k) => p.dbl[k] && (!p.climb || k === 'up' || k === 'down'));
     // holding a movement key against diggable ground digs it after a moment
