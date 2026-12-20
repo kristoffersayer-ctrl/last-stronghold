@@ -38,6 +38,15 @@ export class UI {
         b.blur();
       });
     this.bodyEl.addEventListener('click', (e) => this.onPanelClick(e));
+    // scrolling over the gun slots cycles through your guns
+    let wheelAt = 0;
+    this.bodyEl.addEventListener('wheel', (e) => {
+      if (!e.target.closest('.guns') || !game.run || !e.deltaY) return;
+      e.preventDefault();
+      if (performance.now() - wheelAt < 120) return; // one switch per notch
+      wheelAt = performance.now();
+      game.cycleGun(e.deltaY > 0 ? 1 : -1);
+    }, { passive: false });
     this.dialogEl.addEventListener('click', (e) => {
       const b = e.target.closest('[data-opt]');
       if (b) game.chooseOption(+b.dataset.opt);
@@ -75,7 +84,6 @@ export class UI {
     b.blur();
     const g = this.g;
     const { act, i } = b.dataset;
-    if (act === 'pick') this.picked = this.picked === +i ? -1 : +i;
     if (act === 'equip') g.switchGun(GUNS[+i].id);
     if (act === 'mute') this.muted = toggleMute();
     if (act === 'quit') {
@@ -104,29 +112,27 @@ export class UI {
     this.statusEl.innerHTML = this.status();
   }
 
+  // Compact spec card for a gun.
   weaponLine(g) {
     const run = this.g.run, st = run.guns[g.id];
-    const fire = g.fire === 'burst' ? 'semi or 3-round burst (V)' : g.fire === 'auto' ? 'full-auto' : 'semi-auto';
-    return `<p class="wname" style="color:${g.color}">${esc(g.name)}</p>
-      <p class="tier">${CLASSES[g.cls].label} (${CLASSES[g.cls].rarity.toLowerCase()}) · ${fire}</p>
-      <p>Damage ${g.dmg} · ${dps(g)} per second${g.pierce ? ' · pierces' : ''}${g.splash ? ' · explodes, blasts dirt' : ''}</p>
-      ${st ? `<p>Magazine ${st.mag}/${magSize(run, g.id)} · carrying ${run.ammo[g.id] || 0}/${maxAmmo(g.id)}</p>` : `<p class="muted">Magazine ${g.mag} · carry up to ${maxAmmo(g.id)}. Not found yet.</p>`}`;
+    const fire = g.fire === 'burst' ? 'semi/burst' : g.fire === 'auto' ? 'full-auto' : 'semi-auto';
+    return `<div class="spec"><p class="gname" style="color:${g.color}">${esc(g.name)}</p>
+      <p>${CLASSES[g.cls].label} · ${CLASSES[g.cls].rarity.toLowerCase()} · ${fire}</p>
+      <p>Dmg ${g.dmg} · ${dps(g)}/s${g.pierce ? ' · pierces' : ''}${g.splash ? ' · explodes' : ''}</p>
+      <p>${st ? `Mag ${st.mag}/${magSize(run, g.id)} · Ammo ${run.ammo[g.id] || 0}/${maxAmmo(g.id)}` : `Mag ${g.mag} · Ammo max ${maxAmmo(g.id)}`}</p></div>`;
   }
 
+  // Pack: the eight gun slots. Click a gun or scroll the mouse wheel over them to switch.
   inventory() {
     const g = this.g, run = g.run;
     if (!run) return '<p class="muted">Start a run to collect guns.</p>';
     const slots = GUNS.map((gun, i) => {
       const st = run.guns[gun.id];
-      const on = i === this.picked || (this.picked < 0 && gun.id === run.gun);
       return st
-        ? `<button class="slot${on ? ' on' : ''}" data-act="pick" data-i="${i}" style="--c:${gun.color}" title="${esc(gun.name)} (${i + 1})"><img src="${this.gunUrls[gun.id]}" alt=""><small>${i + 1}</small></button>`
+        ? `<button class="slot${gun.id === run.gun ? ' on' : ''}" data-act="equip" data-i="${i}" style="--c:${gun.color}" title="${esc(gun.name)} (${i + 1})"><img src="${this.gunUrls[gun.id]}" alt=""><small>${i + 1}</small></button>`
         : `<span class="slot empty" title="Not found yet"><small>${i + 1}</small></span>`;
     });
-    const gun = this.picked >= 0 ? GUNS[this.picked] : GUN[run.gun];
-    const detail = `${this.weaponLine(gun)}${run.guns[gun.id] && gun.id !== run.gun ? `<div class="row"><button data-act="equip" data-i="${GUNS.indexOf(gun)}">Equip (${GUNS.indexOf(gun) + 1})</button></div>` : ''}`;
-    return `<div class="grid">${slots.join('')}</div><div class="detail">${detail}</div>
-      <p class="muted small">Number keys 1 to 8 or the mouse wheel switch guns. R reloads.</p>`;
+    return `<div class="grid guns" title="Scroll to switch guns">${slots.join('')}</div>${this.weaponLine(GUN[run.gun])}`;
   }
 
   equipment() {
@@ -134,8 +140,8 @@ export class UI {
     if (!run) return '<p class="muted">Nothing equipped yet.</p>';
     const gun = GUN[run.gun], st = run.guns[run.gun];
     const att = Object.keys(run.guns).filter((id) => run.guns[id].ext).map((id) => GUN[id].name);
-    return `<p class="label">Weapon</p><div class="equip"><span class="slot" style="--c:${gun.color}"><img src="${this.gunUrls[gun.id]}" alt=""></span><div>${this.weaponLine(gun)}</div></div>
-      <p class="label">Attachment</p><p>${st.ext ? `Extended magazine (${gun.ext} rounds)` : `<span class="muted">Standard magazine. A hostage can fit an extended one (${gun.mag} to ${gun.ext} rounds) for ${extCost(gun.id)} scrap.</span>`}</p>
+    return `<p class="label">Weapon</p><div class="equip"><span class="slot" style="--c:${gun.color}"><img src="${this.gunUrls[gun.id]}" alt=""></span>${this.weaponLine(gun)}</div>
+      <p class="label">Attachment</p><p class="small">${st.ext ? `Extended magazine (${gun.ext} rounds)` : `<span class="muted">Standard magazine. Hostages fit an extended one (${gun.ext} rounds) for ${extCost(gun.id)} scrap.</span>`}</p>
       ${att.length ? `<p class="muted small">Extended mags on: ${esc(att.join(', '))}</p>` : ''}
       <p class="label">Head · Body · Charm</p><p class="muted">Empty. Armour and charms come in a later update.</p>`;
   }
@@ -163,17 +169,13 @@ export class UI {
   }
 
   settings() {
-    return `<div class="row"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button></div>
+    const keys = [
+      ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Switch gun', '1-8 or wheel'], ['Reload · Semi/burst', 'R · V'],
+      ['Climb ladder', 'W · S'], ['Duck · Roll', 'S · Space'], ['Drop or dig down', 'Double-tap S, hold'], ['Dig', 'C (+ W/S)'], ['Talk', 'E'], ['Pause · Mute', 'P · M'],
+    ];
+    return `<div class="row tight"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
       <p class="label">Controls</p>
-      <table class="keys">
-        <tr><td>Move</td><td>A / D</td></tr><tr><td>Jump</td><td>W</td></tr>
-        <tr><td>Aim and shoot</td><td>Arrow keys, or mouse (hold button)</td></tr><tr><td>Climb ladder</td><td>W / S</td></tr>
-        <tr><td>Switch gun</td><td>1 to 8, or mouse wheel</td></tr><tr><td>Reload</td><td>R</td></tr><tr><td>Semi / burst</td><td>V</td></tr>
-        <tr><td>Dig</td><td>C (+ W or S for up/down)</td></tr><tr><td>Duck</td><td>S</td></tr><tr><td>Dodge roll</td><td>Space (or F / Shift)</td></tr>
-        <tr><td>Drop through ledge</td><td>S + W</td></tr><tr><td>Talk</td><td>E</td></tr>
-        <tr><td>Pause</td><td>P / Esc</td></tr><tr><td>Mute</td><td>M</td></tr>
-      </table>
-      <div class="row"><button data-act="quit">${this.confirmQuit ? 'Click again to quit run' : 'Quit to title'}</button></div>`;
+      <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }
 
   status() {

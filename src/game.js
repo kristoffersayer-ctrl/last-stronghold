@@ -202,7 +202,7 @@ export class Game {
     this.banner = { text: `Level ${n}`, sub: zoneName(n), t: 2.6 };
     const size = `${lvl.cols * CW} by ${lvl.rows * CH}`;
     this.log(`Level ${n}: ${zoneName(n)}. A ${size} maze of stone. The exit could be in any direction.`, '#ffd23f');
-    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt, E talks. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
+    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks (double-tap and hold S to drop or dig down), Space dodges, C digs dirt, E talks. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -374,7 +374,13 @@ export class Game {
     }
     const jumpHit = input.hit('jump') || (input.hit('up') && !onLadder && !p.climb);
     const jumpHeld = input.down('jump') || (input.down('up') && !p.climb);
-    p.drop = p.onGround && downHeld && jumpHit && this.oneWay(ptx, footTy) && !ladderBelow;
+    // double-tap S and hold: drop through a ledge, or dig straight down
+    if (input.hit('down')) {
+      p.sDouble = this.t - (p.sTap ?? -1) < 0.3;
+      p.sTap = this.t;
+    }
+    if (!downHeld) p.sDouble = false;
+    p.drop = p.onGround && p.sDouble && this.oneWay(ptx, footTy) && !ladderBelow;
 
     // F dodge-rolls: a quick burst you can't be hurt during (the fox rolls farther)
     p.dodgeCd -= dt;
@@ -556,7 +562,7 @@ export class Game {
 
   updateDig(dt, dir, upHeld, downHeld) {
     const p = this.player, a = this.animal;
-    if (!input.down('dig')) {
+    if (!input.down('dig') && !(p.sDouble && downHeld && !p.climb)) {
       p.dig = null;
       return;
     }

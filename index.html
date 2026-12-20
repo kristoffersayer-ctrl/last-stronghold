@@ -43,6 +43,12 @@ p{margin:0 0 4px}
 .slot img{width:60%;image-rendering:pixelated}
 .slot small{position:absolute;left:3px;top:1px;font-size:11px;color:var(--c,#7a5a6a)}
 .slot.empty{opacity:.45}
+.guns .slot{aspect-ratio:auto;height:30px}
+.guns .slot img{width:auto;height:auto;transform:scale(1.6)}
+.spec{margin-top:8px;font-size:12px;line-height:1.25}
+.spec p{margin:0 0 2px}
+.spec .gname{font-size:14px;font-weight:600}
+.equip .spec{margin-top:0}
 .detail{margin-top:10px}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .equip{display:grid;grid-template-columns:48px 1fr;gap:8px;align-items:start}
@@ -50,6 +56,10 @@ table{border-collapse:collapse;width:100%;margin-top:6px}
 td{padding:2px 0;border-bottom:1px solid #4a1d38}
 td+td{text-align:end;color:var(--gold)}
 .keys td+td{color:var(--ink)}
+.keys{font-size:12px;margin-top:2px}
+.keys td{padding:1px 0}
+.row.tight{margin-top:0}
+.row.tight button{flex:1;min-height:26px;padding:3px 6px;font-size:13px}
 .band{list-style:none;margin:4px 0 0;padding:0}
 .band li{display:flex;gap:6px;align-items:center}
 .band img{width:24px;image-rendering:pixelated}
@@ -70,7 +80,8 @@ td+td{text-align:end;color:var(--gold)}
 #minimap{width:100%;height:auto;image-rendering:pixelated;border:1px solid var(--edge);display:block}
 #minimap[hidden]{display:none}
 .small{font-size:12px}
-.skill{margin-top:8px}
+.skill{margin-top:5px}
+.skill .small{font-size:11px;line-height:1.2}
 .skill p{display:flex;justify-content:space-between;margin:0}
 .bar{height:6px;background:#22081a;border:1px solid #4a1d38;margin:2px 0}
 .bar i{display:block;height:100%}
