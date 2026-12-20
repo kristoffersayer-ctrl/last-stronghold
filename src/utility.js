@@ -1,4 +1,4 @@
-// Utility slot: grenades you find and throw (G throws, T switches type).
+// Utility slot: grenades you find and throw (E or G throws, T switches type).
 // A "tick" is one second. Areas are in tiles around the tile where the
 // grenade goes off: rx tiles left and right, ry tiles up and down. The blast
 // spreads only through open tiles, so it never reaches past a room wall.

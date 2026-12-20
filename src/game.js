@@ -700,7 +700,8 @@ export class Game {
       if (input.hit('place')) this.placeDirt();
       else if (input.down('place') && mouse.right) this.placeDirt(true);
       if (input.hit('fmj')) this.armFmj();
-      if (input.hit('throw')) this.throwGrenade();
+      // E throws (and still talks when you stand next to a hostage); G throws too
+      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage)) this.throwGrenade();
     }
     if (input.hit('utilNext')) this.nextUtility();
 
@@ -1849,7 +1850,7 @@ export class Game {
         run.utility[item.type] = have + 1;
         if (!run.util || !run.utility[run.util]) run.util = item.type;
         this.popup(`+1 ${u.short}`, x, y, u.color);
-        if (!have) this.log(`${u.name}! It goes in your Utility slot. G throws it, T switches type.`, u.color);
+        if (!have) this.log(`${u.name}! It goes in your Utility slot. E throws it, T switches type.`, u.color);
       }
       sfx('pickup');
     } else if (item.kind === 'armor') {

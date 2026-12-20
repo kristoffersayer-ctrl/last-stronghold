@@ -206,7 +206,7 @@ export class UI {
         : `<span class="slot empty" title="Not found yet"><small>${i + 1}</small></span>`;
     });
     return `<div class="grid guns" title="Scroll to switch guns">${slots.join('')}</div>${this.weaponLine(GUN[run.gun])}
-      <p class="label">Items</p><div class="spec"><p>Dirt ${run.dirt}/10 · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Grenades ${UTIL_IDS.map((id) => `${UTILITY[id].short.toLowerCase()} ${run.utility?.[id] || 0}`).join(' · ')} · G throws</p><p>Spare armour ${(run.spareArmor || []).length} · see Gear</p></div>`;
+      <p class="label">Items</p><div class="spec"><p>Dirt ${run.dirt}/10 · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Grenades ${UTIL_IDS.map((id) => `${UTILITY[id].short.toLowerCase()} ${run.utility?.[id] || 0}`).join(' · ')} · E throws</p><p>Spare armour ${(run.spareArmor || []).length} · see Gear</p></div>`;
   }
 
   equipment() {
@@ -235,7 +235,7 @@ export class UI {
     // utility: the grenade type ready to throw (G); click to switch type (T)
     const ut = run.util && run.utility?.[run.util] > 0 ? run.util : null;
     const spareSlot = ut
-      ? `<button class="slot uslot" style="grid-area:tbd;--c:${UTILITY[ut].color}" title="${UTILITY[ut].name} x${run.utility[ut]} (G throws, click or T to switch)" data-act="${dev ? 'devpick' : 'utilnext'}" data-i="util"><img src="${this.utilUrls[ut]}" alt=""><small>Utility</small><b class="cnt">${run.utility[ut]}</b></button>`
+      ? `<button class="slot uslot" style="grid-area:tbd;--c:${UTILITY[ut].color}" title="${UTILITY[ut].name} x${run.utility[ut]} (E throws, click or T to switch)" data-act="${dev ? 'devpick' : 'utilnext'}" data-i="util"><img src="${this.utilUrls[ut]}" alt=""><small>Utility</small><b class="cnt">${run.utility[ut]}</b></button>`
       : `<${tag} class="slot empty" style="grid-area:tbd" title="Utility: grenades you find go here"${pick('util')}><small>Utility</small></${tag}>`;
     return `<div class="doll">${slots}${kits}${gunSlot}${spareSlot}</div>${dev ? this.devPicker() : ''}
       ${this.weaponLine(gun)}
@@ -286,7 +286,7 @@ export class UI {
   settings() {
     const keys = [
       ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Switch gun', '1-8 or wheel'], ['Reload · Semi/burst', 'R · V'],
-      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Throw · switch grenade', 'G · T'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk', 'E'], ['Map · Pause · Mute', 'M · P · N'],
+      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Throw · switch grenade', 'E · T'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk (next to a hostage)', 'E'], ['Map · Pause · Mute', 'M · P · N'],
     ];
     if (this.optView === 'display') {
       const cur = document.documentElement.dataset.look || 'gray';
