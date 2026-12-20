@@ -3,6 +3,7 @@
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { GUNS, GUN, CLASSES, maxAmmo, magSize, dps, extCost } from './loot.js';
 import { phaseName } from './theme.js';
+import { TILE, CW, CH } from './levelgen.js';
 import { toggleMute } from './sfx.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
 
@@ -26,6 +27,19 @@ export class UI {
     for (const [k, c] of Object.entries(game.sprites.weapons)) this.gunUrls[k] = c.toDataURL();
     this.map = $('minimap');
     this.mapCtx = this.map.getContext('2d');
+    // the minimap follows you; hover it and move the mouse to scrub across the whole level
+    this.scrub = null;
+    const scrubAt = (e) => {
+      const r = this.map.getBoundingClientRect();
+      this.scrub = { fx: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), fy: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+      this.mapDirty = true;
+    };
+    this.map.addEventListener('pointermove', scrubAt);
+    this.map.addEventListener('pointerleave', () => { this.scrub = null; this.mapDirty = true; });
+    new ResizeObserver(() => {
+      const w = Math.max(40, Math.round(this.map.clientWidth)), h = Math.max(24, Math.round(this.map.clientHeight));
+      if (w !== this.map.width || h !== this.map.height) { this.map.width = w; this.map.height = h; this.mapDirty = true; }
+    }).observe(this.map);
     this.portraits = {};
     for (const a of ANIMALS) this.portraits[a.id] = game.sprites.animals[a.id][0].toDataURL();
     for (const h of [...HOSTAGES, SHOPKEEPER]) this.portraits[h.id] = game.sprites.hostages[h.id][0].toDataURL();
@@ -190,9 +204,8 @@ export class UI {
     const job = h && h.quest && h.state === 'caged' ? `<p>Job: ${h.quest.got}/${h.quest.need} troops</p>` : '';
     return `<img class="portrait" src="${this.portraits[a.id]}" alt="">
       <div><p class="wname">${esc(g.levelLabel || '')} <span class="muted small">${phaseName(run.phase || 1)}</span></p>
-      <p class="small" style="color:#ffd23f">Score ${run.score ?? 0}</p>
       <p><span class="hearts">${'♥'.repeat(Math.floor(hp))}${hp % 1 ? '<span style="opacity:.55">♥</span>' : ''}<span class="muted">${'♥'.repeat(Math.max(0, max - Math.ceil(hp)))}</span></span> · Lives ${run.lives}</p>
-      <p>Scrap ${run.scrap}${keys > 0 ? ' · Key ×' + keys : ''}${g.hasMap ? ' · <span style="color:#7fd8ff">Map</span>' : ''}${g.hasCompass ? ' · <span style="color:#ffd23f">Compass</span>' : ''}</p>${job}</div>`;
+      <p class="small"><span style="color:#ffd23f">Score ${run.score ?? 0}</span> · Scrap ${run.scrap}${keys > 0 ? ' · Key ×' + keys : ''}${g.hasMap ? ' · <span style="color:#7fd8ff">Map</span>' : ''}${g.hasCompass ? ' · <span style="color:#ffd23f">Compass</span>' : ''}</p>${job}</div>`;
   }
 
   // Minimap of explored rooms. Drawn only when you enter a new room.
@@ -203,29 +216,46 @@ export class UI {
       return;
     }
     cv.hidden = false;
-    const s = Math.max(1, Math.floor(Math.min(cv.width / lvl.cols, cv.height / lvl.rows)));
-    const ox = Math.floor((cv.width - s * lvl.cols) / 2), oy = Math.floor((cv.height - s * lvl.rows) / 2);
+    const W = cv.width, H = cv.height, cols = lvl.cols, rows = lvl.rows;
+    // whole level if it fits at a readable size, otherwise a zoomed window
+    const fit = Math.floor(Math.min(W / cols, H / rows));
+    const s = fit >= 4 ? fit : 6;
+    const mw = cols * s, mh = rows * s;
+    let cx, cy;
+    if (this.scrub) { cx = this.scrub.fx * mw; cy = this.scrub.fy * mh; }
+    else { cx = ((g.player.x + 5) / TILE / CW) * s; cy = ((g.player.y + 7) / TILE / CH) * s; }
+    const ox = mw <= W ? Math.floor((W - mw) / 2) : Math.round(Math.min(0, Math.max(W - mw, W / 2 - cx)));
+    const oy = mh <= H ? Math.floor((H - mh) / 2) : Math.round(Math.min(0, Math.max(H - mh, H / 2 - cy)));
     c.fillStyle = '#1a0714';
-    c.fillRect(0, 0, cv.width, cv.height);
-    const box = Math.max(1, s - (s > 2 ? 1 : 0));
-    for (let i = 0; i < g.visited.length; i++) {
-      const seen = g.visited[i];
-      if (!seen && !g.hasMap) continue;
-      const x = ox + (i % lvl.cols) * s, y = oy + Math.floor(i / lvl.cols) * s;
-      c.fillStyle = !seen ? '#4a2f48' : i === lvl.exitCell ? '#ffd23f' : i === lvl.hostageCell ? '#9cf0a0' : i === lvl.startCell ? '#ffffff' : '#8a6a88';
-      c.fillRect(x, y, box, box);
-    }
+    c.fillRect(0, 0, W, H);
+    const box = Math.max(1, s - 1);
+    const c0 = Math.max(0, Math.floor(-ox / s)), c1 = Math.min(cols - 1, Math.ceil((W - ox) / s));
+    const r0 = Math.max(0, Math.floor(-oy / s)), r1 = Math.min(rows - 1, Math.ceil((H - oy) / s));
+    for (let ry = r0; ry <= r1; ry++)
+      for (let rx = c0; rx <= c1; rx++) {
+        const i = ry * cols + rx, seen = g.visited[i];
+        if (!seen && !g.hasMap) continue;
+        c.fillStyle = !seen ? '#4a2f48' : i === lvl.exitCell ? '#ffd23f' : i === lvl.hostageCell ? '#9cf0a0' : i === lvl.startCell ? '#ffffff' : '#8a6a88';
+        c.fillRect(ox + rx * s, oy + ry * s, box, box);
+      }
     if (g.hasCompass) {
       const mark = (cell, col) => {
         c.fillStyle = col;
-        c.fillRect(ox + (cell % lvl.cols) * s - 1, oy + Math.floor(cell / lvl.cols) * s - 1, box + 2, box + 2);
+        c.fillRect(ox + (cell % cols) * s - 1, oy + Math.floor(cell / cols) * s - 1, box + 2, box + 2);
       };
       mark(lvl.exitCell, '#ffd23f');
       for (const gt of lvl.gates) if (!g.keysHeld.has(gt.id)) mark(gt.keyCell, '#ff9a2e');
     }
     if (g.cell >= 0) {
       c.fillStyle = '#ff4057';
-      c.fillRect(ox + (g.cell % lvl.cols) * s, oy + Math.floor(g.cell / lvl.cols) * s, Math.max(1, s - 1), Math.max(1, s - 1));
+      c.fillRect(ox + (g.cell % cols) * s, oy + Math.floor(g.cell / cols) * s, box, box);
+    }
+    if (this.scrub && (mw > W || mh > H)) {
+      c.fillStyle = 'rgba(26,7,20,0.7)';
+      c.fillRect(0, H - 9, 46, 9);
+      c.fillStyle = '#c9ced8';
+      c.font = '8px monospace';
+      c.fillText('scrubbing', 2, H - 2);
     }
   }
 }
