@@ -36,9 +36,9 @@ const HOSTAGE_ROOM = [
   '.#.......#.',
   '.#.......#.',
   '.#.......#.',
+  '...........',
   '.C.........',
   '===........',
-  '...........',
   '...........',
   '..F.....H..',
 ];
@@ -160,6 +160,18 @@ export function buildLevel(seed, level) {
   const hostageCell = earlyLeaves.length ? rng.pick(earlyLeaves) : leaves.length ? rng.pick(leaves) : -1;
   if (hostageCell >= 0) used.add(hostageCell);
 
+  // Special chests: one holds the level map, another the compass.
+  const specials = [];
+  for (const kind of ['map', 'compass']) {
+    const pool = [];
+    for (let i = 0; i < adj.length; i++) if (!onPath.has(i) && !used.has(i)) pool.push(i);
+    const prefer = pool.filter((i) => adj[i].length === 1 && dist[i] >= 2);
+    const cell = prefer.length ? rng.pick(prefer) : pool.length ? rng.pick(pool) : -1;
+    if (cell < 0) continue;
+    used.add(cell);
+    specials.push({ kind, cell });
+  }
+
   // Carve rooms.
   for (let c = 0; c < adj.length; c++) {
     const x0 = (c % cx) * CW, y0 = Math.floor(c / cx) * CH;
@@ -214,6 +226,10 @@ export function buildLevel(seed, level) {
     const kx = (g.keyCell % cx) * CW, ky = Math.floor(g.keyCell / cx) * CH;
     put('key', kx + 9, ky + CH - 1, { id: g.id });
   }
+  for (const sp of specials) {
+    const sx2 = (sp.cell % cx) * CW, sy2 = Math.floor(sp.cell / cx) * CH;
+    put('chest', sx2 + 3, sy2 + CH - 1, { special: sp.kind });
+  }
 
   const hasSide = (c, dx) => adj[c].includes(c + dx) && Math.floor((c + dx) / cx) === Math.floor(c / cx);
   for (let c = 0; c < adj.length; c++) {
@@ -228,14 +244,16 @@ export function buildLevel(seed, level) {
       set(x0 + 10, floor, T.BLOCK);
       put('turret', x0 + 10, floor - 1);
     }
-    // Ledges: a low one anyone can reach, or a high one for jumpers and climbers.
+    // Ledges, 3 tiles above the floor (every animal can jump that). A high
+    // ledge gets a stepping ledge below it, so it is reachable too.
     if (rng.chance(0.4)) {
       const high = rng.chance(0.45);
-      const row = high ? y0 + 4 : y0 + 6;
       const left = rng.chance(0.5);
       const lx = left ? x0 + 1 : x0 + 8;
-      for (let i = 0; i < 3; i++) if (get(lx + i, row) === T.AIR) set(lx + i, row, T.PLAT);
-      if (rng.chance(high ? 0.8 : 0.35)) put('chest', lx + 1, row - 1, { tier: high ? 2 : 1 });
+      const plat = (x, row) => { if (get(x, row) === T.AIR) set(x, row, T.PLAT); };
+      for (let i = 0; i < 3; i++) plat(lx + i, high ? y0 + 4 : y0 + 7);
+      if (high) for (let i = 0; i < 3; i++) plat(left ? lx + 2 + i : lx - 2 + i, y0 + 7);
+      if (rng.chance(high ? 0.8 : 0.35)) put('chest', lx + 1, (high ? y0 + 4 : y0 + 7) - 1, { tier: high ? 2 : 1 });
     }
     // A dirt mound to hop over or dig through.
     if (plain && rng.chance(0.25) && c !== start) {
@@ -359,7 +377,7 @@ export function validate(lvl, { thorough = true } = {}) {
   if (!res.ok) return 'exit unreachable';
   const W = lvl.width;
   for (const e of lvl.entities)
-    if ((e.type === 'hostage' || e.type === 'key') && !res.reach.has(e.y * W + e.x)) return `${e.type} unreachable`;
+    if ((e.type === 'hostage' || e.type === 'key' || e.special) && !res.reach.has(e.y * W + e.x)) return `${e.special || e.type} unreachable`;
   if (!thorough) return null;
   // One solution: cutting any passage of the main route must strand the exit.
   for (const p of lvl.passages.filter((q) => q.main)) {

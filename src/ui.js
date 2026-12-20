@@ -149,7 +149,7 @@ export class UI {
         <div class="bar"><i style="width:${pct}%;background:${sk.color}"></i></div><p class="muted small">${xp.toLocaleString()} XP · ${next}</p></div>`;
     }).join('');
     const total = run ? SKILLS.reduce((t, sk) => t + levelFor(run.xp[sk.id]), 0) : SKILLS.reduce((t, sk) => t + a.skills[sk.id], 0);
-    const traits = [a.wallClimb && 'climbs walls', a.id === 'cat' && 'double jump', a.id === 'fox' && 'dash', a.dig.clay && 'digs clay', a.luck && 'lucky finds'].filter(Boolean);
+    const traits = [a.wallClimb && 'climbs walls', a.id === 'cat' && 'double jump', a.id === 'fox' && 'long dodge roll', a.dig.clay && 'digs clay', a.luck && 'lucky finds'].filter(Boolean);
     const band = run && run.companions.length
       ? run.companions.map((id) => { const h = HOSTAGES.find((x) => x.id === id); return `<li><img src="${this.portraits[id]}" alt="">${esc(h.name)} the ${esc(h.kind)}</li>`; }).join('')
       : '<li class="muted">Free hostages to grow your band.</li>';
@@ -164,8 +164,9 @@ export class UI {
       <table class="keys">
         <tr><td>Move</td><td>A / D</td></tr><tr><td>Jump</td><td>W / Space</td></tr>
         <tr><td>Aim and shoot</td><td>Arrow keys, or mouse (hold button)</td></tr><tr><td>Climb ladder</td><td>W / S</td></tr>
-        <tr><td>Dig</td><td>C (+ W or S for up/down)</td></tr><tr><td>Drop through ledge</td><td>S + Space</td></tr><tr><td>Talk</td><td>E</td></tr>
-        <tr><td>Dash (fox)</td><td>Shift</td></tr><tr><td>Pause</td><td>P / Esc</td></tr><tr><td>Mute</td><td>M</td></tr>
+        <tr><td>Dig</td><td>C (+ W or S for up/down)</td></tr><tr><td>Duck</td><td>S</td></tr><tr><td>Dodge roll</td><td>F or Shift</td></tr>
+        <tr><td>Drop through ledge</td><td>S + Space</td></tr><tr><td>Talk</td><td>E</td></tr>
+        <tr><td>Pause</td><td>P / Esc</td></tr><tr><td>Mute</td><td>M</td></tr>
       </table>
       <div class="row"><button data-act="quit">${this.confirmQuit ? 'Click again to quit run' : 'Quit to title'}</button></div>`;
   }
@@ -182,7 +183,7 @@ export class UI {
     return `<img class="portrait" src="${this.portraits[a.id]}" alt="">
       <div><p class="wname">Level ${run.level} <span class="muted small">${zoneName(run.level)}</span></p>
       <p><span class="hearts">${'♥'.repeat(hp)}<span class="muted">${'♥'.repeat(Math.max(0, max - hp))}</span></span> · Lives ${run.lives}</p>
-      <p>Scrap ${run.scrap}${keys > 0 ? ' · Key ×' + keys : ''}</p>${job}</div>`;
+      <p>Scrap ${run.scrap}${keys > 0 ? ' · Key ×' + keys : ''}${g.hasMap ? ' · <span style="color:#7fd8ff">Map</span>' : ''}${g.hasCompass ? ' · <span style="color:#ffd23f">Compass</span>' : ''}</p>${job}</div>`;
   }
 
   // Minimap of explored rooms. Drawn only when you enter a new room.
@@ -197,11 +198,21 @@ export class UI {
     const ox = Math.floor((cv.width - s * lvl.cols) / 2), oy = Math.floor((cv.height - s * lvl.rows) / 2);
     c.fillStyle = '#1a0714';
     c.fillRect(0, 0, cv.width, cv.height);
+    const box = Math.max(1, s - (s > 2 ? 1 : 0));
     for (let i = 0; i < g.visited.length; i++) {
-      if (!g.visited[i]) continue;
+      const seen = g.visited[i];
+      if (!seen && !g.hasMap) continue;
       const x = ox + (i % lvl.cols) * s, y = oy + Math.floor(i / lvl.cols) * s;
-      c.fillStyle = i === lvl.exitCell ? '#ffd23f' : i === lvl.hostageCell ? '#9cf0a0' : i === lvl.startCell ? '#ffffff' : '#8a6a88';
-      c.fillRect(x, y, Math.max(1, s - (s > 2 ? 1 : 0)), Math.max(1, s - (s > 2 ? 1 : 0)));
+      c.fillStyle = !seen ? '#4a2f48' : i === lvl.exitCell ? '#ffd23f' : i === lvl.hostageCell ? '#9cf0a0' : i === lvl.startCell ? '#ffffff' : '#8a6a88';
+      c.fillRect(x, y, box, box);
+    }
+    if (g.hasCompass) {
+      const mark = (cell, col) => {
+        c.fillStyle = col;
+        c.fillRect(ox + (cell % lvl.cols) * s - 1, oy + Math.floor(cell / lvl.cols) * s - 1, box + 2, box + 2);
+      };
+      mark(lvl.exitCell, '#ffd23f');
+      for (const gt of lvl.gates) if (!g.keysHeld.has(gt.id)) mark(gt.keyCell, '#ff9a2e');
     }
     if (g.cell >= 0) {
       c.fillStyle = '#ff4057';

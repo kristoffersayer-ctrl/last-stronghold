@@ -1,4 +1,4 @@
-import { Game, W, HPX } from './game.js';
+import { Game, HPX, setViewWidth } from './game.js';
 import { input, bindTouch, bindMouse } from './input.js';
 import { UI } from './ui.js';
 
@@ -10,22 +10,24 @@ const game = new Game(ctx);
 game.ui = new UI(game);
 window.game = game; // handy for debugging in the console
 
-// Scale the 480x272 screen by whole numbers when there is room, so pixels stay crisp.
+// The canvas fills its whole box. The view is always HPX game pixels tall;
+// its width in game pixels follows the box's shape, so nothing is stretched.
+const box = document.getElementById('play');
 function fit() {
-  const side = document.getElementById('side');
-  const stacked = innerWidth < 760;
-  const availW = stacked ? innerWidth - 16 : innerWidth - side.offsetWidth - 40;
-  const availH = stacked ? innerHeight * 0.6 : innerHeight - document.getElementById('logbox').offsetHeight - 90;
-  let s = Math.min(availW / W, availH / HPX);
-  if (s >= 2) s = Math.floor(s);
-  s = Math.max(0.5, s);
-  canvas.style.width = `${Math.floor(W * s)}px`;
-  canvas.style.height = `${Math.floor(HPX * s)}px`;
+  const cw = canvas.clientWidth, ch = canvas.clientHeight;
+  if (!cw || !ch) return;
+  const w = Math.max(240, Math.min(720, Math.round((HPX * cw) / ch)));
+  if (canvas.width !== w || canvas.height !== HPX) {
+    canvas.width = w;
+    canvas.height = HPX;
+    ctx.imageSmoothingEnabled = false;
+    setViewWidth(w);
+  }
 }
-addEventListener('resize', fit);
+new ResizeObserver(fit).observe(box);
 fit();
 bindTouch(document);
-bindMouse(canvas, W, HPX);
+bindMouse(canvas);
 
 let last = performance.now();
 let acc = 0;

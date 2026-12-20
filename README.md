@@ -20,8 +20,9 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Climb ladders | W / S |
 | Drop through a ledge | S + Space |
 | Dig | C (hold W or S to dig up or down) |
+| Duck | S |
+| Dodge roll | F or Shift (the fox rolls farther) |
 | Talk | E |
-| Dash (fox) | Shift |
 | Pause | P or Esc |
 | Mute | M |
 
@@ -29,8 +30,9 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 
 - **Free-roam levels.** Each level is a fortress maze carved out of stone. You start at 0,0 and the exit can be in any direction: up, down, left or right. Levels grow with depth, from 120 by 80 tiles to as much as 2000 by 2000.
 - **One solution.** The rooms are joined as a tree, and stone can't be dug, so exactly one route leads to the exit. A solver (`src/levelgen.js`) checks it in the tests and when smaller levels load.
+- **Map and compass.** Each level hides two special chests. The map shows every room on your minimap. The compass points to the exit and marks where the keys are.
 - **Dig and climb.** Dirt plugs block some passages and anyone can dig them. Vertical shafts have ladders. Locked gates need a key that is hidden in a side branch.
-- **Animals.** The cat double-jumps, the dog digs fastest and can break clay, the raccoon climbs walls, the kangaroo jumps highest, and the fox dashes and digs. High ledges and clay caches hold better chests for the animals that can reach them.
+- **Animals.** The cat double-jumps, the dog digs fastest and can break clay, the raccoon climbs walls, the kangaroo jumps highest, and the fox rolls farther and digs. Every ledge is within jumping reach (high ones have a step), and clay caches hold better chests for the diggers.
 - **Five skills, levels 1 to 50, using the Old School RuneScape XP curve. XP comes in at twice the OSRS rate.**
   - Attack gives more damage. You train it by dealing damage.
   - Defense gives more hearts and a chance to block. You train it by taking hits.

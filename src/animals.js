@@ -6,7 +6,7 @@ export const ANIMALS = [
   {
     id: 'cat', name: 'Cat', speed: 110, jump: 330, luck: 0, skills: { attack: 6, defense: 4, agility: 8, engineering: 4, stealth: 8 },
     rate: 1, dig: { dirt: 0.6 },
-    ability: 'Double jump in mid-air: reaches high ledges.',
+    ability: 'Double jump in mid-air.',
     look: { fur: '#f29a3a', dark: '#b8611c', belly: '#ffe0b8', ear: 'pointy', snout: 'short', tail: 'thin', stripes: true },
   },
   {
@@ -24,13 +24,13 @@ export const ANIMALS = [
   {
     id: 'kangaroo', name: 'Kangaroo', speed: 95, jump: 400, luck: 0, skills: { attack: 7, defense: 7, agility: 8, engineering: 4, stealth: 4 },
     rate: 1, dig: { dirt: 0.6 },
-    ability: 'Huge jump: reaches high ledges.',
+    ability: 'Huge jump.',
     look: { fur: '#c47a45', dark: '#7d4524', belly: '#efc9a0', ear: 'tall', snout: 'long', tail: 'thick', bigFeet: true },
   },
   {
     id: 'fox', name: 'Fox', speed: 125, jump: 335, luck: 0, skills: { attack: 5, defense: 4, agility: 7, engineering: 6, stealth: 8 },
     rate: 0.85, dig: { dirt: 0.3, clay: 0.75 },
-    ability: 'Fast, dashes with Shift, digs well. Breaks clay.',
+    ability: 'Fast, rolls farther, digs well. Breaks clay.',
     look: { fur: '#ff6a2a', dark: '#a8380f', belly: '#fff1e0', ear: 'bigpointy', snout: 'long', tail: 'bushy' },
   },
 ];

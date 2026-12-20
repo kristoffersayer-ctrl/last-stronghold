@@ -12,8 +12,13 @@ import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
 import { SKILLS, levelFor, startingXp, effects, XP_RATE } from './skills.js';
 
-export const W = 480;
-export const HPX = 272;
+// The view is 216 game pixels tall (zoomed in so the animals read big);
+// its width follows the shape of the box it is shown in.
+export let W = 384;
+export const HPX = 216;
+export function setViewWidth(w) {
+  W = w;
+}
 const GRAV = 900;
 const MAXFALL = 480;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -162,7 +167,7 @@ export class Game {
         case 'start': this.spawn = { x: px + 3, y: foot - 14 }; break;
         case 'guard': this.guards.push({ x: px + 3, y: foot - 16, w: 10, h: 16, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, hp: 2.5 + n * 0.5, cd: 0.6, flash: 0, aim: 0 }); break;
         case 'turret': this.turrets.push({ x: px + 1, y: foot - 12, w: 14, h: 12, hp: 4 + n, cd: 1.5, ang: Math.PI, flash: 0 }); break;
-        case 'chest': this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false, tier: e.tier ?? 1 }); break;
+        case 'chest': this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false, tier: e.tier ?? 1, special: e.special }); break;
         case 'key': this.keys.push({ x: px + 3, y: foot - 10, w: 11, h: 7, id: e.id, taken: false }); break;
         case 'flag': this.flags.push({ x: px + 4, y: foot - 20, w: 8, h: 20, up: false }); break;
         case 'exit': this.door = { x: px, y: foot - 32, w: 16, h: 32 }; break;
@@ -179,8 +184,10 @@ export class Game {
     this.refreshSkills();
     this.player = {
       x: this.spawn.x, y: this.spawn.y, w: 10, h: 14, vx: 0, vy: 0, face: 1, onGround: false, walked: 0,
-      hp: this.maxHp, inv: 0, coyote: 0, jumpBuf: 0, airJumps: 0, dashT: 0, dashCd: 0, shootCd: 0, climb: false, dig: null,
+      hp: this.maxHp, inv: 0, coyote: 0, jumpBuf: 0, airJumps: 0, dodgeT: 0, dodgeCd: 0, shootCd: 0, climb: false, dig: null, duck: false,
     };
+    this.hasMap = false;
+    this.hasCompass = false;
     this.checkpoint = { ...this.spawn };
     this.followers = run.companions.map((id, i) => ({ id, x: this.spawn.x - 16 * (i + 1), y: this.spawn.y }));
     this.embers = Array.from({ length: Math.round(40 * this.theme.t) }, () => ({ x: rnd(0, W), y: rnd(0, HPX), v: rnd(8, 25) }));
@@ -193,7 +200,7 @@ export class Game {
     this.banner = { text: `Level ${n}`, sub: zoneName(n), t: 2.6 };
     const size = `${lvl.cols * CW} by ${lvl.rows * CH}`;
     this.log(`Level ${n}: ${zoneName(n)}. A ${size} maze of stone. The exit could be in any direction.`, '#ffd23f');
-    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W and S climb ladders, C digs dirt, E talks. One route leads to the exit.', '#9cf0a0');
+    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, S ducks, F dodges, C digs dirt, E talks. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -341,7 +348,7 @@ export class Game {
 
   respawn() {
     const p = this.player;
-    Object.assign(p, { x: this.checkpoint.x, y: this.checkpoint.y, vx: 0, vy: 0, hp: this.maxHp, inv: 1.5, climb: false, dig: null });
+    Object.assign(p, { x: this.checkpoint.x, y: this.checkpoint.y, vx: 0, vy: 0, hp: this.maxHp, inv: 1.5, climb: false, dig: null, duck: false, h: 14, dodgeT: 0 });
     this.changed();
   }
 
@@ -366,12 +373,25 @@ export class Game {
     const jumpHeld = input.down('jump') || (input.down('up') && !p.climb);
     p.drop = p.onGround && downHeld && jumpHit && this.oneWay(ptx, footTy) && !ladderBelow;
 
-    if (a.id === 'fox' && input.hit('dash') && p.dashCd <= 0 && !p.climb) {
-      p.dashT = 0.14;
-      p.dashCd = 0.8;
+    // F dodge-rolls: a quick burst you can't be hurt during (the fox rolls farther)
+    p.dodgeCd -= dt;
+    if (input.hit('dodge') && p.dodgeCd <= 0 && !p.climb) {
+      p.dodgeLen = a.id === 'fox' ? 0.36 : 0.28;
+      p.dodgeT = p.dodgeLen;
+      p.dodgeCd = 0.7;
+      p.dodgeDir = dir || p.face;
+      p.inv = Math.max(p.inv, p.dodgeLen);
+      this.unduck(true);
+      this.addXp('agility', 2);
       sfx('jump');
     }
-    p.dashCd -= dt;
+    // S ducks: a smaller target that bullets fly over
+    const wantDuck = downHeld && p.onGround && !p.climb && !ladderBelow && p.dodgeT <= 0 && !input.down('dig');
+    if (wantDuck && !p.duck) {
+      p.duck = true;
+      p.y += 5;
+      p.h = 9;
+    } else if (!wantDuck && p.duck) this.unduck();
 
     if (p.climb) {
       p.vy = ((downHeld ? 1 : 0) - (upHeld ? 1 : 0)) * 80;
@@ -396,13 +416,12 @@ export class Game {
     }
 
     if (!p.climb) {
-      if (p.dashT > 0) {
-        p.dashT -= dt;
-        p.vx = p.face * 360;
-        p.vy = 0;
-        if (Math.random() < 0.6) this.particles.push({ x: p.x + 5, y: p.y + rnd(2, 12), vx: 0, vy: 0, t: 0.25, color: a.look.fur });
+      if (p.dodgeT > 0) {
+        p.dodgeT -= dt;
+        p.vx = p.dodgeDir * (a.id === 'fox' ? 320 : 260);
+        if (Math.random() < 0.5) this.particles.push({ x: p.x + 5, y: p.y + p.h - 2, vx: 0, vy: -10, t: 0.25, color: this.theme.backDk });
       } else {
-        p.vx += (dir * speed - p.vx) * Math.min(1, dt * 18);
+        p.vx += (dir * speed * (p.duck ? 0.35 : 1) - p.vx) * Math.min(1, dt * 18);
         if (dir && !this.aiming) p.face = dir;
       }
 
@@ -421,7 +440,8 @@ export class Game {
       if (p.wasCling && !p.cling && upHeld && p.vy < 0) p.vy = -200; // pull up over the edge
       p.wasCling = p.cling;
 
-      if (p.jumpBuf > 0) {
+      if (p.jumpBuf > 0 && p.duck) this.unduck();
+      if (p.jumpBuf > 0 && !p.duck) {
         if (p.coyote > 0) {
           p.vy = -jump;
           p.coyote = 0;
@@ -444,7 +464,7 @@ export class Game {
         }
       }
       if (!jumpHeld && p.vy < -140 && !p.cling) p.vy = -140;
-      if (p.dashT <= 0 && !(p.cling && upHeld)) p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
+      if (!(p.cling && upHeld)) p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
       if (p.drop) p.y += 2;
       const x0 = p.x;
       this.moveBody(p, dt);
@@ -459,7 +479,7 @@ export class Game {
 
     this.updateAim();
     p.shootCd -= dt;
-    if (this.shooting && p.shootCd <= 0 && !p.climb) this.fire();
+    if (this.shooting && p.shootCd <= 0 && !p.climb && p.dodgeT <= 0) this.fire();
     p.inv -= dt;
 
     // map exploration
@@ -491,13 +511,23 @@ export class Game {
     if (this.banner) this.banner.t -= dt;
   }
 
+  // Stand back up from a duck, if there is headroom (or always, when forced).
+  unduck(force = false) {
+    const p = this.player;
+    if (!p.duck) return;
+    if (!force && (this.solidAt(p.x + 1, p.y - 5) || this.solidAt(p.x + p.w - 1, p.y - 5))) return;
+    p.duck = false;
+    p.y -= 5;
+    p.h = 14;
+  }
+
   // Arrow keys aim (8 directions) and shoot while held; otherwise the gun
   // follows the mouse, and holding the mouse button shoots.
   updateAim() {
     const p = this.player;
     const ax = (input.down('aimRight') ? 1 : 0) - (input.down('aimLeft') ? 1 : 0);
     const ay = (input.down('aimDown') ? 1 : 0) - (input.down('aimUp') ? 1 : 0);
-    const px = p.x + p.w / 2, py = p.y + 6;
+    const px = p.x + p.w / 2, py = p.y + (p.duck ? 2 : 6);
     if (ax || ay) {
       this.aim = Math.atan2(ay, ax);
       this.aiming = true;
@@ -560,7 +590,7 @@ export class Game {
     p.shootCd = w.rate * this.animal.rate;
     const ang = this.aim + rnd(-w.spread, w.spread);
     this.bullets.push({
-      x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + 6 + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed,
+      x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed,
       dmg: w.dmg * this.fx.damage, pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: TIERS[w.tier].color,
     });
     if (w.splash) p.vx -= Math.cos(this.aim) * 60;
@@ -645,8 +675,24 @@ export class Game {
         c.open = true;
         sfx('open');
         this.addXp('engineering', 10);
-        this.log(c.tier >= 2 ? 'A hidden chest! It holds something good.' : 'You open the chest.');
-        for (const item of chestDrops(this.luck, this.run.level, c.tier)) this.spawnPickup(item, c.x + 7, c.y);
+        if (c.special === 'map') {
+          this.hasMap = true;
+          this.ui && (this.ui.mapDirty = true);
+          this.popup('Level map!', c.x + 7, c.y - 8, '#7fd8ff');
+          this.log('You found the level map. Every room now shows on your minimap.', '#7fd8ff');
+          sfx('rare');
+          this.changed();
+        } else if (c.special === 'compass') {
+          this.hasCompass = true;
+          this.ui && (this.ui.mapDirty = true);
+          this.popup('Compass!', c.x + 7, c.y - 8, '#ffd23f');
+          this.log('You found the compass. It points to the exit, and the minimap marks the keys.', '#ffd23f');
+          sfx('rare');
+          this.changed();
+        } else {
+          this.log(c.tier >= 2 ? 'A hidden chest! It holds something good.' : 'You open the chest.');
+          for (const item of chestDrops(this.luck, this.run.level, c.tier)) this.spawnPickup(item, c.x + 7, c.y);
+        }
       }
     for (const f of this.flags)
       if (!f.up && overlap(p, f)) {
@@ -1048,7 +1094,17 @@ export class Game {
       ctx.fillStyle = f.up ? '#5fd35f' : '#8a5a5a';
       ctx.fillRect(f.x + 1, f.up ? f.y : f.y + 12, 7, 5);
     }
-    for (const c of this.chests) if (vis(c)) this.sprite(c.open ? S.items.chestOpen : S.items.chest, c.x - 1, c.y);
+    for (const c of this.chests) {
+      if (!vis(c)) continue;
+      if (c.special && !c.open) {
+        ctx.globalAlpha = 0.35 + 0.2 * Math.sin(t * 4);
+        ctx.fillStyle = c.special === 'map' ? '#7fd8ff' : '#ffd23f';
+        ctx.fillRect(c.x - 4, c.y - 4, 22, 20);
+        ctx.globalAlpha = 1;
+        drawText(ctx, c.special === 'map' ? 'MAP' : 'COMPASS', c.x + 7 - textWidth(c.special === 'map' ? 'MAP' : 'COMPASS') / 2, c.y - 12, c.special === 'map' ? '#7fd8ff' : '#ffd23f');
+      }
+      this.sprite(c.open ? S.items.chestOpen : S.items.chest, c.x - 1, c.y);
+    }
     for (const k of this.keys) if (!k.taken && vis(k)) this.sprite(S.items.key, k.x, k.y + Math.sin(t * 4) * 2);
 
     const h = this.hostage;
@@ -1097,9 +1153,23 @@ export class Game {
       const fr = Math.abs(f.vx) > 10 ? 1 + (Math.floor(t * 8 + i) % 2) : 0;
       this.sprite(S.hostages[f.id][fr], f.x + 5 - 12, f.y + Math.sin(t * 3 + i) * 2, f.face < 0);
     });
-    if (this.state !== 'dead' && !(p.inv > 0 && Math.floor(t * 20) % 2)) {
+    if (this.state !== 'dead' && !(p.inv > 0 && p.dodgeT <= 0 && Math.floor(t * 20) % 2)) {
       const fr = p.climb || p.cling ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
-      this.critter(S.animals[this.animal.id], fr, p.x + 5 - 12, p.y + p.h - 24, p.face < 0, p.climb ? null : this.run.weapon, 1, this.aim ?? (p.face > 0 ? 0 : Math.PI));
+      const feet = p.y + p.h;
+      ctx.save();
+      if (p.duck) {
+        ctx.translate(0, feet);
+        ctx.scale(1, 0.65);
+        ctx.translate(0, -feet);
+      } else if (p.dodgeT > 0) {
+        const cx = p.x + 5, cy = feet - 9;
+        ctx.translate(cx, cy);
+        ctx.rotate((1 - p.dodgeT / p.dodgeLen) * Math.PI * 2 * p.dodgeDir);
+        ctx.translate(-cx, -cy);
+      }
+      const gun = p.climb || p.dodgeT > 0 ? null : this.run.weapon;
+      this.critter(S.animals[this.animal.id], p.dodgeT > 0 ? 3 : fr, p.x + 5 - 12, (p.duck ? feet : p.y + p.h) - 24, p.face < 0, gun, 1, this.aim ?? (p.face > 0 ? 0 : Math.PI));
+      ctx.restore();
     }
     for (const b of this.bullets) {
       const bx = Math.round(b.x), by = Math.round(b.y);
@@ -1141,23 +1211,33 @@ export class Game {
   drawHud() {
     const ctx = this.ctx, S = this.sprites, p = this.player, run = this.run;
     ctx.fillStyle = 'rgba(20,12,28,0.55)';
-    ctx.fillRect(0, 0, W, 16);
-    for (let i = 0; i < this.maxHp; i++) ctx.drawImage(i < p.hp ? S.items.heart : S.items.heartEmpty, 4 + i * 10, 4);
-    let x = 8 + this.maxHp * 10;
-    drawText(ctx, `x${run.lives}`, x, 6, '#ffffff');
+    ctx.fillRect(0, 0, W, 26);
+    for (let i = 0; i < this.maxHp; i++) ctx.drawImage(i < p.hp ? S.items.heart : S.items.heartEmpty, 4 + i * 10, 3);
+    let x = 4;
+    drawText(ctx, `x${run.lives}`, x, 16, '#ffffff');
     x += 18;
-    ctx.drawImage(S.items.scrap, x, 4);
-    drawText(ctx, String(run.scrap), x + 12, 6, '#c9ced8');
-    x += 30;
-    if (this.keysHeld.size > this.openedGates.size) ctx.drawImage(S.items.key, x, 5);
+    ctx.drawImage(S.items.scrap, x, 14);
+    drawText(ctx, String(run.scrap), x + 12, 16, '#c9ced8');
+    x += 32;
+    if (this.keysHeld.size > this.openedGates.size) ctx.drawImage(S.items.key, x, 15);
     const c = this.coords();
-    drawCentered(ctx, `Level ${run.level}   X ${c.x}  Y ${c.y}`, W / 2, 6, '#ffffff');
     const w = run.weapon;
-    drawText(ctx, w.name, W - 4 - textWidth(w.name), 6, TIERS[w.tier].color);
+    drawText(ctx, w.name, W - 4 - textWidth(w.name), 4, TIERS[w.tier].color);
+    const pos = `Level ${run.level}  X ${c.x}  Y ${c.y}`;
+    drawText(ctx, pos, W - 4 - textWidth(pos), 16, '#ffffff');
+    if (this.hasCompass && this.door) {
+      // compass needle toward the exit
+      const ang = Math.atan2(this.door.y + 16 - (p.y + 7), this.door.x + 8 - (p.x + 5));
+      const cx = W - 16 - textWidth(pos) - 10, cy = 18;
+      ctx.fillStyle = '#ffd23f';
+      for (let i = 0; i < 7; i++) ctx.fillRect(Math.round(cx + Math.cos(ang) * i), Math.round(cy + Math.sin(ang) * i), 2, 2);
+      ctx.fillStyle = '#ff4057';
+      ctx.fillRect(Math.round(cx + Math.cos(ang) * 7) - 1, Math.round(cy + Math.sin(ang) * 7) - 1, 3, 3);
+    }
     if (this.banner && this.banner.t > 0) {
       ctx.globalAlpha = Math.min(1, this.banner.t);
-      drawCentered(ctx, this.banner.text, W / 2, 84, '#ffffff', 3);
-      drawCentered(ctx, this.banner.sub, W / 2, 108, '#ffd23f', 2);
+      drawCentered(ctx, this.banner.text, W / 2, 60, '#ffffff', 3);
+      drawCentered(ctx, this.banner.sub, W / 2, 84, '#ffd23f', 2);
       ctx.globalAlpha = 1;
     }
     if (this.dialog) drawCentered(ctx, 'Talking: choose in the box below', W / 2, HPX - 12, '#ffd23f');
@@ -1166,16 +1246,16 @@ export class Game {
   panel(title, lines = []) {
     const ctx = this.ctx;
     ctx.fillStyle = 'rgba(20,12,28,0.8)';
-    ctx.fillRect(0, 90, W, 40 + lines.length * 10);
-    drawCentered(ctx, title, W / 2, 100, '#ffffff', 2);
-    lines.forEach((l, i) => drawCentered(ctx, l, W / 2, 118 + i * 10, '#c9ced8'));
+    ctx.fillRect(0, 70, W, 40 + lines.length * 10);
+    drawCentered(ctx, title, W / 2, 80, '#ffffff', 2);
+    lines.forEach((l, i) => drawCentered(ctx, l, W / 2, 98 + i * 10, '#c9ced8'));
   }
 
   drawClear() {
     const run = this.run;
     const seen = this.visited.reduce((s, v) => s + v, 0);
     this.panel(`Level ${run.level} cleared!`, [
-      `Enemies defeated: ${this.kills}    Loot found: ${this.found}    Rooms explored: ${seen}/${this.visited.length}`,
+      `Enemies: ${this.kills}   Loot: ${this.found}   Rooms: ${seen}/${this.visited.length}`,
       `Next: ${zoneName(run.level + 1)}. Bigger, and darker inside.`,
       this.timer > 0.8 ? 'Press Enter or click' : '',
     ]);
@@ -1185,12 +1265,12 @@ export class Game {
     const ctx = this.ctx;
     ctx.fillStyle = this.sky;
     ctx.fillRect(0, 0, W, HPX);
-    ctx.drawImage(this.orb, 360, 24);
-    const far = -Math.round((this.titleScroll * 0.15) % W), mid = -Math.round((this.titleScroll * 0.4) % W);
-    ctx.drawImage(this.backdrop.far, far, 0);
-    ctx.drawImage(this.backdrop.far, far + W, 0);
-    ctx.drawImage(this.backdrop.mid, mid, 0);
-    ctx.drawImage(this.backdrop.mid, mid + W, 0);
+    ctx.drawImage(this.orb, W - 110, 14);
+    const bw = this.backdrop.far.width, lift = 272 - HPX;
+    for (const [img, k] of [[this.backdrop.far, 0.15], [this.backdrop.mid, 0.4]]) {
+      const off = -Math.round((this.titleScroll * k) % bw);
+      for (let x = off; x < W; x += bw) ctx.drawImage(img, x, -lift);
+    }
     for (let x = 0; x < W; x += TILE) {
       ctx.drawImage(this.titleTiles[9], x, HPX - 48);
       ctx.drawImage(this.titleTiles[2], x, HPX - 32);
@@ -1202,13 +1282,13 @@ export class Game {
     const ctx = this.ctx;
     this.drawTitleBackdrop();
     ctx.fillStyle = 'rgba(20,12,28,0.55)';
-    ctx.fillRect(0, 40, W, 74);
-    drawCentered(ctx, 'Last Stronghold', W / 2, 52, '#ffd23f', 4, '#5a2a10');
-    drawCentered(ctx, 'After forty years of war, the animals have', W / 2, 82, '#ffffff');
-    drawCentered(ctx, "breached humanity's final fortress.", W / 2, 92, '#ffffff');
+    ctx.fillRect(0, 18, W, 82);
+    drawCentered(ctx, 'Last Stronghold', W / 2, 26, '#ffd23f', 4, '#5a2a10');
+    drawCentered(ctx, 'After forty years of war, the animals have', W / 2, 54, '#ffffff');
+    drawCentered(ctx, "breached humanity's final fortress.", W / 2, 64, '#ffffff');
+    if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or click', W / 2, 80, '#ffd23f', 2);
     const guns = ['pistol', 'smg', 'ar', 'rifle', 'rocket'];
-    ANIMALS.forEach((a, i) => this.critter(this.sprites.animals[a.id], 0, 120 + i * 56, HPX - 96, false, { type: guns[i] }, 2));
-    if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or click', W / 2, 130, '#ffffff', 2);
+    ANIMALS.forEach((a, i) => this.critter(this.sprites.animals[a.id], 0, W / 2 - 140 + i * 56 + 4, HPX - 96, false, { type: guns[i] }, 2));
   }
 
   drawSelect() {
@@ -1216,40 +1296,42 @@ export class Game {
     this.drawTitleBackdrop();
     ctx.fillStyle = 'rgba(20,12,28,0.7)';
     ctx.fillRect(0, 0, W, HPX);
-    drawCentered(ctx, 'Choose your animal', W / 2, 14, '#ffd23f', 2);
+    drawCentered(ctx, 'Choose your animal', W / 2, 8, '#ffd23f', 2);
+    const gap = Math.min(96, (W - 20) / 5);
     ANIMALS.forEach((a, i) => {
-      const cx = 48 + i * 96, on = i === this.sel;
+      const cx = W / 2 + (i - 2) * gap, on = i === this.sel;
       const fr = on ? 1 + (Math.floor(this.t * 8) % 2) : 0;
       if (on) {
         ctx.fillStyle = '#ffd23f';
-        ctx.fillRect(cx - 30, 40, 60, 2);
-        ctx.fillRect(cx - 30, 98, 60, 2);
+        ctx.fillRect(cx - 30, 28, 60, 2);
+        ctx.fillRect(cx - 30, 86, 60, 2);
       }
-      this.critter(this.sprites.animals[a.id], fr, cx - 24, 46, false, { type: 'pistol' }, 2);
-      drawCentered(ctx, a.name, cx, 104, on ? '#ffd23f' : '#9a93a8');
+      this.critter(this.sprites.animals[a.id], fr, cx - 24, 34, false, { type: 'pistol' }, 2);
+      drawCentered(ctx, a.name, cx, 91, on ? '#ffd23f' : '#9a93a8');
     });
     const a = ANIMALS[this.sel];
-    drawCentered(ctx, a.name, W / 2, 122, '#ffffff', 2);
-    drawCentered(ctx, a.ability, W / 2, 140, '#9cf0a0');
+    drawCentered(ctx, a.ability, W / 2, 106, '#9cf0a0');
+    const bx = W / 2 - 70;
     SKILLS.forEach((s, i) => {
-      const y = 156 + i * 11, v = a.skills[s.id];
-      drawText(ctx, s.name, 130, y, '#c9ced8');
-      drawText(ctx, String(v), 200, y, s.color);
+      const y = 120 + i * 11, v = a.skills[s.id];
+      drawText(ctx, s.name, bx - 70, y, '#c9ced8');
+      drawText(ctx, String(v), bx - 12, y, s.color);
       ctx.fillStyle = '#3a3346';
-      ctx.fillRect(214, y, 130, 5);
+      ctx.fillRect(bx, y, 140, 5);
       ctx.fillStyle = s.color;
-      ctx.fillRect(214, y, 13 * v, 5);
+      ctx.fillRect(bx, y, 14 * v, 5);
     });
-    drawCentered(ctx, 'A/D or arrows to choose    Enter, Space or click to start', W / 2, 222, '#ffffff');
+    drawCentered(ctx, 'A/D or arrows to choose', W / 2, 184, '#ffffff');
+    drawCentered(ctx, 'Enter, Space or click to start', W / 2, 196, '#ffffff');
   }
 
   drawOver() {
     const ctx = this.ctx;
     ctx.fillStyle = '#0b0710';
     ctx.fillRect(0, 0, W, HPX);
-    drawCentered(ctx, 'Game over', W / 2, 90, '#ff5a4a', 4);
-    drawCentered(ctx, `You reached level ${this.run.level}: ${zoneName(this.run.level)}`, W / 2, 130, '#ffffff');
-    if (this.timer > 0.8) drawCentered(ctx, 'Press Enter or click', W / 2, 160, '#c9ced8');
+    drawCentered(ctx, 'Game over', W / 2, 70, '#ff5a4a', 4);
+    drawCentered(ctx, `You reached level ${this.run.level}: ${zoneName(this.run.level)}`, W / 2, 110, '#ffffff');
+    if (this.timer > 0.8) drawCentered(ctx, 'Press Enter or click', W / 2, 140, '#c9ced8');
   }
 }
 

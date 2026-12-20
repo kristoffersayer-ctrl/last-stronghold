@@ -4,9 +4,9 @@ const MAP = {
   KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down',
   ArrowLeft: 'aimLeft', ArrowRight: 'aimRight', ArrowUp: 'aimUp', ArrowDown: 'aimDown',
   Space: 'jump',
-  KeyE: 'talk', KeyF: 'talk',
+  KeyE: 'talk',
+  KeyF: 'dodge', ShiftLeft: 'dodge', ShiftRight: 'dodge',
   KeyC: 'dig', KeyQ: 'dig',
-  ShiftLeft: 'dash', ShiftRight: 'dash',
   Enter: 'ok', Escape: 'back', KeyP: 'pause', KeyM: 'mute',
 };
 
@@ -48,11 +48,11 @@ addEventListener('blur', () => {
 });
 
 // Mouse aiming over the game canvas, in game pixels.
-export function bindMouse(canvas, width, height) {
+export function bindMouse(canvas) {
   const at = (e) => {
     const r = canvas.getBoundingClientRect();
-    mouse.x = ((e.clientX - r.left) / r.width) * width;
-    mouse.y = ((e.clientY - r.top) / r.height) * height;
+    mouse.x = ((e.clientX - r.left) / r.width) * canvas.width;
+    mouse.y = ((e.clientY - r.top) / r.height) * canvas.height;
     mouse.active = true;
   };
   canvas.addEventListener('pointermove', at);
