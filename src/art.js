@@ -133,6 +133,62 @@ export function drawGuard(frame) {
   return c;
 }
 
+// A human enemy, facing right. Big ones (garbage men, riot cops, generals)
+// use a 28px canvas; frame 0 stands, 1 walks, 2 attacks.
+export function drawHuman(o, frame) {
+  const S = o.big ? 28 : 24;
+  const [c, x] = makeCanvas(S, S);
+  const { R, D } = painter(x);
+  const bw = o.big ? 12 : 8, tl = S / 2 - bw / 2, cx = S / 2;
+  const foot = S - 1, legH = o.big ? 5 : 4, th = o.big ? 10 : 8;
+  const torsoTop = foot - legH - th;
+  const hw = o.big ? 8 : 6, hl = S / 2 - hw / 2, headTop = torsoTop - 7;
+  const legW = o.big ? 3 : 2;
+  const step = frame === 1 ? 1 : 0;
+  for (const lx of [tl + 1 - step, tl + bw - 1 - legW + step]) {
+    R(lx, foot - legH, legW, legH, o.pants);
+    R(lx, foot - 1, legW + 1, 1, '#20232c');
+  }
+  R(tl, torsoTop, bw, th, o.shirt);
+  R(tl + 1, torsoTop + 1, bw - 2, 3, o.shirtHi);
+  R(tl, torsoTop + th - 2, bw, 1, '#2b2e36');
+  if (o.stripe) { R(tl, torsoTop + 4, bw, 1, o.stripe); R(tl + 2, torsoTop, 1, th - 2, o.stripe); }
+  if (o.extra === 'tie') { R(cx - 1, torsoTop, 3, 2, '#f2f4f8'); R(cx, torsoTop + 1, 1, 5, '#c02030'); }
+  if (o.extra === 'medals') { R(tl + 2, torsoTop + 2, 3, 1, '#c02030'); R(tl + 2, torsoTop + 3, 1, 1, '#ffd23f'); R(tl + 4, torsoTop + 3, 1, 1, '#ffd23f'); R(tl + 1, torsoTop, bw - 2, 1, '#ffd23f'); }
+  // head
+  R(hl, headTop, hw, 7, o.skin);
+  R(hl, headTop + 5, hw, 2, o.skinDk);
+  R(hl + hw - 2, headTop + 3, 1, 1, '#1a1220');
+  if (o.hat === 'cap') { R(hl - 1, headTop - 2, hw + 2, 3, o.hatColor); R(hl + hw - 1, headTop, 3, 1, o.hatColor); R(cx, headTop - 1, 1, 1, o.badge); }
+  if (o.hat === 'beanie') { R(hl - 1, headTop - 2, hw + 2, 3, o.hatColor); R(hl, headTop - 3, hw, 1, o.hatColor); R(cx, headTop - 4, 2, 1, '#e8f050'); }
+  if (o.hat === 'helmet') { R(hl - 1, headTop - 2, hw + 2, 6, o.hatColor); R(hl + 2, headTop + 2, hw - 1, 2, '#8fb8d8'); R(hl + 3, headTop + 2, 2, 1, '#d0e8ff'); }
+  if (o.hat === 'hair') { R(hl, headTop - 1, hw, 2, o.hatColor); R(hl, headTop, 1, 3, o.hatColor); R(hl + 2, headTop + 3, hw - 2, 1, '#000000'); }
+  if (o.hat === 'peaked') { R(hl - 1, headTop - 3, hw + 3, 3, o.hatColor); R(hl - 1, headTop - 1, hw + 3, 1, '#ffd23f'); R(hl + hw, headTop, 3, 1, '#2b2e36'); R(cx, headTop - 2, 2, 1, '#ffd23f'); R(hl + 1, headTop + 5, hw - 1, 1, '#f2f4f8'); }
+  // arms and what they carry
+  const ay = torsoTop + (frame === 2 ? 1 : 2);
+  if (o.extra === 'bag') {
+    if (frame === 2) { D(cx, headTop - 4, 3, '#22252c'); R(cx - 1, headTop - 8, 2, 2, '#3a3e48'); R(cx - 1, headTop - 1, 3, 4, o.shirt); }
+    else { D(tl + bw + 2, torsoTop + 6, 3, '#22252c'); R(tl + bw + 1, torsoTop + 2, 2, 2, '#3a3e48'); R(tl + bw - 2, torsoTop + 2, 3, 3, o.shirt); }
+  }
+  if (o.extra === 'shield') {
+    R(tl + bw + (o.gun ? 4 : 0), torsoTop - 4, 3, th + 6, '#7f9ab8');
+    R(tl + bw + (o.gun ? 4 : 0), torsoTop - 4, 1, th + 6, '#b8d0e8');
+    R(tl + bw + (o.gun ? 5 : 1), torsoTop - 1, 1, 3, '#f2f4f8');
+  }
+  if (o.gun) {
+    R(cx, ay, 3, 3, o.shirt);
+    const len = { pistol: 5, rifle: 9, shotgun: 10, launcher: 11 }[o.gun];
+    if (o.gun === 'launcher') { R(cx - 4, ay - 3, len + 2, 4, '#5f6f4a'); R(cx - 4, ay - 3, len + 2, 1, '#8a9a6a'); R(cx + len - 3, ay - 4, 2, 6, '#2b2e36'); }
+    else {
+      R(cx + 1, ay, len, 2, o.gun === 'shotgun' ? '#3a2a20' : '#30343c');
+      if (o.gun === 'shotgun') R(cx + 3, ay + 2, 3, 1, '#6a4a2a');
+      R(cx + 3, ay + 2, 2, 2, '#30343c');
+    }
+  }
+  outline(c, x);
+  return c;
+}
+
 export function drawTurretBase() {
   const [c, x] = makeCanvas(16, 12);
   const { R, D } = painter(x);

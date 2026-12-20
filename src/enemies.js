@@ -1,0 +1,54 @@
+// The humans defending the stronghold, in three tiers. In each tier one
+// type is fast and chips away at you (half a heart per hit) and one is slow
+// and hits hard.
+//
+// hp is at level 1 and grows each level; speed is the patrol speed (chasing
+// is faster); cd = seconds between attacks; dmg in hearts.
+// shot: 'bullet' (straight), 'pellets' (3-way spread), 'bag' (lobbed, bursts
+// where it lands) or 'shell' (lobbed, explodes).
+
+export const ENEMIES = {
+  guard: {
+    name: 'Guard', tier: 1, role: 'fast', hp: 2.5, speed: 40, chase: 55, range: 100, sight: 1,
+    cd: 0.9, burst: 1, dmg: 0.5, shot: 'bullet', shotSpeed: 160, w: 10, h: 16,
+    look: { skin: '#e0b088', skinDk: '#c99470', shirt: '#5d6b82', shirtHi: '#7f8fa8', pants: '#3a4152', hat: 'cap', hatColor: '#4a5568', badge: '#ff4040', gun: 'rifle' },
+  },
+  garbage: {
+    name: 'Garbage Man', tier: 1, role: 'heavy', hp: 6, speed: 20, chase: 24, range: 150, sight: 0.9,
+    cd: 2.2, burst: 1, dmg: 1.5, shot: 'bag', w: 14, h: 20,
+    look: { big: true, skin: '#d8a070', skinDk: '#b88050', shirt: '#e07a20', shirtHi: '#f09a40', pants: '#3a4a5a', hat: 'beanie', hatColor: '#2a5a3a', stripe: '#e8f050', extra: 'bag' },
+  },
+  cop: {
+    name: 'Cop', tier: 2, role: 'fast', hp: 4, speed: 50, chase: 75, range: 90, sight: 1.1,
+    cd: 0.75, burst: 2, dmg: 0.5, shot: 'bullet', shotSpeed: 190, w: 10, h: 16,
+    look: { skin: '#c89070', skinDk: '#a87050', shirt: '#26346a', shirtHi: '#3a4a8a', pants: '#1a2248', hat: 'cap', hatColor: '#1a2248', badge: '#ffd23f', gun: 'pistol' },
+  },
+  riot: {
+    name: 'Riot Cop', tier: 2, role: 'heavy', hp: 10, speed: 22, chase: 30, range: 80, sight: 1,
+    cd: 1.9, burst: 1, dmg: 1, shot: 'pellets', shotSpeed: 170, w: 14, h: 20, shield: 0.35,
+    look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#2b2e36', shirtHi: '#454a56', pants: '#20232c', hat: 'helmet', hatColor: '#30343c', extra: 'shield', gun: 'shotgun' },
+  },
+  agent: {
+    name: 'Agent', tier: 3, role: 'fast', hp: 6, speed: 60, chase: 95, range: 110, sight: 1.3,
+    cd: 0.5, burst: 2, dmg: 0.5, shot: 'bullet', shotSpeed: 230, w: 10, h: 16, nimble: true,
+    look: { skin: '#e8c0a0', skinDk: '#c8a080', shirt: '#1c1c24', shirtHi: '#2c2c38', pants: '#16161c', hat: 'hair', hatColor: '#141414', extra: 'tie', gun: 'pistol' },
+  },
+  general: {
+    name: 'General', tier: 3, role: 'heavy', hp: 18, speed: 16, chase: 20, range: 200, sight: 1.2,
+    cd: 2.6, burst: 1, dmg: 2, shot: 'shell', w: 14, h: 20,
+    look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#4f5a32', shirtHi: '#66733f', pants: '#3e4728', hat: 'peaked', hatColor: '#4f5a32', extra: 'medals', gun: 'launcher' },
+  },
+};
+
+export const ENEMY_IDS = Object.keys(ENEMIES);
+
+// Which enemy stands in a guard spot. Level 1-2: low tier only. Mid tier
+// joins from level 3, high tier from level 6, and both grow more common.
+export function pickEnemy(level, r = Math.random) {
+  const mid = Math.min(0.45, Math.max(0, (level - 2) * 0.12));
+  const high = Math.min(0.4, Math.max(0, (level - 5) * 0.1));
+  const x = r();
+  const tier = x < high ? 3 : x < high + mid ? 2 : 1;
+  const heavy = r() < 0.38;
+  return ENEMY_IDS.find((id) => ENEMIES[id].tier === tier && (ENEMIES[id].role === 'heavy') === heavy);
+}

@@ -239,7 +239,10 @@ export function buildLevel(seed, level) {
     const floor = y0 + CH - 1; // feet row
     const nearStart = dist[c] <= 1;
     const deadEnd = adj[c].length === 1 && c !== start;
-    if (!nearStart && rng.chance(0.3 + 0.04 * Math.min(level, 10))) put('guard', x0 + 8, floor);
+    if (!nearStart && rng.chance(0.55 + 0.04 * Math.min(level, 8))) {
+      put('guard', x0 + 8, floor);
+      if (plain && rng.chance(0.2 + 0.03 * Math.min(level, 10))) put('guard', x0 + 4, floor); // sometimes a pair
+    }
     if (plain && !nearStart && level >= 2 && rng.chance(0.08 + 0.03 * Math.min(level, 8))) {
       set(x0 + 10, floor, T.BLOCK);
       put('turret', x0 + 10, floor - 1);

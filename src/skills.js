@@ -7,8 +7,8 @@ export const SKILLS = [
   { id: 'stealth', name: 'Stealth', color: '#c46bff', does: 'Guards spot you from closer. Bonus damage on unaware guards.' },
 ];
 export const MAX_LEVEL = 50;
-// XP is earned at twice the Old School RuneScape rate.
-export const XP_RATE = 2;
+// XP multiplier on every action (was 2; Kris found that far too fast).
+export const XP_RATE = 0.4;
 
 // Total XP needed to reach each level (OSRS formula).
 export const XP_TABLE = [0, 0];

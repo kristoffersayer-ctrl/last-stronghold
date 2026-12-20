@@ -62,11 +62,12 @@ const pickOwned = (run) => {
   return ids[Math.floor(rand() * ids.length)];
 };
 
-// What a defeated guard leaves behind.
-export function guardDrops(run, luck, level) {
-  const out = [{ kind: 'scrap', amount: 1 + Math.floor(rand() * 2) + (luck >= 2 ? 1 : 0) }];
-  if (rand() < 0.6 + 0.05 * luck) out.push({ kind: 'ammo', gun: pickOwned(run) });
-  if (rand() < 0.1 + 0.03 * luck) out.push({ kind: 'gun', gun: rollGun({ level, luck }) });
+// What a defeated human leaves behind.
+// rank: 1 for a guard, up to 4 for a general; tougher enemies carry more.
+export function guardDrops(run, luck, level, rank = 1) {
+  const out = [{ kind: 'scrap', amount: rank + Math.floor(rand() * 2) + (luck >= 2 ? 1 : 0) }];
+  if (rank >= 2 || rand() < 0.6 + 0.05 * luck) out.push({ kind: 'ammo', gun: pickOwned(run) });
+  if (rand() < 0.06 + 0.04 * rank + 0.03 * luck) out.push({ kind: 'gun', gun: rollGun({ level: level + rank - 1, luck }) });
   if (rand() < 0.12) out.push({ kind: 'heart' });
   return out;
 }

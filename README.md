@@ -36,7 +36,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 - **Map and compass.** Each level hides two special chests. The map shows every room on your minimap. The compass points to the exit and marks where the keys are.
 - **Dig and climb.** Dirt plugs block some passages and anyone can dig them. Vertical shafts have ladders. Locked gates need a key that is hidden in a side branch.
 - **Animals.** The cat double-jumps, the dog digs fastest and can break clay, the raccoon climbs walls, the kangaroo jumps highest, and the fox rolls farther and digs. Every ledge is within jumping reach (high ones have a step), and clay caches hold better chests for the diggers.
-- **Five skills, levels 1 to 50, using the Old School RuneScape XP curve. XP comes in at twice the OSRS rate.**
+- **Five skills, levels 1 to 50, using the Old School RuneScape XP curve. XP comes in slowly (0.4x per action; walking and jumping give little).**
   - Attack gives more damage. You train it by dealing damage.
   - Defense gives more hearts and a chance to block. You train it by taking hits.
   - Agility gives speed and jump height. You train it by moving, jumping and climbing.
@@ -52,7 +52,15 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
   | Rifles (uncommon) | Hunting Rifle (6), Assault Rifle semi/burst (15), Assault Rifle full-auto (20) | 250 |
   | Heavy (rare) | Rocket Launcher (3, semi-auto), Machine Gun (100, full-auto) | 1000 |
 
-  You start with a 9mm. Guards, turrets and chests drop guns and ammo boxes; a second copy of a gun you own is stripped for its rounds. Hostages sell ammo and fit extended magazines for scrap. Rockets also blast dirt.
+  You start with a 9mm. Enemies, turrets and chests drop guns and ammo boxes; a second copy of a gun you own is stripped for its rounds. Hostages sell ammo and fit extended magazines for scrap. Rockets also blast dirt.
+- **Enemies in three tiers.** Fast ones chip away half a heart per hit; heavy ones are slow and hit hard.
+
+  | Tier | Fast, chip damage | Slow, heavy damage | Shows up |
+  | --- | --- | --- | --- |
+  | Low | Guard (rifle) | Garbage Man (lobs garbage bags) | From level 1 |
+  | Mid | Cop (pistol, 2-shot bursts) | Riot Cop (shotgun; shield soaks shots from the front) | From level 3 |
+  | High | Agent (fast, hops, quick bursts) | General (lobs exploding shells) | From level 6 |
+
 - **Hostages.** You can talk to them, trade scrap for a gun, ammo or an extended magazine, take a small job, then free and recruit them.
 - **Bright to dark.** Level 1 is sunlit sandstone. By level 6 it is a dim, burning keep.
 - **Layout.** The screen is set out like an old-school online RPG: a game log and dialogue box under the screen, and a side panel with Pack, Gear, Skills and Options. A status box shows a minimap of the rooms you have explored.
@@ -62,6 +70,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | File | What it does |
 | --- | --- |
 | `src/levelgen.js` | Free-roam maze generator, fixed rooms and the movement solver (no browser needed) |
+| `src/enemies.js` | Enemy types, tiers and which ones appear on each level |
 | `src/skills.js` | Skills, XP curve and what each level does |
 | `src/game.js` | Game states, physics, enemies, loot, dialogue, drawing |
 | `src/ui.js` | Log box, dialogue box, side panel tabs and status box |

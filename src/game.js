@@ -1,11 +1,12 @@
 import { generateLevel, T, TILE, CW, CH, isSolid } from './levelgen.js';
 import { themeFor, zoneName } from './theme.js';
 import { ANIMALS, HOSTAGES } from './animals.js';
+import { ENEMIES, pickEnemy } from './enemies.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
 } from './loot.js';
 import {
-  makeCanvas, drawCritter, drawGuard, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
+  makeCanvas, drawCritter, drawHuman, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
 import { drawText, drawCentered, textWidth } from './font.js';
 import { input, mouse } from './input.js';
@@ -28,7 +29,8 @@ function buildSprites() {
   const s = { animals: {}, hostages: {} };
   for (const a of ANIMALS) s.animals[a.id] = [0, 1, 2, 3].map((f) => drawCritter(a.look, f, false));
   for (const h of HOSTAGES) s.hostages[h.id] = [0, 1, 2, 3].map((f) => drawCritter(h.look, f, false));
-  s.guard = [0, 1, 2].map(drawGuard);
+  s.humans = {};
+  for (const [id, e] of Object.entries(ENEMIES)) s.humans[id] = [0, 1, 2].map((f) => drawHuman(e.look, f));
   s.turret = drawTurretBase();
   s.items = drawItems();
   s.ammo = Object.fromEntries(GUNS.map((g) => [g.id, drawAmmo(g.color)]));
@@ -165,7 +167,11 @@ export class Game {
       const px = e.x * TILE, foot = (e.y + 1) * TILE;
       switch (e.type) {
         case 'start': this.spawn = { x: px + 3, y: foot - 14 }; break;
-        case 'guard': this.guards.push({ x: px + 3, y: foot - 16, w: 10, h: 16, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, hp: 2.5 + n * 0.5, cd: 0.6, flash: 0, aim: 0 }); break;
+        case 'guard': {
+          const type = pickEnemy(n), d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (n - 1));
+          this.guards.push({ type, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, hp, maxHp: hp, cd: 0.6 + Math.random(), flash: 0, aim: 0, shots: 0, hop: 0 });
+          break;
+        }
         case 'turret': this.turrets.push({ x: px + 1, y: foot - 12, w: 14, h: 12, hp: 4 + n, cd: 1.5, ang: Math.PI, flash: 0 }); break;
         case 'chest': this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false, cache: !!e.cache, special: e.special }); break;
         case 'key': this.keys.push({ x: px + 3, y: foot - 10, w: 11, h: 7, id: e.id, taken: false }); break;
@@ -492,9 +498,9 @@ export class Game {
       p.walked += Math.abs(p.x - x0);
     }
 
-    if (p.walked >= TILE * 4) {
+    if (p.walked >= TILE * 8) {
       this.addXp('agility', 1);
-      p.walked -= TILE * 4;
+      p.walked -= TILE * 8;
     }
     this.updateDig(dt, dir, upHeld, downHeld);
 
@@ -576,7 +582,8 @@ export class Game {
   // C digs (W/S for up/down, else ahead). Double-tapping and holding A, D, W or S digs that way.
   updateDig(dt, dir, upHeld, downHeld) {
     const p = this.player, a = this.animal;
-    const dbl = p.climb ? null : ['down', 'up', 'left', 'right'].find((k) => p.dbl[k]);
+    // on a ladder only up and down make sense
+    const dbl = ['down', 'up', 'left', 'right'].find((k) => p.dbl[k] && (!p.climb || k === 'up' || k === 'down'));
     if (!input.down('dig') && !dbl) {
       p.dig = null;
       return;
@@ -723,6 +730,14 @@ export class Game {
     this.ammoDirty = true;
   }
 
+  // Garbage bags burst and generals' shells explode where they land.
+  enemyBlast(b) {
+    const p = this.player, shell = b.kind === 'shell';
+    this.burst(b.x, b.y, shell ? '#ffb030' : '#5a6a3a', shell ? 18 : 12, shell ? 140 : 90);
+    if (shell) { this.burst(b.x, b.y, '#ff5a2e', 10, 90); this.shake = 0.2; sfx('hurt'); } else sfx('hit');
+    if (this.state === 'play' && Math.hypot(p.x + 5 - b.x, p.y + p.h / 2 - b.y) < b.blast + 6) this.hurt(b.dmg);
+  }
+
   explode(x, y, r, dmg) {
     this.burst(x, y, '#ffb030', 22, 160);
     this.burst(x, y, '#ff5a2e', 12, 100);
@@ -750,7 +765,7 @@ export class Game {
     }
     this.addXp('defense', 15);
     p.hp -= amount;
-    p.inv = 1;
+    p.inv = amount < 1 ? 0.45 : 1; // chip hits come quicker
     this.shake = 0.2;
     sfx('hurt');
     p.vy = -160;
@@ -843,32 +858,47 @@ export class Game {
     const p = this.player, lv = this.run.level;
     const near = (e) => Math.abs(e.x - p.x) < W && Math.abs(e.y - p.y) < HPX;
     for (const e of this.guards) {
-      if (!near(e)) continue; // far-away guards sleep
+      if (!near(e)) continue; // far-away humans sleep
+      const d = e.d;
       e.flash -= dt;
       e.aim -= dt;
+      e.hop -= dt;
       e.vy = Math.min(MAXFALL, e.vy + GRAV * dt);
-      const dx = p.x - e.x, dy = p.y + p.h - (e.y + e.h);
+      const ex = e.x + e.w / 2, ey = e.y + e.h;
+      const dx = p.x + 5 - ex, dy = p.y + p.h - ey;
       const facing = Math.sign(dx) === e.dir || Math.abs(dx) < 24;
-      if (Math.abs(dx) < (e.alerted ? 170 : this.fx.sight) && Math.abs(dy) < 40 && (facing || e.alerted) && this.los(e, p)) {
-        if (!e.alerted) this.popup('!', e.x + 5, e.y - 10, '#ff5a4a');
+      const sight = (e.alerted ? 190 : this.fx.sight) * d.sight;
+      const sees = Math.abs(dx) < sight && Math.abs(dy) < (d.shot === 'bag' || d.shot === 'shell' ? 90 : 48) && (facing || e.alerted) && this.los(e, p);
+      if (sees) {
+        if (!e.alerted) this.popup('!', ex, e.y - 10, '#ff5a4a');
         e.alerted = true;
         e.dir = Math.sign(dx) || 1;
-        e.vx = 0;
+        // fast ones keep moving to their favourite range; heavy ones plod closer
+        const dist = Math.abs(dx);
+        const want = dist > d.range ? 1 : d.role === 'fast' && dist < d.range * 0.55 ? -1 : 0;
+        e.vx = want * e.dir * d.chase;
+        if (want && e.onGround && e.hitWall) e.vx = 0;
+        if (d.nimble && e.onGround && e.hop <= 0 && Math.random() < dt * 1.2) { e.vy = -260; e.hop = 1.2; }
         e.cd -= dt;
         if (e.cd <= 0) {
-          e.cd = Math.max(0.8, 1.6 - 0.08 * lv);
-          e.aim = 0.25;
-          this.bullets.push({ x: e.x + 5 + e.dir * 11, y: e.y + 4, vx: e.dir * 140, vy: 0, friendly: false, t: 2.2 });
-          sfx('enemyShoot');
+          this.enemyAttack(e, dx, dy);
+          e.shots++;
+          if (e.shots < d.burst) e.cd = 0.14;
+          else { e.shots = 0; e.cd = Math.max(d.cd * 0.6, d.cd - 0.04 * lv) * rnd(0.85, 1.2); }
         }
       } else {
         e.cd = Math.max(e.cd, 0.4);
-        e.vx = e.dir * 30;
+        e.vx = e.dir * d.speed;
         const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
         if (e.hitWall || (e.onGround && !this.solidAt(ax, e.y + e.h + 2) && !this.oneWay(Math.floor(ax / TILE), Math.floor((e.y + e.h + 2) / TILE)))) e.dir *= -1;
       }
+      // don't walk off ledges while chasing either
+      if (e.alerted && e.vx && e.onGround) {
+        const ax = e.vx > 0 ? e.x + e.w + 1 : e.x - 1;
+        if (!this.solidAt(ax, e.y + e.h + 2) && !this.oneWay(Math.floor(ax / TILE), Math.floor((e.y + e.h + 2) / TILE))) e.vx = 0;
+      }
       this.moveBody(e, dt);
-      if (overlap(p, e)) this.hurt(1);
+      if (overlap(p, e)) this.hurt(d.role === 'heavy' ? 1 : 0.5);
     }
     for (const e of this.turrets) {
       if (!near(e)) continue;
@@ -888,8 +918,35 @@ export class Game {
     }
   }
 
-  damage(e, dmg, isGuard) {
+  // A human's attack: aimed bullets, a shotgun spread, or something lobbed.
+  enemyAttack(e, dx, dy) {
+    const d = e.d, ex = e.x + e.w / 2, gy = e.y + (e.h > 16 ? 8 : 4);
+    e.aim = 0.25;
+    if (d.shot === 'bag' || d.shot === 'shell') {
+      const t = d.shot === 'shell' ? 1.0 : 0.8, g = 600;
+      const vx = Math.max(-220, Math.min(220, dx / t));
+      const vy = Math.max(-420, (dy - 8) / t - 0.5 * g * t);
+      this.bullets.push({ x: ex, y: e.y - 2, vx, vy, grav: g, friendly: false, t: 3, dmg: d.dmg, kind: d.shot, blast: d.shot === 'shell' ? 26 : 14 });
+      sfx(d.shot === 'shell' ? 'enemyShoot' : 'jump');
+      return;
+    }
+    const p = this.player, ty = p.y + p.h / 2 - gy;
+    const ang = Math.atan2(Math.max(-40, Math.min(40, ty)), Math.max(20, Math.abs(dx)));
+    const spread = d.shot === 'pellets' ? [-0.18, 0, 0.18] : [rnd(-0.04, 0.04)];
+    for (const s of spread) {
+      const a = ang + s;
+      this.bullets.push({ x: ex + e.dir * 11, y: gy, vx: e.dir * Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, friendly: false, t: d.shot === 'pellets' ? 0.7 : 2.2, dmg: d.dmg });
+    }
+    sfx('enemyShoot');
+  }
+
+  damage(e, dmg, isGuard, from = 0) {
     if (e.hp <= 0) return;
+    // riot shields soak most of a shot from the front
+    if (isGuard && e.d.shield && from && from === -e.dir && e.alerted) {
+      dmg *= e.d.shield;
+      this.burst(e.x + (e.dir > 0 ? e.w : 0), e.y + 8, '#b8d0e8', 3, 40);
+    }
     if (isGuard && !e.alerted) {
       dmg *= this.fx.sneak;
       this.addXp('stealth', 8);
@@ -903,10 +960,10 @@ export class Game {
     if (e.hp > 0) return;
     const list = isGuard ? this.guards : this.turrets;
     list.splice(list.indexOf(e), 1);
-    this.burst(e.x + e.w / 2, e.y + e.h / 2, isGuard ? '#7f8fa8' : '#ffb030', 14, 120);
+    this.burst(e.x + e.w / 2, e.y + e.h / 2, isGuard ? e.d.look.shirt : '#ffb030', 14, 120);
     this.kills++;
     const drops = isGuard
-      ? guardDrops(this.run, this.luck, this.run.level)
+      ? guardDrops(this.run, this.luck, this.run.level, e.d.tier + (e.d.role === 'heavy' ? 1 : 0))
       : turretDrops(this.run, this.luck, this.run.level);
     for (const d of drops) this.spawnPickup(d, e.x + e.w / 2, e.y);
     const h = this.hostage;
@@ -989,6 +1046,7 @@ export class Game {
     const p = this.player;
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
+      if (b.grav) b.vy += b.grav * dt;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.t -= dt;
@@ -1001,16 +1059,17 @@ export class Game {
               b.hit.add(e);
               if (b.splash) dead = true;
               else {
-                this.damage(e, b.dmg, isGuard);
+                this.damage(e, b.dmg, isGuard, Math.sign(b.vx));
                 if (!b.pierce) dead = true;
               }
             }
-      } else if (!dead && this.state === 'play' && b.x > p.x && b.x < p.x + p.w && b.y > p.y && b.y < p.y + p.h) {
-        this.hurt(1);
+      } else if (!dead && this.state === 'play' && b.x > p.x - (b.blast ? 2 : 0) && b.x < p.x + p.w + (b.blast ? 2 : 0) && b.y > p.y && b.y < p.y + p.h) {
+        if (!b.blast) this.hurt(b.dmg ?? 1);
         dead = true;
       }
       if (dead) {
-        if (b.splash) this.explode(b.x, b.y, b.splash, b.dmg);
+        if (b.blast) this.enemyBlast(b);
+        else if (b.splash) this.explode(b.x, b.y, b.splash, b.dmg);
         else if (b.t > 0) this.burst(b.x, b.y, b.friendly ? b.color : '#ff5a4a', 3, 50);
         this.bullets.splice(i, 1);
       }
@@ -1068,12 +1127,12 @@ export class Game {
           h.quest = { need: this.questNeed, got: 0 };
           this.changed();
           this.say(this.questNeed
-            ? `Take down ${this.questNeed} guards anywhere in this level. Come back and I will give you my best find, and you can bust me out.`
+            ? `Take down ${this.questNeed} of their troops anywhere in this level. Come back and I will give you my best find, and you can bust me out.`
             : 'The guards fled already. Just get me out of here!');
         },
       });
     } else if (h.quest.got < h.quest.need) {
-      opts.push({ label: `Job: ${h.quest.got}/${h.quest.need} guards`, fn: () => this.say('Still guards out there. I can hear their boots.') });
+      opts.push({ label: `Job: ${h.quest.got}/${h.quest.need} troops`, fn: () => this.say('Still guards out there. I can hear their boots.') });
     } else {
       opts.push({
         label: 'Free them and recruit',
@@ -1287,9 +1346,16 @@ export class Game {
     for (const e of this.guards) {
       if (!vis(e)) continue;
       const fr = e.aim > 0 ? 2 : Math.abs(e.vx) > 1 ? Math.floor(t * 6) % 2 : 0;
+      const img = S.humans[e.type][fr];
       if (e.flash > 0) ctx.globalAlpha = 0.5;
-      this.sprite(S.guard[fr], e.x + 5 - 12, e.y + e.h - 24, e.dir < 0);
+      this.sprite(img, e.x + e.w / 2 - img.width / 2, e.y + e.h + 1 - img.height, e.dir < 0);
       ctx.globalAlpha = 1;
+      if (e.hp < e.maxHp) {
+        ctx.fillStyle = '#20121c';
+        ctx.fillRect(Math.round(e.x + e.w / 2 - 7), Math.round(e.y - 9), 14, 2);
+        ctx.fillStyle = e.d.tier === 3 ? '#ffd23f' : e.d.tier === 2 ? '#4fa3ff' : '#ff5a4a';
+        ctx.fillRect(Math.round(e.x + e.w / 2 - 7), Math.round(e.y - 9), Math.ceil((14 * e.hp) / e.maxHp), 2);
+      }
     }
     for (const k of this.pickups) {
       if (!vis(k)) continue;
@@ -1338,6 +1404,20 @@ export class Game {
         ctx.fillRect(b.vx > 0 ? bx - 6 : bx + 4, by - 1, 2, 2);
         continue;
       }
+      if (b.kind === 'bag') {
+        ctx.fillStyle = '#22252c';
+        ctx.fillRect(bx - 3, by - 3, 6, 6);
+        ctx.fillStyle = '#3a3e48';
+        ctx.fillRect(bx - 1, by - 5, 2, 2);
+        continue;
+      }
+      if (b.kind === 'shell') {
+        ctx.fillStyle = '#4f5a32';
+        ctx.fillRect(bx - 2, by - 2, 5, 5);
+        ctx.fillStyle = '#ffb030';
+        ctx.fillRect(bx - 1, by - 1, 2, 2);
+        continue;
+      }
       ctx.fillStyle = b.friendly ? b.color : '#ff5a4a';
       ctx.fillRect(bx - 2, by - 1, 4, 2);
       ctx.fillStyle = '#fff';
@@ -1370,7 +1450,10 @@ export class Game {
     const ctx = this.ctx, S = this.sprites, p = this.player, run = this.run;
     ctx.fillStyle = 'rgba(20,12,28,0.55)';
     ctx.fillRect(0, 0, W, 26);
-    for (let i = 0; i < this.maxHp; i++) ctx.drawImage(i < p.hp ? S.items.heart : S.items.heartEmpty, 4 + i * 10, 3);
+    for (let i = 0; i < this.maxHp; i++) {
+      ctx.drawImage(i + 1 <= p.hp ? S.items.heart : S.items.heartEmpty, 4 + i * 10, 3);
+      if (i < p.hp && i + 1 > p.hp) ctx.drawImage(S.items.heart, 0, 0, 5, 8, 4 + i * 10, 3, 5, 8); // half heart
+    }
     let x = 4;
     drawText(ctx, `x${run.lives}`, x, 16, '#ffffff');
     x += 18;

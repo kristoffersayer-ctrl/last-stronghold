@@ -186,10 +186,10 @@ export class UI {
     const hp = g.player ? Math.max(0, g.player.hp) : max;
     const keys = g.keysHeld ? g.keysHeld.size - g.openedGates.size : 0;
     const h = g.hostage;
-    const job = h && h.quest && h.state === 'caged' ? `<p>Job: ${h.quest.got}/${h.quest.need} guards</p>` : '';
+    const job = h && h.quest && h.state === 'caged' ? `<p>Job: ${h.quest.got}/${h.quest.need} troops</p>` : '';
     return `<img class="portrait" src="${this.portraits[a.id]}" alt="">
       <div><p class="wname">Level ${run.level} <span class="muted small">${zoneName(run.level)}</span></p>
-      <p><span class="hearts">${'♥'.repeat(hp)}<span class="muted">${'♥'.repeat(Math.max(0, max - hp))}</span></span> · Lives ${run.lives}</p>
+      <p><span class="hearts">${'♥'.repeat(Math.floor(hp))}${hp % 1 ? '<span style="opacity:.55">♥</span>' : ''}<span class="muted">${'♥'.repeat(Math.max(0, max - Math.ceil(hp)))}</span></span> · Lives ${run.lives}</p>
       <p>Scrap ${run.scrap}${keys > 0 ? ' · Key ×' + keys : ''}${g.hasMap ? ' · <span style="color:#7fd8ff">Map</span>' : ''}${g.hasCompass ? ' · <span style="color:#ffd23f">Compass</span>' : ''}</p>${job}</div>`;
   }
 
