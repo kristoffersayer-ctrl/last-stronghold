@@ -6,10 +6,10 @@ import { ANIMALS } from '../src/animals.js';
 test('XP curve matches Old School RuneScape', () => {
   assert.equal(XP_TABLE[2], 83);
   assert.equal(XP_TABLE[10], 1154);
-  assert.equal(XP_TABLE[50], 101333);
+  assert.equal(XP_TABLE[30], 13363);
   assert.equal(levelFor(82), 1);
   assert.equal(levelFor(83), 2);
-  assert.equal(levelFor(1e9), 50);
+  assert.equal(levelFor(1e9), 30);
 });
 
 test('every animal starts with a balanced 4-8 in each skill, 35 points in total (30 + Arcana 5)', () => {

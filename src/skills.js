@@ -1,4 +1,4 @@
-// Six trainable skills, levels 1-50 on the Old School RuneScape XP curve.
+// Six trainable skills, levels 1-30 on the Old School RuneScape XP curve.
 export const SKILLS = [
   { id: 'attack', name: 'Attack', color: '#ff6b5a', does: 'More weapon damage.' },
   { id: 'defense', name: 'Defense', color: '#6fb6ff', does: 'More hearts. Sometimes blocks a hit.' },
@@ -7,11 +7,13 @@ export const SKILLS = [
   { id: 'stealth', name: 'Stealth', color: '#c46bff', does: 'Guards spot you from closer. Bonus damage on unaware guards.' },
   { id: 'arcana', name: 'Arcana', color: '#5ad2c0', does: 'Brew potions and food from gathered ingredients. Higher levels unlock recipes, make potions last longer and sometimes find a second ingredient.' },
 ];
-export const MAX_LEVEL = 50;
+export const MAX_LEVEL = 30; // was 50 (Kris)
 // XP multiplier on every action (was 2; Kris found that far too fast).
 export const XP_RATE = 0.4;
 // Extra multiplier for single skills, on top of XP_RATE (Kris: Engineering x3).
-export const SKILL_XP = { engineering: 3 };
+// Arcana x4: brewing about 100 potions, spread evenly over the 8 recipes
+// (and gathering what they need), takes you from the starting 5 to 30.
+export const SKILL_XP = { engineering: 3, arcana: 4 };
 
 // Total XP needed to reach each level (OSRS formula).
 export const XP_TABLE = [0, 0];
@@ -38,17 +40,20 @@ export function startingXp(levels) {
 // Turn skill levels into gameplay numbers.
 export function effects(levels, animal) {
   const lv = (id) => levels[id];
+  // The per-level bonuses were sized for a level 50 cap; with the cap at 30
+  // each level counts 5/3 as much, so level 30 gives what level 50 used to.
+  const K = 50 / MAX_LEVEL;
   return {
-    damage: 1 + (lv('attack') - 1) * 0.03,
+    damage: 1 + (lv('attack') - 1) * 0.03 * K,
     hearts: Math.min(12, 3 + Math.floor(lv('defense') / 3)),
-    block: Math.min(0.3, lv('defense') * 0.006),
-    move: 1 + (lv('agility') - animal.skills.agility) * 0.006,
-    digTime: 1 / (1 + (lv('engineering') - 1) * 0.04),
+    block: Math.min(0.3, lv('defense') * 0.006 * K),
+    move: 1 + (lv('agility') - animal.skills.agility) * 0.006 * K,
+    digTime: 1 / (1 + (lv('engineering') - 1) * 0.04 * K),
     clay: !!animal.dig.clay || lv('engineering') >= 10,
-    sight: 170 * (1 - Math.min(0.5, lv('stealth') * 0.012)),
-    sneak: 1.5 + lv('stealth') * 0.02,
-    brewTime: 1 + (lv('arcana') - 1) * 0.02, // potions last 2% longer per level
-    forage: Math.min(0.4, lv('arcana') * 0.01), // chance of a second ingredient
+    sight: 170 * (1 - Math.min(0.5, lv('stealth') * 0.012 * K)),
+    sneak: 1.5 + lv('stealth') * 0.02 * K,
+    brewTime: 1 + (lv('arcana') - 1) * 0.02 * K, // potions last longer per level
+    forage: Math.min(0.4, lv('arcana') * 0.01 * K), // chance of a second ingredient
     gunsmith: lv('engineering'),
   };
 }
