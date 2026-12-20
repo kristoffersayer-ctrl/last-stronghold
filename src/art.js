@@ -253,6 +253,24 @@ export function drawItems() {
   return items;
 }
 
+// Armour piece icons (10x9) in a set's colours.
+export function drawArmor(set) {
+  const out = {};
+  const shapes = {
+    head: (R) => { R(2, 1, 6, 2, set.color); R(1, 3, 8, 3, set.color); R(1, 6, 2, 2, set.dark); R(7, 6, 2, 2, set.dark); R(3, 2, 3, 1, set.accent); R(3, 4, 4, 1, set.dark); },
+    body: (R) => { R(1, 0, 3, 2, set.dark); R(6, 0, 3, 2, set.dark); R(1, 2, 8, 7, set.color); R(4, 2, 2, 7, set.dark); R(2, 3, 1, 2, set.accent); R(7, 3, 1, 2, set.accent); },
+    legs: (R) => { R(1, 0, 8, 2, set.dark); R(1, 2, 3, 7, set.color); R(6, 2, 3, 7, set.color); R(2, 3, 1, 3, set.accent); },
+    feet: (R) => { R(1, 1, 3, 5, set.color); R(6, 1, 3, 5, set.color); R(0, 6, 4, 3, set.dark); R(6, 6, 4, 3, set.dark); R(2, 2, 1, 2, set.accent); R(7, 2, 1, 2, set.accent); },
+  };
+  for (const [slot, fn] of Object.entries(shapes)) {
+    const [c, x] = makeCanvas(10, 9);
+    fn(painter(x).R);
+    outline(c, x);
+    out[slot] = c;
+  }
+  return out;
+}
+
 // An ammo box with a stripe in the gun's colour.
 export function drawAmmo(color) {
   const [c, x] = makeCanvas(9, 9);

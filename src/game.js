@@ -4,11 +4,12 @@ import { buildPuzzle, buildThrone } from './rooms.js';
 import { NODES, EDGES, neighbours, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ENEMIES, pickEnemy } from './enemies.js';
+import { SETS, SLOTS, SET_IDS, SPARE_MAX, pieceName, gearStats, randomPiece } from './armor.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
 } from './loot.js';
 import {
-  makeCanvas, drawCritter, drawHuman, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
+  makeCanvas, drawCritter, drawHuman, drawArmor, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
 import { drawText, drawCentered, textWidth } from './font.js';
 import { input, mouse } from './input.js';
@@ -35,6 +36,7 @@ function buildSprites() {
   for (const [id, e] of Object.entries(ENEMIES)) s.humans[id] = [0, 1, 2].map((f) => drawHuman(e.look, f));
   s.turret = drawTurretBase();
   s.items = drawItems();
+  s.armor = Object.fromEntries(SET_IDS.map((id) => [id, drawArmor(SETS[id])]));
   s.ammo = Object.fromEntries(GUNS.map((g) => [g.id, drawAmmo(g.color)]));
   s.weapons = drawWeapons();
   return s;
@@ -106,6 +108,7 @@ export class Game {
     this.lv = {};
     for (const s of SKILLS) this.lv[s.id] = levelFor(this.run.xp[s.id]);
     this.fx = effects(this.lv, this.animal);
+    this.gear = gearStats(this.run.worn);
   }
 
   addXp(id, amount) {
@@ -135,7 +138,7 @@ export class Game {
 
   newRun(animalIdx) {
     this.run = {
-      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, ...newArsenal(), level: 1, companions: [],
+      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], ...newArsenal(), level: 1, companions: [],
       seed: (Math.random() * 1e9) >>> 0, score: 0, phase: 1, cleared: [], at: 'start', inLevel: null,
     };
     this.refreshSkills();
@@ -272,6 +275,7 @@ export class Game {
       { label: `${pack} ${shortName(g.id)} rounds (4 scrap)`, fn: buy(4, () => { this.collect({ kind: 'ammo', gun: g.id, amount: pack }, 0, 0); run.score--; return 'Counted them myself.'; }) },
       { label: `FMJ round (8 scrap), you have ${run.fmj}`, fn: buy(8, () => { run.fmj++; return 'Full metal jacket. Goes through dirt and clay. Press X to load it.'; }) },
       { label: `Fill dirt pouch (3 scrap), ${run.dirt}/10`, fn: buy(3, () => { run.dirt = 10; return 'Good packing dirt. Right click to place it.'; }) },
+      { label: 'Armour piece (15 scrap)', fn: buy(15, () => { const a = randomPiece(); this.takeArmor(a.set, a.slot); return `A ${pieceName(a.set, a.slot)}. Fits you well.`; }) },
       { label: `Extra life (30 scrap), you have ${run.lives}`, fn: buy(30, () => { run.lives++; return 'A lucky charm. Do not waste it.'; }) },
     ];
     if (!st.ext) opts.push({ label: `Extended mag for ${shortName(g.id)} (${extCost(g.id)} scrap)`, fn: buy(extCost(g.id), () => { run.scrap += extCost(g.id); this.buyExtMag(g.id); return `Your ${g.name} holds ${g.ext} now.`; }) });
@@ -378,6 +382,8 @@ export class Game {
     if (!this.run.xp) this.run.xp = startingXp(ANIMALS[this.run.animal].skills);
     if (!this.run.guns || !GUN[this.run.gun]) Object.assign(this.run, newArsenal()); // saves from before the gun roster
     this.run.dirt ??= 0;
+    this.run.worn ??= {};
+    this.run.spareArmor ??= [];
     this.run.fmj ??= 0;
     delete this.run.weapon;
     delete this.run.inventory;
@@ -989,7 +995,7 @@ export class Game {
     const ang = this.aim + rnd(-w.spread, w.spread);
     this.bullets.push({
       x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed,
-      dmg: w.dmg * this.fx.damage, pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: w.color,
+      dmg: w.dmg * this.fx.damage * this.gear.dmg, pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: w.color,
       air: !p.onGround && !p.climb, // jumping or falling: a kill with this shot scores double
     });
     if (p.fmjArmed && !w.splash && run.fmj > 0) {
@@ -1041,6 +1047,7 @@ export class Game {
       return;
     }
     this.addXp('defense', 15);
+    amount *= this.gear.hurt; // armour
     p.hp -= amount;
     p.inv = amount < 1 ? 0.45 : 1; // chip hits come quicker
     this.shake = 0.2;
@@ -1112,6 +1119,7 @@ export class Game {
         } else {
           this.log(c.cache ? 'A hidden chest! It holds something good.' : 'You open the chest.');
           for (const item of chestDrops(this.run, this.luck, this.run.level, c.cache)) this.spawnPickup(item, c.x + 7, c.y);
+          if (Math.random() < (c.cache ? 0.5 : 0.25)) this.spawnPickup({ kind: 'armor', ...randomPiece() }, c.x + 7, c.y);
           if (this.lvl.puzzle) for (let i = 0; i < 2; i++) this.spawnPickup({ kind: 'fmj', amount: 1 }, c.x + 7, c.y); // puzzle prize
         }
       }
@@ -1295,6 +1303,11 @@ export class Game {
       ? guardDrops(this.run, this.luck, this.run.level, e.d.tier + (e.d.role === 'heavy' ? 1 : 0))
       : turretDrops(this.run, this.luck, this.run.level);
     for (const d of drops) this.spawnPickup(d, e.x + e.w / 2, e.y);
+    // armour: heavy enemies drop Heavy pieces, fast ones Tactical, guards Standard Issue
+    if (isGuard && Math.random() < 0.05 + 0.02 * e.d.tier) {
+      const set = e.d.role === 'heavy' ? 'heavy' : e.type === 'guard' ? 'standard' : 'tactical';
+      this.spawnPickup({ kind: 'armor', ...randomPiece(set) }, e.x + e.w / 2, e.y);
+    }
     const h = this.hostage;
     if (isGuard && h && h.quest && h.state === 'caged' && h.quest.got < h.quest.need) {
       h.quest.got++;
@@ -1319,6 +1332,8 @@ export class Game {
       p.hp = Math.min(this.maxHp, p.hp + 1);
       this.popup('+1 heart', x, y, '#ff6b81');
       sfx('pickup');
+    } else if (item.kind === 'armor') {
+      this.takeArmor(item.set, item.slot, x, y);
     } else if (item.kind === 'fmj') {
       run.fmj += item.amount || 1;
       this.popup('FMJ round!', x, y - 8, '#ffe08a');
@@ -1355,6 +1370,53 @@ export class Game {
         sfx(g.cls === 'pistol' ? 'pickup' : 'rare');
         if (g.cls !== 'pistol') this.burst(x, y, g.color, 16, 110);
       }
+    }
+    this.changed();
+  }
+
+  // A piece of armour: wear it if the slot is empty, else keep it as a spare.
+  takeArmor(set, slot, x = 0, y = 0) {
+    const run = this.run, name = pieceName(set, slot), col = SETS[set].color;
+    this.popup(name, x, y - 8, col);
+    if (!run.worn[slot]) {
+      run.worn[slot] = set;
+      this.log(`You put on the ${name}.`, col);
+      this.armorChanged();
+    } else if (run.worn[slot] === set || run.spareArmor.some((a) => a.set === set && a.slot === slot)) {
+      run.scrap += 3;
+      this.log(`You already have a ${name}. You strip it for 3 scrap.`, '#c9ced8');
+    } else if (run.spareArmor.length < SPARE_MAX) {
+      run.spareArmor.push({ set, slot });
+      this.log(`You found a ${name}. It's in your pack; open Gear or Pack to wear it.`, col);
+    } else {
+      run.scrap += 3;
+      this.log(`Your pack has no room for the ${name}. Stripped for 3 scrap.`, '#c9ced8');
+    }
+    sfx('pickup');
+    this.changed();
+  }
+
+  // Swap a spare piece in for whatever is in its slot.
+  wearSpare(i) {
+    const run = this.run, a = run.spareArmor[i];
+    if (!a) return;
+    const old = run.worn[a.slot];
+    run.worn[a.slot] = a.set;
+    if (old) run.spareArmor[i] = { set: old, slot: a.slot };
+    else run.spareArmor.splice(i, 1);
+    this.log(`You put on the ${pieceName(a.set, a.slot)}.`, SETS[a.set].color);
+    sfx('select');
+    this.armorChanged();
+  }
+
+  armorChanged() {
+    const before = this.gear?.full;
+    this.gear = gearStats(this.run.worn);
+    if (this.gear.full && this.gear.full !== before) {
+      const set = SETS[this.gear.full];
+      this.log(`Full ${set.name} set! Set bonus: ${set.bonusText}.`, '#ffd23f');
+      if (this.player && this.state === 'play') this.popup(`${set.name} set!`, this.player.x + 5, this.player.y - 20, '#ffd23f');
+      sfx('rare');
     }
     this.changed();
   }
@@ -1746,6 +1808,7 @@ export class Game {
         const img = S.weapons[g.id];
         this.sprite(img, k.x + 4 - img.width / 2, k.y + 1 + bob);
       } else if (it.kind === 'ammo') this.sprite(S.ammo[it.gun], k.x - 1, k.y - 1 + bob);
+      else if (it.kind === 'armor') this.sprite(S.armor[it.set][it.slot], k.x - 1, k.y - 1 + bob);
       else if (it.kind === 'fmj') {
         ctx.fillStyle = '#1a1220';
         ctx.fillRect(k.x + 1, k.y - 1 + bob, 5, 10);

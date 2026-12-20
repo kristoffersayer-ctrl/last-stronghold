@@ -26,3 +26,14 @@ test('a new run starts with a loaded 9mm', () => {
   assert.equal(a.guns.nine.mag, 9);
   assert.ok(a.ammo.nine > 0 && a.ammo.nine <= 45);
 });
+
+import { gearStats } from '../src/armor.js';
+test('armour sets add their bonus only when complete', () => {
+  const all = (s) => ({ head: s, body: s, legs: s, feet: s });
+  assert.deepEqual([gearStats(all('heavy')).armor, gearStats(all('heavy')).damage], [4, 0]);
+  assert.deepEqual([gearStats(all('standard')).armor, gearStats(all('standard')).damage], [2, 2]);
+  assert.deepEqual([gearStats(all('tactical')).armor, gearStats(all('tactical')).damage], [0, 4]);
+  const mixed = gearStats({ head: 'heavy', body: 'heavy', legs: 'heavy', feet: 'tactical' });
+  assert.equal(mixed.full, null);
+  assert.equal(mixed.armor, 1.5);
+});

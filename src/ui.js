@@ -3,6 +3,7 @@
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { GUNS, GUN, CLASSES, maxAmmo, magSize, dps, extCost } from './loot.js';
 import { phaseName } from './theme.js';
+import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } from './armor.js';
 import { TILE, CW, CH } from './levelgen.js';
 import { toggleMute } from './sfx.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
@@ -25,6 +26,8 @@ export class UI {
     this.statusEl = $('status');
     this.gunUrls = {};
     for (const [k, c] of Object.entries(game.sprites.weapons)) this.gunUrls[k] = c.toDataURL();
+    this.armorUrls = {};
+    for (const set of SET_IDS) for (const slot of SLOTS) this.armorUrls[set + slot] = game.sprites.armor[set][slot].toDataURL();
     this.map = $('minimap');
     this.mapCtx = this.map.getContext('2d');
     // the minimap follows you; hover it and move the mouse to scrub across the whole level
@@ -99,6 +102,7 @@ export class UI {
     const g = this.g;
     const { act, i } = b.dataset;
     if (act === 'equip') g.switchGun(GUNS[+i].id);
+    if (act === 'wear') g.wearSpare(+i);
     if (act === 'mute') this.muted = toggleMute();
     if (act === 'quit') {
       if (this.confirmQuit) { g.state = 'title'; g.setDialog(null); this.confirmQuit = false; this.log('You retreat to the title screen.'); }
@@ -147,18 +151,28 @@ export class UI {
         : `<span class="slot empty" title="Not found yet"><small>${i + 1}</small></span>`;
     });
     return `<div class="grid guns" title="Scroll to switch guns">${slots.join('')}</div>${this.weaponLine(GUN[run.gun])}
-      <p class="label">Items</p><div class="spec"><p>Dirt ${run.dirt}/10 · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p></div>`;
+      <p class="label">Items</p><div class="spec"><p>Dirt ${run.dirt}/10 · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Spare armour ${(run.spareArmor || []).length} · see Gear</p></div>`;
   }
 
   equipment() {
     const run = this.g.run;
     if (!run) return '<p class="muted">Nothing equipped yet.</p>';
     const gun = GUN[run.gun], st = run.guns[run.gun];
-    const att = Object.keys(run.guns).filter((id) => run.guns[id].ext).map((id) => GUN[id].name);
-    return `<p class="label">Weapon</p><div class="equip"><span class="slot" style="--c:${gun.color}"><img src="${this.gunUrls[gun.id]}" alt=""></span>${this.weaponLine(gun)}</div>
-      <p class="label">Attachment</p><p class="small">${st.ext ? `Extended magazine (${gun.ext} rounds)` : `<span class="muted">Standard magazine. Hostages fit an extended one (${gun.ext} rounds) for ${extCost(gun.id)} scrap.</span>`}</p>
-      ${att.length ? `<p class="muted small">Extended mags on: ${esc(att.join(', '))}</p>` : ''}
-      <p class="label">Head · Body · Charm</p><p class="muted">Empty. Armour and charms come in a later update.</p>`;
+    const worn = run.worn || {}, gs = gearStats(worn);
+    const slots = SLOTS.map((slot) => {
+      const set = worn[slot];
+      return set
+        ? `<span class="slot aslot" style="--c:${SETS[set].color}" title="${esc(pieceName(set, slot))}"><img src="${this.armorUrls[set + slot]}" alt=""><small>${SLOT_NAMES[slot]}</small></span>`
+        : `<span class="slot aslot empty"><small>${SLOT_NAMES[slot]}</small></span>`;
+    }).join('');
+    const spares = (run.spareArmor || []).map((a, i) => `<button class="slot aslot" data-act="wear" data-i="${i}" style="--c:${SETS[a.set].color}" title="Wear ${esc(pieceName(a.set, a.slot))}"><img src="${this.armorUrls[a.set + a.slot]}" alt=""></button>`).join('');
+    const bonus = gs.full ? `<span style="color:#ffd23f">${esc(SETS[gs.full].name)} set: ${SETS[gs.full].bonusText}</span>` : '<span class="muted">Wear all four of one set for its bonus.</span>';
+    return `<div class="equip"><span class="slot" style="--c:${gun.color}"><img src="${this.gunUrls[gun.id]}" alt=""></span>${this.weaponLine(gun)}</div>
+      <p class="small">${st.ext ? `Extended magazine (${gun.ext})` : `<span class="muted">Hostages and the shop fit extended mags.</span>`}</p>
+      <p class="label">Armour</p><div class="grid armor">${slots}</div>
+      <div class="spec"><p>Armour ${gs.armor} (${Math.round((1 - gs.hurt) * 100)}% less damage taken) · Damage +${Math.round((gs.dmg - 1) * 100)}%</p><p>${bonus}</p></div>
+      <p class="label">Spare armour <span class="muted small">${(run.spareArmor || []).length}/${SPARE_MAX} · click to wear</span></p>
+      ${spares ? `<div class="grid spares">${spares}</div>` : '<p class="muted small">Enemies and chests drop armour; the shop sells it.</p>'}`;
   }
 
   skills() {
