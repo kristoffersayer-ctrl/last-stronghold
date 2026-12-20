@@ -1,11 +1,10 @@
 // Keyboard and mouse state with "just pressed" tracking, plus on-screen touch buttons.
-// WASD moves, the arrow keys aim and shoot, and the mouse aims (hold the button to shoot).
+// WASD moves (W jumps), Space dodges, the arrow keys aim and shoot, and the mouse aims (hold the button to shoot).
 const MAP = {
   KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down',
   ArrowLeft: 'aimLeft', ArrowRight: 'aimRight', ArrowUp: 'aimUp', ArrowDown: 'aimDown',
-  Space: 'jump',
   KeyE: 'talk',
-  KeyF: 'dodge', ShiftLeft: 'dodge', ShiftRight: 'dodge',
+  Space: 'dodge', KeyF: 'dodge', ShiftLeft: 'dodge', ShiftRight: 'dodge',
   KeyC: 'dig', KeyQ: 'dig',
   Enter: 'ok', Escape: 'back', KeyP: 'pause', KeyM: 'mute',
 };
@@ -18,7 +17,7 @@ export const mouse = { x: 0, y: 0, down: false, active: false };
 export const input = {
   down: (a) => held.has(a),
   hit: (a) => pressed.has(a),
-  confirm: () => pressed.has('ok') || pressed.has('jump') || pressed.has('talk') || pressed.has('click'),
+  confirm: () => pressed.has('ok') || pressed.has('jump') || pressed.has('dodge') || pressed.has('talk') || pressed.has('click'),
   // menu navigation accepts WASD or arrows
   navLeft: () => pressed.has('left') || pressed.has('aimLeft'),
   navRight: () => pressed.has('right') || pressed.has('aimRight'),

@@ -200,7 +200,7 @@ export class Game {
     this.banner = { text: `Level ${n}`, sub: zoneName(n), t: 2.6 };
     const size = `${lvl.cols * CW} by ${lvl.rows * CH}`;
     this.log(`Level ${n}: ${zoneName(n)}. A ${size} maze of stone. The exit could be in any direction.`, '#ffd23f');
-    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, S ducks, F dodges, C digs dirt, E talks. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
+    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt, E talks. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -381,7 +381,12 @@ export class Game {
       p.dodgeCd = 0.7;
       p.dodgeDir = dir || p.face;
       p.inv = Math.max(p.inv, p.dodgeLen);
-      this.unduck(true);
+      if (!p.duck) {
+        // tuck into a low ball for the roll
+        p.duck = true;
+        p.y += 5;
+        p.h = 9;
+      }
       this.addXp('agility', 2);
       sfx('jump');
     }
@@ -391,18 +396,19 @@ export class Game {
       p.duck = true;
       p.y += 5;
       p.h = 9;
-    } else if (!wantDuck && p.duck) this.unduck();
+    } else if (!wantDuck && p.duck && p.dodgeT <= 0) this.unduck();
 
     if (p.climb) {
       p.vy = ((downHeld ? 1 : 0) - (upHeld ? 1 : 0)) * 80;
       p.vx = 0;
       const stillOn = onLadder || ladderBelow || this.tile(ptx, Math.floor((p.y + p.h - 1) / TILE)) === T.LADDER;
-      if (dir || input.hit('jump') || !stillOn) {
+      const hop = input.hit('jump') || input.hit('dodge');
+      if (dir || hop || !stillOn) {
         p.climb = false;
-        if (input.hit('jump')) { p.vy = -jump * 0.8; sfx('jump'); }
+        if (hop) { p.vy = -jump * 0.8; sfx('jump'); }
         // stepping off the top rung: stand on it
         const ft = Math.floor((p.y + p.h - 1) / TILE);
-        if (!input.hit('jump') && this.tile(ptx, ft) === T.LADDER && this.tile(ptx, ft - 1) !== T.LADDER && upHeld) {
+        if (!hop && this.tile(ptx, ft) === T.LADDER && this.tile(ptx, ft - 1) !== T.LADDER && upHeld) {
           p.y = ft * TILE - p.h;
           p.vy = 0;
         }
@@ -1157,15 +1163,17 @@ export class Game {
       const fr = p.climb || p.cling ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
       const feet = p.y + p.h;
       ctx.save();
-      if (p.duck) {
+      if (p.dodgeT > 0) {
+        // forward roll: curl up small and tumble once
+        const cx = p.x + 5;
+        ctx.translate(cx, feet - 7);
+        ctx.rotate((1 - p.dodgeT / p.dodgeLen) * Math.PI * 2 * p.dodgeDir);
+        ctx.scale(0.7, 0.7);
+        ctx.translate(-cx, -(feet - 11)); // spin around the middle of the body
+      } else if (p.duck) {
         ctx.translate(0, feet);
         ctx.scale(1, 0.65);
         ctx.translate(0, -feet);
-      } else if (p.dodgeT > 0) {
-        const cx = p.x + 5, cy = feet - 9;
-        ctx.translate(cx, cy);
-        ctx.rotate((1 - p.dodgeT / p.dodgeLen) * Math.PI * 2 * p.dodgeDir);
-        ctx.translate(-cx, -cy);
       }
       const gun = p.climb || p.dodgeT > 0 ? null : this.run.weapon;
       this.critter(S.animals[this.animal.id], p.dodgeT > 0 ? 3 : fr, p.x + 5 - 12, (p.duck ? feet : p.y + p.h) - 24, p.face < 0, gun, 1, this.aim ?? (p.face > 0 ? 0 : Math.PI));

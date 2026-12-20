@@ -15,13 +15,13 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Action | Keys |
 | --- | --- |
 | Move | A / D |
-| Jump | W or Space |
+| Jump | W |
 | Aim and shoot | Arrow keys (8 directions, hold to fire), or the mouse (gun follows the cursor, hold the button to fire) |
 | Climb ladders | W / S |
-| Drop through a ledge | S + Space |
+| Drop through a ledge | S + W |
 | Dig | C (hold W or S to dig up or down) |
 | Duck | S |
-| Dodge roll | F or Shift (the fox rolls farther) |
+| Dodge roll | Space (or F / Shift); the fox rolls farther |
 | Talk | E |
 | Pause | P or Esc |
 | Mute | M |
