@@ -120,8 +120,8 @@ export class UI {
     const h = d.who || this.g.hostage.data;
     el.hidden = false;
     this.logEl.hidden = true;
-    el.innerHTML = `<img class="portrait flip" src="${this.portraits[h.id]}" alt="">
-      <div><p class="who">${esc(h.name)} the ${esc(h.kind)}</p><p>${esc(d.text)}</p>
+    el.innerHTML = `<img class="portrait${d.title ? '' : ' flip'}" src="${this.portraits[h.id]}" alt="">
+      <div><p class="who">${esc(d.title || `${h.name} the ${h.kind}`)}</p><p>${esc(d.text)}</p>
       <ol>${d.options.map((o, i) => `<li><button data-opt="${i}" class="${i === d.sel ? 'on' : ''}">${esc(o.label)}</button></li>`).join('')}</ol></div>`;
   }
 
@@ -135,6 +135,7 @@ export class UI {
     if (act === 'wear') g.wearSpare(+i);
     if (act === 'mute') this.muted = toggleMute();
     if (act === 'display' || act === 'options') this.optView = act === 'display' ? 'display' : null;
+    if (act === 'exitlevel') g.askExitLevel();
     if (act === 'look') { setLook(i); this.mapDirty = true; }
     if (act === 'quit') {
       if (this.confirmQuit) { g.state = 'title'; g.setDialog(null); this.confirmQuit = false; this.log('You retreat to the title screen.'); }
@@ -245,7 +246,8 @@ export class UI {
         <p class="label">Appearance</p><p class="muted small">Colours of the panels around the game screen.</p>
         <div class="looks">${looks}</div>`;
     }
-    return `<div class="row tight"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button><button data-act="display">Display</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
+    const exit = this.g.state === 'play' && this.g.run?.inLevel ? '<div class="row tight"><button data-act="exitlevel">Exit level</button></div>' : '';
+    return `${exit}<div class="row tight"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button><button data-act="display">Display</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }

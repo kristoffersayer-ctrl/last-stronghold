@@ -266,6 +266,31 @@ export class Game {
     this.openMap();
   }
 
+  // "Exit level": back to the phase map. Everything gained in the level is lost,
+  // so ask first (Yes / No in the dialogue box; Esc also means No).
+  askExitLevel() {
+    if (this.state !== 'play' || !this.run?.inLevel || !this.levelEntry) return;
+    this.paused = false;
+    if (this.mapView) this.toggleMapView(false);
+    const a = this.animal;
+    this.setDialog({
+      who: { id: a.id, name: a.name }, title: 'Exit level?',
+      text: 'You will lose all your progress in this level. Are you sure?',
+      options: [{ label: 'Yes', fn: () => this.exitLevel() }, { label: 'No', fn: () => this.setDialog(null) }],
+      sel: 1,
+    });
+  }
+
+  exitLevel() {
+    this.setDialog(null);
+    this.run = this.levelEntry;
+    this.levelEntry = null;
+    this.refreshSkills();
+    this.log('You slip back out to the map. Nothing from that level came with you.', '#9a8a99');
+    sfx('door');
+    this.openMap();
+  }
+
   // ------------------------------------------------------------ shop
 
   openShop() {
@@ -299,6 +324,8 @@ export class Game {
   }
 
   startLevel(n, id) {
+    // what the run looked like at the door, so "Exit level" can put it back
+    this.levelEntry = structuredClone({ ...this.run, inLevel: null });
     const run = this.run;
     const node = NODES[id] || NODES.d1;
     run.level = n;
@@ -545,6 +572,7 @@ export class Game {
           if (input.hit('god')) this.devToggle('god');
         } else if (input.hit('pause')) this.paused = !this.paused;
         if (input.hit('back') && !this.dialog) this.paused = !this.paused;
+        if (this.paused && input.hit('fmj')) { this.askExitLevel(); break; } // X while paused: exit level
         if (this.paused) break;
         if (this.dialog) this.updateDialog();
         else this.updatePlay(dt);
@@ -1915,7 +1943,7 @@ export class Game {
       if (this.state === 'clear') this.drawClear();
       if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [`${this.run.lives} lives left`] : []);
       if (this.mapView) this.drawMapView();
-      if (this.paused) this.panel('Paused', ['Space, P or Esc to resume', 'M, Tab or click the minimap for the map', 'N to mute']);
+      if (this.paused) this.panel('Paused', ['Space, P or Esc to resume', 'M, Tab or click the minimap for the map', 'N to mute', 'X to exit the level (back to the map)']);
     }
     ctx.restore();
   }
@@ -2437,7 +2465,7 @@ export class Game {
       drawCentered(ctx, this.banner.sub, W / 2, 84, '#ffd23f', 2);
       ctx.globalAlpha = 1;
     }
-    if (this.dialog) drawCentered(ctx, 'Talking: choose in the box below', W / 2, HPX - 12, '#ffd23f');
+    if (this.dialog) drawCentered(ctx, this.dialog.title ? 'Choose in the box below' : 'Talking: choose in the box below', W / 2, HPX - 12, '#ffd23f');
     if (run.dev) {
       const t = `DEV  P FREE ROAM ${run.noclip ? 'ON' : 'OFF'}  I INVINCIBLE ${run.god ? 'ON' : 'OFF'}`;
       drawText(ctx, t, W - 4 - textWidth(t), 28, '#7fd8ff');
