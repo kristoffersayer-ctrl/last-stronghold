@@ -22,7 +22,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Semi / burst (assault rifle) | V |
 | Climb ladders | W / S (S slides down fast), with A / D to shuffle sideways; slide off a side to hop onto a ledge |
 | Drop through a ledge | Double-tap S and hold |
-| Place dirt | Right click: on the tile next to you toward the pointer (8 directions). Hold it to keep placing with no delay, e.g. aim down and jump to build a pillar. Shift + right click places on the tile under the pointer, up to 4 tiles away. B places in front of you |
+| Place dirt | Right click: on the tile next to you toward the pointer (8 directions). Hold it to keep placing with no delay, e.g. aim down and jump to build a pillar. Hold Z (or Shift) and right click to place on the tile under the pointer, up to 4 tiles away. In Firefox use Z: Firefox always opens its own menu on Shift + right click, and web pages can't block that. B places in front of you |
 | Load an FMJ round | X (the next shot goes through dirt and clay) |
 | Dig | Hold A, D, W or S against dirt (any dirt in front of you counts, even at head height) (S takes a moment longer, so a quick duck doesn't dig). Also C (hold W or S to dig up or down), or double-tap and hold a direction |
 | Duck / crouch-walk | S (hold A or D too to crawl; you must crouch to fit under a one-tile gap) |

@@ -222,7 +222,7 @@ export class UI {
   settings() {
     const keys = [
       ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Switch gun', '1-8 or wheel'], ['Reload · Semi/burst', 'R · V'],
-      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space / F'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (Shift: far)'], ['Load FMJ round', 'X'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk', 'E'], ['Map · Pause · Mute', 'M · P · N'],
+      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space / F'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold Z or Shift: far)'], ['Load FMJ round', 'X'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk', 'E'], ['Map · Pause · Mute', 'M · P · N'],
     ];
     return `<div class="row tight"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
       <p class="label">Controls</p>
