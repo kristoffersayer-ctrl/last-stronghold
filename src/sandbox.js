@@ -6,7 +6,7 @@
 // in, or next to someone to talk.
 //
 // Size: never bigger than the smallest level of the phase (its first
-// dungeon); in practice a good deal smaller (sandboxSize below).
+// dungeon); every phase uses the same size (SANDBOX_COLS/ROWS below).
 import { makeRng } from './rng.js';
 import { NODES, canVisit, nodeTitle, difficulty } from './worldmap.js';
 import { levelSize, CW, CH } from './levelgen.js';
@@ -19,9 +19,12 @@ import { sfx } from './sfx.js';
 
 export const ST = 16; // sandbox tile size in pixels
 
+// Every phase's sandbox is the same size (Kris: phase 2's size suits them all,
+// no need to scale up). Still capped by the phase's first dungeon.
+export const SANDBOX_COLS = 58, SANDBOX_ROWS = 36;
 export function sandboxSize(phase) {
   const d1 = levelSize(difficulty(phase, 'd1'));
-  return { cols: Math.min(d1.cx * CW, 54 + 4 * (phase - 1)), rows: Math.min(d1.cy * CH, 34 + 2 * (phase - 1)) };
+  return { cols: Math.min(d1.cx * CW, SANDBOX_COLS), rows: Math.min(d1.cy * CH, SANDBOX_ROWS) };
 }
 
 // Ground: 0 grass/floor, 1 path, 2 water, 3 wall, 4 plaza floor
