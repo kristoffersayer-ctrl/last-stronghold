@@ -998,6 +998,12 @@ export class Game {
       p.h = DUCK_H;
     } else if (!wantDuck && p.duck && p.dodgeT <= 0) this.unduck();
 
+    if (p.climb && p.dodgeT > 0) {
+      // grabbed a ladder mid-roll (e.g. holding W): the roll ends right there
+      p.dodgeT = 0;
+      this.unduck(true);
+      p.ladHold = p.dodgeDir;
+    }
     if (p.climb) {
       // climb with W/S and shuffle sideways with A/D; slide off either side
       // and you hop up a little, which makes it easy to step onto a ledge
