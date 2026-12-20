@@ -4,6 +4,7 @@ import { buildPuzzle, buildBossRoom } from './rooms.js';
 import { NODES, EDGES, neighbours, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ENEMIES, PHASE_BOSS, pickEnemy, difficultyFor } from './enemies.js';
+import { UTILITY, UTIL_IDS, UTIL_MAX, UTIL_DROP, TICK, rollUtility, blastArea } from './utility.js';
 import { SETS, SLOTS, SET_IDS, SPARE_MAX, pieceName, gearStats, randomPiece } from './armor.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
@@ -150,7 +151,7 @@ export class Game {
 
   newRun(animalIdx) {
     this.run = {
-      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], ...newArsenal(), level: 1, companions: [],
+      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], utility: { frag: 0, stun: 0, gas: 0 }, util: null, ...newArsenal(), level: 1, companions: [],
       seed: (Math.random() * 1e9) >>> 0, score: 0, phase: 1, cleared: [], at: 'start', inLevel: null,
     };
     this.refreshSkills();
@@ -377,6 +378,8 @@ export class Game {
     this.pickups = [];
     this.popups = [];
     this.particles = [];
+    this.grenades = [];
+    this.clouds = []; // blast areas being shown, and mustard gas while it lingers
     this.keysHeld = new Set();
     this.placed = new Map(); // tile index -> health of dirt the player placed
     this.openedGates = new Set();
@@ -458,6 +461,8 @@ export class Game {
     this.run.worn ??= {};
     this.run.spareArmor ??= [];
     this.run.fmj ??= 0;
+    this.run.utility ??= { frag: 0, stun: 0, gas: 0 };
+    this.run.util ??= null;
     delete this.run.weapon;
     delete this.run.inventory;
     this.sel = data.run.animal;
@@ -647,7 +652,15 @@ export class Game {
     const dir = (input.down('right') ? 1 : 0) - (input.down('left') ? 1 : 0);
     const upHeld = input.down('up'), downHeld = input.down('down');
     const vy0 = p.vy, wasGround = p.onGround;
-    if (this.run.noclip) this.noclipMove(dt, dir, upHeld, downHeld);
+    const stunned = p.stun > 0;
+    if (stunned) {
+      // stunned: no control for a moment, you just slide to a stop
+      p.stun -= dt;
+      p.vx *= 0.85;
+      p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
+      p.climb = false;
+      this.moveBody(p, dt);
+    } else if (this.run.noclip) this.noclipMove(dt, dir, upHeld, downHeld);
     else this.movePlayer(dt, dir, upHeld, downHeld);
     this.heavySteps(dt, vy0, wasGround);
 
@@ -655,13 +668,17 @@ export class Game {
       this.addXp('agility', 1);
       p.walked -= TILE * 8;
     }
-    if (!this.run.noclip) this.updateDig(dt, dir, upHeld, downHeld);
-    if (input.hit('place')) this.placeDirt();
-    else if (input.down('place') && mouse.right) this.placeDirt(true);
-    if (input.hit('fmj')) this.armFmj();
+    if (!stunned) {
+      if (!this.run.noclip) this.updateDig(dt, dir, upHeld, downHeld);
+      if (input.hit('place')) this.placeDirt();
+      else if (input.down('place') && mouse.right) this.placeDirt(true);
+      if (input.hit('fmj')) this.armFmj();
+      if (input.hit('throw')) this.throwGrenade();
+    }
+    if (input.hit('utilNext')) this.nextUtility();
 
     this.updateAim();
-    this.updateGun(dt);
+    if (!stunned) this.updateGun(dt);
     p.inv -= dt;
 
     // map exploration
@@ -692,6 +709,112 @@ export class Game {
     this.camX = Math.max(0, Math.min(this.worldW - W, this.camX));
     this.camY = Math.max(0, Math.min(this.worldH - HPX, this.camY));
     if (this.banner) this.banner.t -= dt;
+  }
+
+  // ------------------------------------------------------------ utility
+
+  nextUtility() {
+    const run = this.run, have = UTIL_IDS.filter((id) => run.utility[id] > 0);
+    if (!have.length) return this.warnOnce('noutil', 'No grenades yet. Enemies and chests sometimes drop them.');
+    run.util = have[(have.indexOf(run.util) + 1) % have.length];
+    this.popup(UTILITY[run.util].short, this.player.x + 5, this.player.y - 10, UTILITY[run.util].color);
+    sfx('select');
+    this.changed();
+  }
+
+  // G: lob the selected grenade where you are aiming. It bounces off walls and
+  // goes off after a short fuse, or as soon as it touches a human.
+  throwGrenade() {
+    const run = this.run, p = this.player, id = run.util;
+    if (!id || !(run.utility[id] > 0)) return this.nextUtility();
+    run.utility[id]--;
+    const a = this.aim ?? (p.face > 0 ? 0 : Math.PI);
+    this.grenades.push({ type: id, x: p.x + 5, y: p.y + 4, vx: Math.cos(a) * 230 + p.vx * 0.3, vy: Math.sin(a) * 230 - 90, fuse: 1.2, spin: 0 });
+    if (!run.utility[id]) run.util = UTIL_IDS.find((u) => run.utility[u] > 0) || id;
+    this.addXp('attack', 2);
+    sfx('jump');
+    this.changed();
+  }
+
+  updateGrenades(dt) {
+    for (let i = this.grenades.length - 1; i >= 0; i--) {
+      const g = this.grenades[i];
+      g.vy = Math.min(MAXFALL, g.vy + 600 * dt);
+      g.spin += dt * Math.sign(g.vx || 1) * 12;
+      // move one axis at a time and bounce off whatever is solid
+      const nx = g.x + g.vx * dt;
+      if (this.solidAt(nx, g.y)) g.vx *= -0.45;
+      else g.x = nx;
+      const ny = g.y + g.vy * dt;
+      if (this.solidAt(g.x, ny)) { g.vy *= -0.35; g.vx *= 0.75; }
+      else g.y = ny;
+      g.fuse -= dt;
+      const touch = this.guards.some((e) => g.x > e.x - 2 && g.x < e.x + e.w + 2 && g.y > e.y - 4 && g.y < e.y + e.h);
+      if (g.fuse <= 0 || touch) {
+        this.grenades.splice(i, 1);
+        this.detonate(g);
+      }
+    }
+    for (let i = this.clouds.length - 1; i >= 0; i--) {
+      const c = this.clouds[i];
+      c.t -= dt;
+      if (c.type === 'gas') {
+        c.tick -= dt;
+        if (c.tick <= 0 && c.t > 0) { c.tick += TICK; this.blastHits(c); }
+        if (Math.random() < 0.4) {
+          const [tx, ty] = c.tiles[Math.floor(Math.random() * c.tiles.length)];
+          this.particles.push({ x: tx * TILE + rnd(2, 14), y: ty * TILE + rnd(4, 14), vx: rnd(-8, 8), vy: -320 * dt * 0 - 6, t: 0.6, color: '#c8d850' });
+        }
+      }
+      if (c.t <= 0) this.clouds.splice(i, 1);
+    }
+  }
+
+  // The grenade goes off: work out which tiles the blast reaches (not
+  // through walls), then hit everyone standing in them, you included.
+  detonate(g) {
+    const u = UTILITY[g.type];
+    let cx = Math.floor(g.x / TILE), cy = Math.floor(g.y / TILE);
+    if (this.solid(cx, cy)) cy -= 1; // wedged in a block: go off just above it
+    const tiles = blastArea(cx, cy, u.rx, u.ry, (x, y) => this.solid(x, y));
+    const cloud = { type: g.type, tiles, set: new Set(tiles.map(([x, y]) => y * this.lvl.width + x)), t: u.linger || (g.type === 'frag' ? 0.35 : 0.5), max: u.linger || (g.type === 'frag' ? 0.35 : 0.5), tick: TICK };
+    this.clouds.push(cloud);
+    if (g.type === 'frag') {
+      this.burst(g.x, g.y, '#ffb030', 22, 160);
+      this.burst(g.x, g.y, '#ff5a2e', 12, 100);
+      this.shake = 0.3;
+      sfx('hurt');
+      // the blast cracks player-placed dirt around it
+      for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.solid(x + dx, y + dy)) this.damageBlock(x + dx, y + dy, 10);
+    } else if (g.type === 'stun') {
+      this.burst(g.x, g.y, '#ffffff', 18, 140);
+      this.shake = 0.15;
+      sfx('rare');
+    } else sfx('door');
+    this.blastHits(cloud);
+  }
+
+  // Who is standing in a blast or gas cloud, and what it does to them.
+  blastHits(c) {
+    const u = UTILITY[c.type], LW = this.lvl.width;
+    const inside = (b) => {
+      for (const px of [b.x + 1, b.x + b.w / 2, b.x + b.w - 1])
+        for (const py of [b.y + 1, b.y + b.h / 2, b.y + b.h - 1])
+          if (c.set.has(Math.floor(py / TILE) * LW + Math.floor(px / TILE))) return true;
+      return false;
+    };
+    for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
+      for (const e of [...list]) {
+        if (!inside(e)) continue;
+        if (u.stun && isGuard) e.stun = Math.max(e.stun || 0, u.stun);
+        this.damage(e, u.enemyDmg, isGuard);
+      }
+    const p = this.player;
+    if (this.state === 'play' && inside(p)) {
+      if (c.type === 'gas') p.inv = 0; // gas doesn't care that you were just hit
+      if (u.stun && !this.run.god) p.stun = Math.max(p.stun || 0, u.stun);
+      this.hurt(u.playerDmg);
+    }
   }
 
   devToggle(what) {
@@ -732,6 +855,9 @@ export class Game {
       run.ammo[v] = maxAmmo(v);
       (run.infinite ??= {})[v] = true;
       this.switchGun(v);
+    } else if (slot === 'util' && UTILITY[v]) {
+      run.utility[v] = UTIL_MAX;
+      run.util = v;
     } else if (slot === 'map' || slot === 'compass') {
       if (this.state !== 'play') return this.log('Dev: the map and compass only work inside a level.', '#7fd8ff');
       this[slot === 'map' ? 'hasMap' : 'hasCompass'] = v === 'on';
@@ -1366,6 +1492,7 @@ export class Game {
           this.log(c.cache ? 'A hidden chest! It holds something good.' : 'You open the chest.');
           for (const item of chestDrops(this.run, this.luck, this.run.level, c.cache)) this.spawnPickup(item, c.x + 7, c.y);
           if (Math.random() < (c.cache ? 0.5 : 0.25)) this.spawnPickup({ kind: 'armor', ...randomPiece() }, c.x + 7, c.y);
+          if (Math.random() < (c.cache ? UTIL_DROP.cache : UTIL_DROP.chest)) this.spawnPickup({ kind: 'util', type: rollUtility() }, c.x + 7, c.y);
           if (this.lvl.puzzle) for (let i = 0; i < 2; i++) this.spawnPickup({ kind: 'fmj', amount: 1 }, c.x + 7, c.y); // puzzle prize
         }
       }
@@ -1401,6 +1528,15 @@ export class Game {
     for (const e of this.guards) {
       if (!near(e) && !e.d.boss && !e.minion) continue; // far-away humans sleep
       const d = e.d;
+      if (e.stun > 0) {
+        // stunned by a grenade: frozen in place for a moment
+        e.stun -= dt;
+        e.flash -= dt;
+        e.vx = 0;
+        e.vy = Math.min(MAXFALL, e.vy + GRAV * dt);
+        this.moveBody(e, dt);
+        continue;
+      }
       e.flash -= dt;
       e.aim -= dt;
       e.hop -= dt;
@@ -1633,6 +1769,7 @@ export class Game {
       const set = e.d.role === 'heavy' ? 'heavy' : e.type === 'guard' ? 'standard' : 'tactical';
       this.spawnPickup({ kind: 'armor', ...randomPiece(set) }, e.x + e.w / 2, e.y);
     }
+    if (isGuard && Math.random() < UTIL_DROP.enemy) this.spawnPickup({ kind: 'util', type: rollUtility() }, e.x + e.w / 2, e.y);
     const h = this.hostage;
     if (isGuard && h && h.quest && h.state === 'caged' && h.quest.got < h.quest.need) {
       h.quest.got++;
@@ -1656,6 +1793,18 @@ export class Game {
     } else if (item.kind === 'heart') {
       p.hp = Math.min(this.maxHp, p.hp + 1);
       this.popup('+1 heart', x, y, '#ff6b81');
+      sfx('pickup');
+    } else if (item.kind === 'util') {
+      const u = UTILITY[item.type], have = run.utility[item.type] || 0;
+      if (have >= UTIL_MAX) {
+        run.scrap += 2;
+        this.popup('+2 scrap', x, y, '#c9ced8');
+      } else {
+        run.utility[item.type] = have + 1;
+        if (!run.util || !run.utility[run.util]) run.util = item.type;
+        this.popup(`+1 ${u.short}`, x, y, u.color);
+        if (!have) this.log(`${u.name}! It goes in your Utility slot. G throws it, T switches type.`, u.color);
+      }
       sfx('pickup');
     } else if (item.kind === 'armor') {
       this.takeArmor(item.set, item.slot, x, y);
@@ -1766,6 +1915,7 @@ export class Game {
 
   updateFx(dt) {
     const p = this.player;
+    if (this.grenades) this.updateGrenades(dt);
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
       if (b.grav) b.vy += b.grav * dt;
@@ -2149,8 +2299,8 @@ export class Game {
     if (this.ui) this.ui.mapDirty = true;
   }
 
-  // The route as a see-through line: a dark band under a pale gold core, so it
-  // reads on bright meadow sky and dark dungeon stone alike. Call inside the
+  // The route as a faint see-through line: a soft dark band under a thin pale
+  // gold core, so it reads on bright sky and dark stone without standing out. Call inside the
   // world transform.
   drawRoute() {
     const r = this.route;
@@ -2160,7 +2310,7 @@ export class Game {
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    for (const [w, col] of [[7, 'rgba(10,6,16,0.45)'], [3, 'rgba(255,236,140,0.7)']]) {
+    for (const [w, col] of [[3, 'rgba(10,6,16,0.18)'], [1, 'rgba(255,236,140,0.35)']]) {
       ctx.lineWidth = w;
       ctx.strokeStyle = col;
       ctx.beginPath();
@@ -2169,10 +2319,10 @@ export class Game {
     }
     r.forEach((c, i) => {
       const [x, y] = pt(c);
-      ctx.fillStyle = 'rgba(10,6,16,0.55)';
-      ctx.fillRect(x - 4, y - 4, 8, 8);
-      ctx.fillStyle = i === 0 ? 'rgba(156,240,160,0.9)' : i === r.length - 1 ? 'rgba(255,64,87,0.9)' : 'rgba(255,236,140,0.85)';
-      ctx.fillRect(x - 3, y - 3, 6, 6);
+      ctx.fillStyle = 'rgba(10,6,16,0.2)';
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+      ctx.fillStyle = i === 0 ? 'rgba(156,240,160,0.45)' : i === r.length - 1 ? 'rgba(255,64,87,0.45)' : 'rgba(255,236,140,0.4)';
+      ctx.fillRect(x - 1, y - 1, 2, 2);
     });
     ctx.restore();
   }
@@ -2222,6 +2372,7 @@ export class Game {
         ctx.drawImage(tiles[c], px, py);
       }
     if (this.theme.torches) this.drawTorches(c0, c1, r0, r1);
+    this.drawUtilityFx();
     for (const [idx, hp] of this.placed) {
       const x = idx % LW, y = (idx / LW) | 0;
       if (x < c0 || x > c1 || y < r0 || y > r1) continue;
@@ -2331,6 +2482,7 @@ export class Game {
         this.sprite(img, k.x + 4 - img.width / 2, k.y + 1 + bob);
       } else if (it.kind === 'ammo') this.sprite(S.ammo[it.gun], k.x - 1, k.y - 1 + bob);
       else if (it.kind === 'armor') this.sprite(S.armor[it.set][it.slot], k.x - 1, k.y - 1 + bob);
+      else if (it.kind === 'util') this.sprite(S.items[it.type + 'Util'], k.x, k.y - 1 + bob);
       else if (it.kind === 'fmj') {
         ctx.fillStyle = '#1a1220';
         ctx.fillRect(k.x + 1, k.y - 1 + bob, 5, 10);
@@ -2447,6 +2599,45 @@ export class Game {
     }
   }
 
+  // Grenades in flight, blast flashes and lingering mustard gas (world space).
+  drawUtilityFx() {
+    const ctx = this.ctx, S = this.sprites, t = this.t;
+    for (const c of this.clouds) {
+      const k = c.t / c.max;
+      for (const [x, y] of c.tiles) {
+        const px = x * TILE, py = y * TILE;
+        if (c.type === 'gas') {
+          ctx.fillStyle = `rgba(184,200,64,${0.3 + 0.08 * Math.sin(t * 3 + x + y) * Math.min(1, c.t)})`;
+          ctx.fillRect(px, py, TILE, TILE);
+          ctx.fillStyle = `rgba(220,230,120,${0.18 * Math.min(1, c.t)})`;
+          ctx.fillRect(px + ((x * 5 + Math.floor(t * 4)) % 10), py + ((y * 7 + Math.floor(t * 3)) % 10), 5, 4);
+        } else {
+          ctx.fillStyle = c.type === 'frag' ? `rgba(255,150,40,${0.55 * k})` : `rgba(255,255,220,${0.6 * k})`;
+          ctx.fillRect(px, py, TILE, TILE);
+        }
+      }
+    }
+    for (const g of this.grenades) {
+      const img = S.items[g.type + 'Util'];
+      ctx.save();
+      ctx.translate(Math.round(g.x), Math.round(g.y));
+      ctx.rotate(g.spin);
+      ctx.drawImage(img, -Math.round(img.width / 2), -Math.round(img.height / 2));
+      ctx.restore();
+      if (g.fuse < 0.4 && Math.floor(t * 20) % 2) { ctx.fillStyle = '#ff4057'; ctx.fillRect(Math.round(g.x) - 1, Math.round(g.y) - 6, 2, 2); }
+    }
+    // stars over anyone stunned
+    const stars = (b) => {
+      for (let i = 0; i < 3; i++) {
+        const a = t * 6 + (i * Math.PI * 2) / 3;
+        ctx.fillStyle = i % 2 ? '#ffd23f' : '#ffffff';
+        ctx.fillRect(Math.round(b.x + b.w / 2 + Math.cos(a) * 7) - 1, Math.round(b.y - 6 + Math.sin(a) * 2), 2, 2);
+      }
+    };
+    for (const e of this.guards) if (e.stun > 0) stars(e);
+    if (this.player.stun > 0) stars(this.player);
+  }
+
   // Dungeon wall torches: a few open wall tiles that sit one tile above a floor
   // get a sconce with a flickering flame and a warm pool of light.
   torchAt(x, y) {
@@ -2537,6 +2728,12 @@ export class Game {
       ctx.fillRect(x + 1, 17, 3, 5);
       drawText(ctx, p.fmjArmed ? `${run.fmj} LOADED` : `${run.fmj}`, x + 7, 16, '#ffe08a');
       x += p.fmjArmed ? 48 : 18;
+    }
+    if (run.util && run.utility[run.util] > 0) {
+      const u = UTILITY[run.util];
+      ctx.drawImage(S.items[run.util + 'Util'], x, 14);
+      drawText(ctx, `${run.utility[run.util]}`, x + 9, 16, u.color);
+      x += 20;
     }
     if (this.keysHeld.size > this.openedGates.size) ctx.drawImage(S.items.key, x, 15);
     const c = this.coords();

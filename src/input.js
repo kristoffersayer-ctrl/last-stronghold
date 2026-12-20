@@ -7,7 +7,7 @@ const MAP = {
   KeyE: 'talk',
   Space: 'dodge', ShiftLeft: 'far', ShiftRight: 'far', KeyF: 'far', // F too: Firefox always opens its menu on Shift + right click
   KeyC: 'dig', KeyQ: 'dig',
-  KeyR: 'reload', KeyV: 'mode', KeyB: 'place', KeyX: 'fmj', KeyI: 'god',
+  KeyR: 'reload', KeyV: 'mode', KeyB: 'place', KeyX: 'fmj', KeyI: 'god', KeyG: 'throw', KeyT: 'utilNext',
   Digit1: 'gun1', Digit2: 'gun2', Digit3: 'gun3', Digit4: 'gun4', Digit5: 'gun5', Digit6: 'gun6', Digit7: 'gun7', Digit8: 'gun8',
   Enter: 'ok', Escape: 'back', KeyP: 'pause', KeyN: 'mute', KeyM: 'mapview', Tab: 'mapview',
 };

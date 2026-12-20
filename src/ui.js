@@ -8,6 +8,7 @@ import { TILE, CW, CH } from './levelgen.js';
 import { W as VIEW_W, HPX } from './game.js';
 import { toggleMute } from './sfx.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
+import { UTILITY, UTIL_IDS, UTIL_MAX } from './utility.js';
 
 const GW = () => VIEW_W; // the game view's current width
 
@@ -44,6 +45,7 @@ export class UI {
     this.armorUrls = {};
     for (const set of SET_IDS) for (const slot of SLOTS) this.armorUrls[set + slot] = game.sprites.armor[set][slot].toDataURL();
     this.mapUrl = game.sprites.items.mapIcon.toDataURL();
+    this.utilUrls = Object.fromEntries(UTIL_IDS.map((id) => [id, game.sprites.items[id + 'Util'].toDataURL()]));
     this.compassUrl = game.sprites.items.compassIcon.toDataURL();
     this.map = $('minimap');
     this.mapCtx = this.map.getContext('2d');
@@ -138,6 +140,7 @@ export class UI {
     if (act === 'mute') this.muted = toggleMute();
     if (act === 'display' || act === 'options') this.optView = act === 'display' ? 'display' : null;
     if (act === 'exitlevel') g.askExitLevel();
+    if (act === 'utilnext') g.nextUtility();
     if (act === 'devpick') this.devPick = i && i !== this.devPick ? i : null;
     if (act === 'devset') { const [slot, v] = i.split('|'); g.devSet(slot, v); }
     if (act === 'look') { setLook(i); this.mapDirty = true; }
@@ -188,7 +191,7 @@ export class UI {
         : `<span class="slot empty" title="Not found yet"><small>${i + 1}</small></span>`;
     });
     return `<div class="grid guns" title="Scroll to switch guns">${slots.join('')}</div>${this.weaponLine(GUN[run.gun])}
-      <p class="label">Items</p><div class="spec"><p>Dirt ${run.dirt}/10 · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Spare armour ${(run.spareArmor || []).length} · see Gear</p></div>`;
+      <p class="label">Items</p><div class="spec"><p>Dirt ${run.dirt}/10 · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Grenades ${UTIL_IDS.map((id) => `${UTILITY[id].short.toLowerCase()} ${run.utility?.[id] || 0}`).join(' · ')} · G throws</p><p>Spare armour ${(run.spareArmor || []).length} · see Gear</p></div>`;
   }
 
   equipment() {
@@ -214,7 +217,11 @@ export class UI {
     // worn gear laid out like a body: head, body, legs and boots down the middle,
     // the gun on the left and a spare slot (not used yet) on the right
     const gunSlot = `<${tag} class="slot gslot" style="grid-area:gun;--c:${gun.color}" title="${esc(gun.name)}"${pick('gun')}><img src="${this.gunUrls[gun.id]}" alt=""><small>Gun${run.infinite?.[gun.id] ? ' ∞' : ''}</small></${tag}>`;
-    const spareSlot = '<span class="slot empty" style="grid-area:tbd" title="Not used yet"><small>?</small></span>';
+    // utility: the grenade type ready to throw (G); click to switch type (T)
+    const ut = run.util && run.utility?.[run.util] > 0 ? run.util : null;
+    const spareSlot = ut
+      ? `<button class="slot uslot" style="grid-area:tbd;--c:${UTILITY[ut].color}" title="${UTILITY[ut].name} x${run.utility[ut]} (G throws, click or T to switch)" data-act="${dev ? 'devpick' : 'utilnext'}" data-i="util"><img src="${this.utilUrls[ut]}" alt=""><small>Utility</small><b class="cnt">${run.utility[ut]}</b></button>`
+      : `<${tag} class="slot empty" style="grid-area:tbd" title="Utility: grenades you find go here"${pick('util')}><small>Utility</small></${tag}>`;
     return `<div class="doll">${slots}${kits}${gunSlot}${spareSlot}</div>${dev ? this.devPicker() : ''}
       ${this.weaponLine(gun)}
       <p class="small">${st.ext ? `Extended magazine (${gun.ext})` : `<span class="muted">Hostages and the shop fit extended mags.</span>`}</p>
@@ -230,11 +237,12 @@ export class UI {
     let opts;
     if (SLOTS.includes(slot)) opts = [['none', 'None', !run.worn[slot]], ...SET_IDS.map((id) => [id, SETS[id].name, run.worn[slot] === id])];
     else if (slot === 'gun') opts = GUNS.map((w) => [w.id, w.name, run.gun === w.id]);
+    else if (slot === 'util') opts = UTIL_IDS.map((id) => [id, `${UTILITY[id].name} x${UTIL_MAX}`, run.util === id]);
     else {
       const have = slot === 'map' ? g.hasMap : g.hasCompass;
       opts = [['on', 'Have it', have], ['off', "Don't have it", !have]];
     }
-    const title = slot === 'gun' ? 'Gun (unlimited ammo)' : slot === 'map' ? 'Level map' : slot === 'compass' ? 'Compass' : SLOT_NAMES[slot];
+    const title = slot === 'util' ? 'Utility' : slot === 'gun' ? 'Gun (unlimited ammo)' : slot === 'map' ? 'Level map' : slot === 'compass' ? 'Compass' : SLOT_NAMES[slot];
     return `<p class="label">Dev: ${esc(title)}</p><div class="devpick">${opts.map(([v, label, on]) => `<button data-act="devset" data-i="${slot}|${v}" class="${on ? 'on' : ''}">${esc(label)}</button>`).join('')}<button data-act="devpick" data-i="">Close</button></div>`;
   }
 
@@ -263,7 +271,7 @@ export class UI {
   settings() {
     const keys = [
       ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Switch gun', '1-8 or wheel'], ['Reload · Semi/burst', 'R · V'],
-      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk', 'E'], ['Map · Pause · Mute', 'M · P · N'],
+      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Throw · switch grenade', 'G · T'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk', 'E'], ['Map · Pause · Mute', 'M · P · N'],
     ];
     if (this.optView === 'display') {
       const cur = document.documentElement.dataset.look || 'gray';
@@ -330,7 +338,7 @@ export class UI {
     if (g.route?.length) {
       // the planned route, same colours as on the big screen
       const at = (cell) => [ox + (cell % cols) * s + box / 2, oy + Math.floor(cell / cols) * s + box / 2];
-      for (const [w, col] of [[Math.max(3, s / 3), 'rgba(10,6,16,0.5)'], [Math.max(1, s / 7), 'rgba(255,236,140,0.85)']]) {
+      for (const [w, col] of [[Math.max(2, s / 5), 'rgba(10,6,16,0.25)'], [1, 'rgba(255,236,140,0.5)']]) {
         c.lineWidth = w;
         c.strokeStyle = col;
         c.lineJoin = 'round';

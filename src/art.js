@@ -336,6 +336,16 @@ export function drawItems() {
   outline(c, x);
   items.compassIcon = c;
 
+  // utility grenades (7x8): frag (olive, pin), stun (pale canister), mustard gas (yellow canister)
+  for (const [id, body, band, top] of [['frag', '#5f6f3a', '#3a4426', '#c9ced8'], ['stun', '#d8dcc8', '#4a505e', '#c9ced8'], ['gas', '#b8c840', '#5a5a20', '#8d96a8']]) {
+    [c, x] = makeCanvas(7, 8);
+    p = painter(x);
+    if (id === 'frag') { p.D(3, 5, 2, body); p.R(2, 4, 3, 1, band); p.R(2, 1, 3, 2, top); p.R(5, 0, 1, 2, '#ffd23f'); }
+    else { p.R(1, 2, 5, 6, body); p.R(1, 4, 5, 1, band); p.R(2, 0, 3, 2, top); p.R(2, 3, 1, 1, '#ffffff'); }
+    outline(c, x);
+    items[id + 'Util'] = c;
+  }
+
   for (const open of [0, 1]) {
     [c, x] = makeCanvas(16, 14);
     p = painter(x);
