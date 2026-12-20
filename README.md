@@ -74,7 +74,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 
 - **Hostages.** You can talk to them, trade scrap for a gun, ammo or an extended magazine, take a small job (take down a few troops), or skip the job and buy their freedom with scrap (30 + 10 per level), then recruit them.
 - **Bright to dark.** Level 1 is sunlit sandstone. By level 6 it is a dim, burning keep.
-- **Layout.** The screen is set out like an old-school online RPG: a game log and dialogue box under the screen, and a side panel with Pack, Gear, Skills and Options. A status box shows a minimap of the rooms you have explored; click it (or press Tab) to pause and scrub the big screen across the level. Rooms you haven't visited stay dark.
+- **Layout.** The screen is set out like an old-school online RPG: a game log and dialogue box under the screen, and a side panel with Pack, Gear, Skills and Options. A status box shows a minimap of the rooms you have explored; scroll over it to zoom in (up to x6) and move the mouse over it to scrub across the rooms; click it (or press Tab) to pause and scrub the big screen across the level. Rooms you haven't visited stay dark.
 
 ## Code map
 

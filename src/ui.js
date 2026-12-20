@@ -42,6 +42,16 @@ export class UI {
     };
     this.map.addEventListener('pointermove', scrubAt);
     this.map.addEventListener('pointerleave', () => { this.scrub = null; this.mapDirty = true; });
+    // scroll over the minimap to zoom in on the rooms (it stays zoomed until you scroll back out)
+    this.zoom = 1;
+    const ZOOMS = [1, 1.5, 2, 3, 4, 6];
+    this.map.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (!e.deltaY) return;
+      const i = ZOOMS.indexOf(this.zoom);
+      this.zoom = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, i + (e.deltaY < 0 ? 1 : -1)))];
+      scrubAt(e);
+    }, { passive: false });
     // click the minimap to pause and look around the level on the big screen
     this.map.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -245,7 +255,7 @@ export class UI {
     const W = cv.width, H = cv.height, cols = lvl.cols, rows = lvl.rows;
     // whole level if it fits at a readable size, otherwise a zoomed window
     const fit = Math.floor(Math.min(W / cols, H / rows));
-    const s = fit >= 4 ? fit : 6;
+    const s = Math.max(2, Math.round((fit >= 4 ? fit : 6) * this.zoom));
     const mw = cols * s, mh = rows * s;
     let cx, cy;
     if (this.scrub) { cx = this.scrub.fx * mw; cy = this.scrub.fy * mh; }
@@ -275,7 +285,7 @@ export class UI {
     }
     if (g.hasMap && g.hasCompass && lvl.adj) {
       // map + compass: a yellow dot on every doorway between two rooms
-      const d = Math.max(2, Math.round(s / 5));
+      const d = Math.min(4, Math.max(2, Math.round(s / 5)));
       c.fillStyle = '#ffd23f';
       for (let i = 0; i < lvl.adj.length; i++)
         for (const n of lvl.adj[i]) {
@@ -296,6 +306,13 @@ export class UI {
       // the part of the level the big screen is showing
       c.strokeStyle = '#ffffff';
       c.strokeRect(ox + (g.camX / TILE / CW) * s + 0.5, oy + (g.camY / TILE / CH) * s + 0.5, Math.max(3, (GW() / TILE / CW) * s), Math.max(3, (HPX / TILE / CH) * s));
+    }
+    if (this.zoom > 1) {
+      c.fillStyle = 'rgba(26,7,20,0.7)';
+      c.fillRect(W - 22, 0, 22, 9);
+      c.fillStyle = '#ffd23f';
+      c.font = '8px monospace';
+      c.fillText(`x${this.zoom}`, W - 20, 7);
     }
     if (this.scrub && (mw > W || mh > H)) {
       c.fillStyle = 'rgba(26,7,20,0.7)';
