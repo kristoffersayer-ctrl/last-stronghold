@@ -9,7 +9,7 @@ const MAP = {
   KeyC: 'dig', KeyQ: 'dig',
   KeyR: 'reload', KeyV: 'mode', KeyB: 'place', KeyX: 'fmj', KeyI: 'god', KeyG: 'throw', KeyT: 'utilNext',
   Digit1: 'gun1', Digit2: 'gun2', Digit3: 'gun3', Digit4: 'gun4', Digit5: 'gun5', Digit6: 'gun6', Digit7: 'gun7', Digit8: 'gun8',
-  Enter: 'ok', Escape: 'back', KeyP: 'pause', KeyN: 'mute', KeyM: 'mapview', Tab: 'mapview',
+  Enter: 'ok', Escape: 'back', KeyP: 'pause', KeyN: 'mute', KeyM: 'mapview', Tab: 'mapview', KeyK: 'sandbox',
 };
 
 const held = new Set();

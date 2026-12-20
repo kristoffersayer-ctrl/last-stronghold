@@ -1,18 +1,19 @@
-// The map between levels, like a Super Mario world map. Each of the five
-// phases has five stops: three dungeons, a puzzle room and a shop. Paths
-// fork after the first dungeon into the puzzle room and the second dungeon;
-// clear both to open the shop and, past it, the third dungeon, which opens
-// the way to the next phase. Its exit leads to the phase's boss room. You may step onto any stop
-// next to one you have cleared.
+// The stops between levels. Each of the five phases has five: three dungeons,
+// a puzzle room and a shop, laid out in a walk-around sandbox (src/sandbox.js).
+// Clearing the first dungeon opens the puzzle room and the second dungeon;
+// clear both to open the shop and the third (Gate) dungeon, which opens the
+// way to the next phase. Its exit leads to the phase's boss room. EDGES only
+// decide what opens when; you walk freely between stops.
 
-// x, y are fractions of the map screen.
+// x, y: where each stop sits in the phase sandbox, as fractions of its size
+// (see src/sandbox.js). The shop and the puzzle room sit at opposite corners.
 export const NODES = {
-  start: { kind: 'start', label: 'Start', x: 0.08, y: 0.62 },
-  d1: { kind: 'dungeon', step: 1, label: 'Dungeon', x: 0.26, y: 0.62 },
-  pz: { kind: 'puzzle', step: 2, label: 'Puzzle room', x: 0.45, y: 0.36 },
-  d2: { kind: 'dungeon', step: 2, label: 'Dungeon', x: 0.45, y: 0.8 },
-  sh: { kind: 'shop', label: 'Shop', x: 0.66, y: 0.6 },
-  d3: { kind: 'dungeon', step: 3, label: 'Gate dungeon', x: 0.86, y: 0.48, gate: true },
+  start: { kind: 'start', label: 'Camp', x: 0.13, y: 0.8 },
+  d1: { kind: 'dungeon', step: 1, label: 'Dungeon', x: 0.28, y: 0.44 },
+  pz: { kind: 'puzzle', step: 2, label: 'Puzzle room', x: 0.1, y: 0.18 },
+  d2: { kind: 'dungeon', step: 2, label: 'Dungeon', x: 0.55, y: 0.83 },
+  sh: { kind: 'shop', label: 'Shop', x: 0.89, y: 0.74 },
+  d3: { kind: 'dungeon', step: 3, label: 'Gate dungeon', x: 0.76, y: 0.14, gate: true },
 };
 export const EDGES = [['start', 'd1'], ['d1', 'pz'], ['d1', 'd2'], ['pz', 'sh'], ['d2', 'sh'], ['sh', 'd3']];
 export const PHASE_COUNT = 5;

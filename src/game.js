@@ -1,7 +1,8 @@
 import { generateLevel, T, TILE, CW, CH, isSolid } from './levelgen.js';
 import { themeFor, phaseName, PHASES } from './theme.js';
 import { buildPuzzle, buildBossRoom, buildPractice } from './rooms.js';
-import { NODES, EDGES, neighbours, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
+import { NODES, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
+import { Sandbox } from './sandbox.js';
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ENEMIES, PHASE_BOSS, pickEnemy, difficultyFor } from './enemies.js';
 import { ITEM, itemStats, rollItem } from './items.js';
@@ -181,67 +182,34 @@ export class Game {
 
   // ------------------------------------------------------------ world map
 
+  // Between levels: the phase sandbox, a top-down area to walk around in.
   openMap() {
     const run = this.run;
     this.state = 'map';
     this.setTheme(run.phase, 1);
-    this.mapMove = null;
     this.dialog = null;
     this.ui?.showDialog(null);
-    this.levelLabel = 'World map';
+    if (!this.sandbox || this.sandbox.phase !== run.phase) this.sandbox = new Sandbox(this, run.phase);
+    this.sandbox.placeAt(run.at);
+    this.levelLabel = `Phase ${run.phase}`;
     this.changed();
   }
 
-  nodePos(id) {
-    const n = NODES[id];
-    return { x: Math.round(n.x * W), y: Math.round(28 + n.y * (HPX - 60)) };
-  }
-
-  moveOnMap(to) {
+  // Dev runs: K leaves the level for the sandbox, keeping everything.
+  devToSandbox() {
     const run = this.run;
-    if (to === run.at || !canVisit(to, run.cleared)) return false;
-    this.mapMove = { from: run.at, to, t: 0 };
-    sfx('jump');
-    return true;
+    run.at = run.inLevel || run.at;
+    run.inLevel = null;
+    this.inBoss = false;
+    this.mapView = false;
+    this.paused = false;
+    this.log('Dev: back to the sandbox.', '#7fd8ff');
+    this.openMap();
   }
 
   updateMap(dt) {
-    const run = this.run;
-    if (this.mapMove) {
-      this.mapMove.t += dt * 3.5;
-      if (this.mapMove.t >= 1) {
-        run.at = this.mapMove.to;
-        this.mapMove = null;
-        this.changed();
-      }
-      return;
-    }
-    // click a stop to walk there; click where you stand to enter
-    if (input.hit('click')) {
-      for (const id of Object.keys(NODES)) {
-        const q = this.nodePos(id);
-        if (Math.abs(mouse.x - q.x) < 12 && Math.abs(mouse.y - q.y) < 12) {
-          if (id === run.at) this.enterNode(id);
-          else this.moveOnMap(id);
-          return;
-        }
-      }
-      return;
-    }
-    const dx = (input.navRight() ? 1 : 0) - (input.navLeft() ? 1 : 0);
-    const dy = (input.navDown() ? 1 : 0) - (input.navUp() ? 1 : 0);
-    if (dx || dy) {
-      const here = this.nodePos(run.at);
-      let best = null, bestScore = 0.35;
-      for (const id of neighbours(run.at)) {
-        const q = this.nodePos(id), len = Math.hypot(q.x - here.x, q.y - here.y);
-        const score = ((q.x - here.x) * dx + (q.y - here.y) * dy) / (len * Math.hypot(dx, dy));
-        if (score > bestScore && canVisit(id, run.cleared)) { best = id; bestScore = score; }
-      }
-      if (best) this.moveOnMap(best);
-      return;
-    }
-    if (input.hit('ok') || input.hit('talk') || input.hit('jump') || input.hit('dodge')) this.enterNode(run.at);
+    if (this.dialog) this.updateDialog();
+    this.sandbox.update(dt);
   }
 
   enterNode(id) {
@@ -251,10 +219,7 @@ export class Game {
       if (!run.cleared.includes(id)) run.cleared.push(id);
       return this.openShop();
     }
-    if (run.cleared.includes(id)) {
-      this.popup('Cleared', this.nodePos(id).x, this.nodePos(id).y - 16, '#9cf0a0');
-      return;
-    }
+    if (run.cleared.includes(id)) return;
     sfx('door');
     run.inLevel = id;
     this.startLevel(difficulty(run.phase, id), id);
@@ -646,6 +611,7 @@ export class Game {
           // dev runs: P flies through inner walls, I toggles invincibility (Esc still pauses)
           if (input.hit('pause')) this.devToggle('noclip');
           if (input.hit('god')) this.devToggle('god');
+          if (input.hit('sandbox') && this.run.inLevel) { this.devToSandbox(); break; }
         } else if (input.hit('pause')) this.paused = !this.paused;
         if (input.hit('back') && !this.dialog && this.run.practice) { this.endPractice(); break; }
         if (input.hit('back') && !this.dialog) this.paused = !this.paused;
@@ -3055,7 +3021,7 @@ export class Game {
 
   // Dev menu: jump straight to any phase and stop on the world map.
   updateDev() {
-    const dv = this.dev, rows = 4;
+    const dv = this.dev, rows = 5;
     if (input.hit('back')) { this.state = 'title'; return; }
     if (input.navUp()) dv.row = (dv.row + rows - 1) % rows;
     if (input.navDown()) dv.row = (dv.row + 1) % rows;
@@ -3064,6 +3030,7 @@ export class Game {
       if (dv.row === 0) dv.phase = ((dv.phase - 1 + d + PHASE_COUNT) % PHASE_COUNT) + 1;
       if (dv.row === 1) dv.stop = (dv.stop + d + DEV_STOPS.length) % DEV_STOPS.length;
       if (dv.row === 2) this.sel = (this.sel + d + ANIMALS.length) % ANIMALS.length;
+      if (dv.row === 3) dv.sandbox = !dv.sandbox;
       sfx('select');
     }
     if (input.hit('ok') || input.hit('dodge')) { // Enter or Space starts from any line
@@ -3075,9 +3042,9 @@ export class Game {
       run.at = id;
       run.dev = true;
       this.markPhaseStart();
-      this.log(`Dev: phase ${dv.phase}, ${nodeTitle(dv.phase, id)}.`, '#7fd8ff');
+      this.log(`Dev: phase ${dv.phase}, ${nodeTitle(dv.phase, id)}${dv.sandbox ? ' (sandbox)' : ''}.`, '#7fd8ff');
       this.openMap();
-      this.enterNode(id);
+      if (!dv.sandbox) this.enterNode(id); // sandbox: stand outside that stop instead
     }
   }
 
@@ -3099,9 +3066,11 @@ export class Game {
       `Phase: ${dv.phase} ${phaseName(dv.phase)}`,
       `Stop: ${nodeTitle(dv.phase, id)}`,
       `Animal: ${ANIMALS[this.sel].name}`,
+      `Go to: ${dv.sandbox ? 'Sandbox (outside that stop)' : 'Level'}`,
       'Start',
     ];
-    rows.forEach((r, i) => drawCentered(ctx, (i === dv.row ? '> ' : '') + r + (i === dv.row ? ' <' : ''), W / 2, 50 + i * 20, i === dv.row ? '#ffd23f' : '#ffffff', i === 3 ? 2 : 1));
+    rows.forEach((r, i) => drawCentered(ctx, (i === dv.row ? '> ' : '') + r + (i === dv.row ? ' <' : ''), W / 2, 44 + i * 20, i === dv.row ? '#ffd23f' : '#ffffff', i === 4 ? 2 : 1));
+    drawCentered(ctx, 'In a dev run, K jumps from a level to the sandbox', W / 2, HPX - 32, '#7fd8ff');
     drawCentered(ctx, 'W/S pick a line, A/D change it, Enter or Space to start, Esc back', W / 2, HPX - 20, '#9a93a8');
   }
 
@@ -3154,69 +3123,23 @@ export class Game {
 
   // The world map: five stops on forking paths, drawn in the phase's colours.
   drawMapScreen() {
-    const ctx = this.ctx, th = this.theme, run = this.run, t = this.t;
-    if (!this.mapSky || this.mapSky.w !== W) {
-      const g = ctx.createLinearGradient(0, 0, 0, HPX);
-      g.addColorStop(0, th.skyTop);
-      g.addColorStop(1, th.skyBot);
-      this.mapSky = { g, w: W };
-    }
-    ctx.fillStyle = this.mapSky.g;
-    ctx.fillRect(0, 0, W, HPX);
-    // rolling land
-    for (let x = 0; x < W; x += 2) {
-      const h1 = 70 + 10 * Math.sin(x / 40 + run.phase) + 6 * Math.sin(x / 13);
-      ctx.fillStyle = th.far;
-      ctx.fillRect(x, h1, 2, HPX - h1);
-    }
-    ctx.fillStyle = th.mid;
-    ctx.fillRect(0, 96, W, HPX - 96);
-    ctx.fillStyle = th.midHi;
-    ctx.fillRect(0, 96, W, 2);
-    this.drawMapScenery();
-    // paths
-    for (const [a, b] of EDGES) {
-      const A = this.nodePos(a), B = this.nodePos(b);
-      const open = canVisit(a, run.cleared) && canVisit(b, run.cleared);
-      ctx.fillStyle = open ? '#f2e2b0' : 'rgba(242,226,176,0.35)';
-      const n = Math.ceil(Math.hypot(B.x - A.x, B.y - A.y) / 6);
-      for (let i = 1; i < n; i++) ctx.fillRect(Math.round(A.x + ((B.x - A.x) * i) / n) - 1, Math.round(A.y + ((B.y - A.y) * i) / n) - 1, 3, 3);
-    }
-    // stops
-    for (const id of Object.keys(NODES)) {
-      const q = this.nodePos(id), n = NODES[id], ok = canVisit(id, run.cleared), done = run.cleared.includes(id);
-      ctx.globalAlpha = ok ? 1 : 0.45;
-      this.drawMapIcon(n, q.x, q.y, done);
-      ctx.globalAlpha = 1;
-      if (done) { ctx.fillStyle = '#5ad24a'; ctx.fillRect(q.x + 6, q.y - 14, 5, 5); drawText(ctx, '+', q.x + 7, q.y - 14, '#ffffff'); }
-    }
-    // the player
-    let at = this.nodePos(run.at);
-    if (this.mapMove) {
-      const A = this.nodePos(this.mapMove.from), B = this.nodePos(this.mapMove.to), k = this.mapMove.t;
-      at = { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k - Math.sin(k * Math.PI) * 6 };
-    }
-    const fr = this.mapMove ? 1 + (Math.floor(t * 10) % 2) : 0;
-    this.sprite(this.playerFrames()[fr], Math.round(at.x - 12), Math.round(at.y - 30 + (this.mapMove ? 0 : Math.sin(t * 3))), false);
+    const ctx = this.ctx, run = this.run, t = this.t;
+    this.sandbox.draw(ctx, W, HPX);
     // header and footer
     ctx.fillStyle = 'rgba(20,12,28,0.6)';
-    ctx.fillRect(0, 0, W, 24);
-    ctx.fillRect(0, HPX - 22, W, 22);
+    ctx.fillRect(0, 0, W, 22);
+    ctx.fillRect(0, HPX - 20, W, 20);
     drawText(ctx, `PHASE ${run.phase}: ${phaseName(run.phase).toUpperCase()}`, 6, 4, '#ffd23f', 1);
-    drawText(ctx, PHASES[run.phase - 1].sub, 6, 13, '#e8e0d0');
+    drawText(ctx, PHASES[run.phase - 1].sub, 6, 12, '#e8e0d0');
     const sc = `SCORE ${run.score}`;
     drawText(ctx, sc, W - 6 - textWidth(sc), 4, '#ffd23f');
     for (let i = 0; i < PHASE_COUNT; i++) {
       ctx.fillStyle = i < run.phase - 1 ? '#5ad24a' : i === run.phase - 1 ? '#ffd23f' : '#4a2f48';
-      ctx.fillRect(W - 6 - (PHASE_COUNT - i) * 8, 14, 6, 5);
+      ctx.fillRect(W - 6 - (PHASE_COUNT - i) * 8, 13, 6, 5);
     }
-    const here = NODES[run.at];
-    const title = run.at === 'start' ? 'Start' : nodeTitle(run.phase, run.at) + (run.cleared.includes(run.at) && here.kind !== 'shop' ? ' (cleared)' : '');
-    drawText(ctx, title, 6, HPX - 18, '#ffffff');
-    const hint = here.kind === 'start' || (run.cleared.includes(run.at) && here.kind !== 'shop') ? 'WASD or arrows to move' : 'Enter or click to go in';
-    drawText(ctx, hint, 6, HPX - 9, '#c9ced8');
+    drawText(ctx, 'WASD to walk. E at a door to go in, or next to someone to talk', 6, HPX - 16, '#c9ced8');
     const goal = run.phase === PHASE_COUNT ? 'The king waits at the end' : `Beat the Gate dungeon and ${ENEMIES[PHASE_BOSS[run.phase - 1]].name}`;
-    drawText(ctx, goal, W - 6 - textWidth(goal), HPX - 9, '#9cf0a0');
+    drawText(ctx, goal, 6, HPX - 8, '#9cf0a0');
     if (this.state === 'shop') {
       ctx.fillStyle = 'rgba(20,12,28,0.7)';
       ctx.fillRect(W / 2 - 70, 40, 140, 100);
@@ -3224,33 +3147,6 @@ export class Game {
       drawCentered(ctx, `${SHOPKEEPER.name}'s shop`, W / 2, 46, '#ffd23f');
       drawCentered(ctx, 'Choose in the box below', W / 2, 128, '#c9ced8');
     }
-  }
-
-  drawMapScenery() {
-    const ctx = this.ctx, th = this.theme, ph = this.run.phase;
-    const R = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, h); };
-    for (let i = 0; i < 9; i++) {
-      const x = ((i * 97 + 31) % 100) / 100 * W, y = 104 + ((i * 53) % 70);
-      if (ph === 1) { R(x, y - 10, 3, 10, th.plankDk); R(x - 5, y - 18, 13, 9, th.grassDk); R(x - 3, y - 21, 9, 4, th.grass); }
-      else if (ph === 2) { R(x - 7, y - 10, 15, 10, th.plank); R(x - 8, y - 14, 17, 4, i % 2 ? th.accent : '#f2e2bc'); }
-      else if (ph === 3) { R(x - 6, y - 4, 13, 4, th.brick); R(x - 1, y - 10, 3, 6, th.brickDk); R(x - 2, y - 12, 5, 2, '#8fd3ff'); }
-      else if (ph === 4) { R(x - 4, y - 18, 9, 18, th.rock); R(x - 5, y - 21, 3, 3, th.rock); R(x + 3, y - 21, 3, 3, th.rock); R(x - 1, y - 12, 2, 3, th.window); }
-      else { R(x - 6, y - 3, 13, 3, th.rock); R(x - 1, y - 15, 3, 12, th.metalDk); R(x - 2, y - 19, 5, 4, '#ff6a1a'); R(x - 1, y - 18, 3, 2, '#ffd23f'); } // torch posts
-    }
-  }
-
-  drawMapIcon(n, x, y, done) {
-    const ctx = this.ctx, th = this.theme;
-    const R = (a, b, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x + a), Math.round(y + b), w, h); };
-    R(-9, 4, 18, 4, 'rgba(0,0,0,0.25)'); // shadow
-    if (n.kind === 'start') { R(-1, -14, 2, 18, '#e8e0d0'); R(1, -14, 8, 5, '#5ad24a'); }
-    else if (n.kind === 'puzzle') { R(-7, -10, 14, 14, '#1a1220'); R(-6, -9, 12, 12, '#ffd23f'); drawText(this.ctx, '?', x - 1, y - 6, '#8a5a00'); }
-    else if (n.kind === 'shop') { R(-9, -6, 18, 10, '#f2e2bc'); for (let i = -9; i < 9; i += 4) R(i, -11, 2, 5, '#d0503a'); R(-9, -11, 18, 1, '#d0503a'); R(-2, -2, 4, 6, '#6e4a22'); drawText(this.ctx, '$', x - 1, y - 9, '#2a6428'); }
-    else if (n.gate) {
-      const c = this.run.phase === PHASE_COUNT ? '#ffd23f' : th.rockHi;
-      R(-10, -12, 20, 16, '#1a1220'); R(-9, -11, 18, 15, c); R(-9, -14, 4, 3, c); R(-2, -14, 4, 3, c); R(5, -14, 4, 3, c);
-      R(-3, -4, 6, 8, '#1a1220'); R(8, -22, 1, 9, '#e8e0d0'); R(9, -22, 5, 3, done ? '#5ad24a' : '#ff4057');
-    } else { R(-7, -12, 14, 16, '#1a1220'); R(-6, -11, 12, 15, th.rock); R(-6, -11, 12, 2, th.rockHi); R(-2, -4, 4, 8, '#1a1220'); drawText(this.ctx, String(n.step), x - 1, y - 9, '#ffffff'); }
   }
 
   drawOver() {
