@@ -2851,7 +2851,7 @@ export class Game {
       if (dv.row === 2) this.sel = (this.sel + d + ANIMALS.length) % ANIMALS.length;
       sfx('select');
     }
-    if (input.hit('ok')) { // Enter starts from any line
+    if (input.hit('ok') || input.hit('dodge')) { // Enter or Space starts from any line
       const id = DEV_STOPS[dv.stop];
       this.newRun(this.sel);
       const run = this.run;
@@ -2887,7 +2887,7 @@ export class Game {
       'Start',
     ];
     rows.forEach((r, i) => drawCentered(ctx, (i === dv.row ? '> ' : '') + r + (i === dv.row ? ' <' : ''), W / 2, 50 + i * 20, i === dv.row ? '#ffd23f' : '#ffffff', i === 3 ? 2 : 1));
-    drawCentered(ctx, 'W/S pick a line, A/D change it, Enter to start, Esc back', W / 2, HPX - 20, '#9a93a8');
+    drawCentered(ctx, 'W/S pick a line, A/D change it, Enter or Space to start, Esc back', W / 2, HPX - 20, '#9a93a8');
   }
 
   drawSelect() {

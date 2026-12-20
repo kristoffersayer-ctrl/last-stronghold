@@ -89,7 +89,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 
 ## Dev menu
 
-Press **D** on the title screen and type the password to open a dev menu. W/S picks a line, A/D changes it (phase, stop on the world map, animal) and Enter starts there, with the earlier stops of that phase already cleared. In a run started from the dev menu, **P** toggles free roam (fly through the walls inside the level with WASD, hold Space to go faster; the outer border still stops you) and **I** toggles invincibility. Esc still pauses. In dev runs every Gear slot is clickable: pick any armour for each slot, any gun (a gun picked this way has unlimited ammo), and whether you have the map and compass. The password is stored only as a hash in `src/game.js`, but the code is public, so it only keeps casual players out.
+Press **D** on the title screen and type the password to open a dev menu. W/S picks a line, A/D changes it (phase, stop on the world map, animal) and Enter or Space starts there, with the earlier stops of that phase already cleared. In a run started from the dev menu, **P** toggles free roam (fly through the walls inside the level with WASD, hold Space to go faster; the outer border still stops you) and **I** toggles invincibility. Esc still pauses. In dev runs every Gear slot is clickable: pick any armour for each slot, any gun (a gun picked this way has unlimited ammo), and whether you have the map and compass. The password is stored only as a hash in `src/game.js`, but the code is public, so it only keeps casual players out.
 
 ## Code map
 
