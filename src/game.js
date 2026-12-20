@@ -20,7 +20,7 @@ import { drawText, drawCentered, textWidth } from './font.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
-import { SKILLS, levelFor, startingXp, effects, XP_RATE } from './skills.js';
+import { SKILLS, levelFor, startingXp, effects, XP_RATE, SKILL_XP } from './skills.js';
 
 // The view is 216 game pixels tall (zoomed in so the animals read big);
 // its width follows the shape of the box it is shown in.
@@ -152,7 +152,7 @@ export class Game {
   addXp(id, amount) {
     if (!this.run || amount <= 0) return;
     const before = this.lv[id];
-    this.run.xp[id] += amount * XP_RATE;
+    this.run.xp[id] += amount * XP_RATE * (SKILL_XP[id] || 1);
     const after = levelFor(this.run.xp[id]);
     if (after === before) {
       if (this.ui && this.ui.tab === 'skills') this.ui.dirty = true;

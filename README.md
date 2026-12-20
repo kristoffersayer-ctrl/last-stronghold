@@ -39,7 +39,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 - **Map and compass.** Each level hides two special chests. The map shows every room on your minimap. The compass points to the exit, marks where the keys are, and shows which room you are in (red). With both, yellow dots mark every doorway between rooms.
 - **Dig and climb.** Dirt plugs block some passages and anyone can dig them. Vertical shafts have ladders. Locked gates need a key that is hidden in a side branch.
 - **Animals.** The cat double-jumps, the dog digs fastest and can break clay, the raccoon climbs walls, the kangaroo jumps highest, and the fox rolls farther and digs. Every ledge is within jumping reach (high ones have a step), and clay caches hold better chests for the diggers.
-- **Six skills, levels 1 to 50, using the Old School RuneScape XP curve. XP comes in slowly (0.4x per action; walking and jumping give little).**
+- **Six skills, levels 1 to 50, using the Old School RuneScape XP curve. XP comes in slowly (0.4x per action; walking and jumping give little), except Engineering, which gets 3x on top of that (`SKILL_XP` in `src/skills.js`).**
   - Attack gives more damage. You train it by dealing damage.
   - Defense gives more hearts and a chance to block. You train it by taking hits.
   - Agility gives speed and jump height. You train it by moving, jumping and climbing.

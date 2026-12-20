@@ -10,6 +10,8 @@ export const SKILLS = [
 export const MAX_LEVEL = 50;
 // XP multiplier on every action (was 2; Kris found that far too fast).
 export const XP_RATE = 0.4;
+// Extra multiplier for single skills, on top of XP_RATE (Kris: Engineering x3).
+export const SKILL_XP = { engineering: 3 };
 
 // Total XP needed to reach each level (OSRS formula).
 export const XP_TABLE = [0, 0];
