@@ -2,7 +2,7 @@
 // phases has five stops: three dungeons, a puzzle room and a shop. Paths
 // fork after the first dungeon into the puzzle room and the second dungeon;
 // clear both to open the shop and, past it, the third dungeon, which opens
-// the way to the next phase. You may step onto any stop
+// the way to the next phase. Its exit leads to the phase's boss room. You may step onto any stop
 // next to one you have cleared.
 
 // x, y are fractions of the map screen.
@@ -36,6 +36,6 @@ export const difficulty = (phase, id) => (phase - 1) * 3 + (NODES[id].step || 2)
 
 export function nodeTitle(phase, id) {
   const n = NODES[id];
-  if (n.kind === 'dungeon') return phase === PHASE_COUNT && n.gate ? 'The Deep Cell' : `Dungeon ${phase}-${n.step}`;
+  if (n.kind === 'dungeon') return `Dungeon ${phase}-${n.step}`;
   return n.label;
 }

@@ -1,9 +1,9 @@
 import { generateLevel, T, TILE, CW, CH, isSolid } from './levelgen.js';
 import { themeFor, phaseName, PHASES } from './theme.js';
-import { buildPuzzle, buildThrone } from './rooms.js';
+import { buildPuzzle, buildBossRoom } from './rooms.js';
 import { NODES, EDGES, neighbours, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
-import { ENEMIES, pickEnemy, difficultyFor } from './enemies.js';
+import { ENEMIES, PHASE_BOSS, pickEnemy, difficultyFor } from './enemies.js';
 import { SETS, SLOTS, SET_IDS, SPARE_MAX, pieceName, gearStats, randomPiece } from './armor.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
@@ -153,6 +153,7 @@ export class Game {
       seed: (Math.random() * 1e9) >>> 0, score: 0, phase: 1, cleared: [], at: 'start', inLevel: null,
     };
     this.refreshSkills();
+    this.markPhaseStart();
     this.log('Choose your path on the map. Clear the Gate dungeon to reach the next phase.', '#9cf0a0');
     this.openMap();
   }
@@ -261,8 +262,26 @@ export class Game {
       run.cleared = [];
       run.companions = []; // prisoners are per phase: a fresh band each time
       run.at = 'start';
+      this.markPhaseStart();
       this.log(`Phase ${run.phase}: ${phaseName(run.phase)}. ${PHASES[run.phase - 1].sub}.`, '#ffd23f');
     }
+    this.openMap();
+  }
+
+  // The run as it was when this phase began: losing every life in a boss
+  // fight sends you back here.
+  markPhaseStart() {
+    this.phaseEntry = structuredClone({ ...this.run, cleared: [], at: 'start', inLevel: null });
+  }
+
+  restartPhase() {
+    const run = this.run;
+    this.run = this.phaseEntry ? structuredClone(this.phaseEntry) : { ...run, cleared: [], at: 'start', inLevel: null, lives: 3 };
+    this.run.lives = Math.max(1, this.run.lives);
+    this.levelEntry = null;
+    this.inBoss = false;
+    this.refreshSkills();
+    this.log(`Out of lives. Phase ${this.run.phase} starts over from the beginning.`, '#ff6b81');
     this.openMap();
   }
 
@@ -323,17 +342,21 @@ export class Game {
     this.setDialog({ who: SHOPKEEPER, text: note || `Welcome, friend. You have ${run.scrap} scrap. What do you need?`, speak: !!note, options: opts, sel: 0 });
   }
 
-  startLevel(n, id) {
+  // bossRoom: the fight at the end of a phase's last level (reached through
+  // that level's exit; the level's entry snapshot is kept, so exiting means
+  // doing the whole level again).
+  startLevel(n, id, bossRoom = false) {
     // what the run looked like at the door, so "Exit level" can put it back
-    this.levelEntry = structuredClone({ ...this.run, inLevel: null });
+    if (!bossRoom) this.levelEntry = structuredClone({ ...this.run, inLevel: null });
+    this.inBoss = bossRoom;
     const run = this.run;
     const node = NODES[id] || NODES.d1;
     run.level = n;
     this.setTheme(run.phase, node.step || 2);
-    const boss = node.gate && run.phase === PHASE_COUNT;
-    const lvl = node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : boss ? buildThrone(n) : generateLevel((run.seed + n * 7919) >>> 0, n);
-    if (boss) this.theme.light = 0.45; // the king's cell is better lit than the tunnels
-    this.levelLabel = nodeTitle(run.phase, id);
+    const bossType = PHASE_BOSS[run.phase - 1];
+    const lvl = bossRoom ? buildBossRoom(n) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : generateLevel((run.seed + n * 7919) >>> 0, n);
+    if (bossRoom) this.theme.light = Math.min(this.theme.light, 0.45); // boss rooms are lit up for the fight
+    this.levelLabel = bossRoom ? (run.phase === PHASE_COUNT ? 'The Deep Cell' : 'Boss room') : nodeTitle(run.phase, id);
     this.door = null;
     this.boss = null;
     this.lvl = lvl;
@@ -369,9 +392,9 @@ export class Game {
           this.guards.push({ type, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, hp, maxHp: hp, cd: 0.6 + Math.random(), flash: 0, aim: 0, shots: 0, hop: 0 });
           break;
         }
-        case 'king': {
-          const d = ENEMIES.king;
-          this.boss = { type: 'king', d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp: d.hp, maxHp: d.hp, cd: 2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true, pattern: 0 };
+        case 'boss': {
+          const d = ENEMIES[bossType];
+          this.boss = { type: bossType, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp: d.hp, maxHp: d.hp, cd: 2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true, pattern: 0 };
           this.guards.push(this.boss);
           break;
         }
@@ -411,10 +434,10 @@ export class Game {
     this.paused = false;
     this.mapView = false;
     this.state = 'play';
-    this.banner = { text: this.levelLabel, sub: phaseName(run.phase), t: 2.6 };
+    this.banner = { text: this.levelLabel, sub: bossRoom ? ENEMIES[bossType].name : phaseName(run.phase), t: 2.6 };
     const size = `${lvl.width} by ${lvl.height}`;
     if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
-    else if (lvl.boss) this.log('The deepest cell. The Human King has fled down here to make his last stand. Bring him down!', '#ff6b81');
+    else if (lvl.boss) this.log(run.phase === PHASE_COUNT ? 'The deepest cell. The Human King has fled down here to make his last stand. Bring him down!' : `Boss fight: ${ENEMIES[bossType].name} blocks the way to the next phase. Bring them down!`, '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
     if (!run.tipShown && (run.tipShown = true)) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold F and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
@@ -600,7 +623,8 @@ export class Game {
           if (this.run.lives > 0) {
             this.state = 'play';
             this.respawn();
-          } else { this.state = 'over'; this.timer = 0; }
+          } else if (this.inBoss) this.restartPhase(); // out of lives in a boss fight: the phase starts over
+          else { this.state = 'over'; this.timer = 0; }
         }
         break;
       case 'over':
@@ -1331,6 +1355,13 @@ export class Game {
     const h = this.hostage;
     this.nearHostage = h && h.state === 'caged' && Math.abs(p.x + 5 - (h.x + 12)) < 26 && Math.abs(p.y - h.y - 8) < 24;
     if (this.nearHostage && input.hit('talk')) this.openDialog();
+    if (this.door && overlap(p, this.door) && NODES[this.run.inLevel]?.gate && !this.inBoss) {
+      // the last level of a phase leads on into the boss room
+      sfx('door');
+      this.log(`${this.levelLabel} done. Something big waits beyond the door...`, '#ff6b81');
+      this.startLevel(this.run.level, this.run.inLevel, true);
+      return;
+    }
     if (this.door && overlap(p, this.door)) {
       this.state = 'clear';
       this.timer = 0;
@@ -1498,35 +1529,37 @@ export class Game {
     sfx('enemyShoot');
   }
 
-  // The king cycles: a fan of bullets, a volley of shells, another fan, then
-  // calls in guards. Below half health he attacks faster with wider fans.
+  // A boss cycles: a fan of bullets, a lobbed volley, another fan, then calls
+  // in help. Below half health it attacks faster with wider fans. Each phase's
+  // boss has its own numbers (fight in enemies.js).
   bossAttack(e, dx, dy) {
-    const p = this.player, angry = e.hp < e.maxHp / 2;
+    const p = this.player, angry = e.hp < e.maxHp / 2, f = e.d.fight;
     const gx = e.x + e.w / 2 + e.dir * 14, gy = e.y + 10;
     e.pattern = (e.pattern + 1) % 4;
     if (e.pattern === 1 || e.pattern === 3) {
-      const n = angry ? 9 : 7, base = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
+      const n = f.fan[angry ? 1 : 0], base = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
       for (let i = 0; i < n; i++) {
         const a = base + (i - (n - 1) / 2) * 0.13;
         this.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * 170, vy: Math.sin(a) * 170, friendly: false, t: 2.5, dmg: 0.5 });
       }
       sfx('enemyShoot');
     } else if (e.pattern === 2) {
-      for (const off of angry ? [-60, -20, 20, 60] : [-40, 0, 40]) {
-        const t = 1.1, g = 600, tx = dx + off;
-        this.bullets.push({ x: e.x + e.w / 2, y: e.y, vx: tx / t, vy: Math.max(-460, (dy - 8) / t - 0.5 * g * t), grav: g, friendly: false, t: 3, dmg: 1.5, kind: 'shell', blast: 24 });
+      const n = f.lobs[angry ? 1 : 0], shell = f.lob === 'shell';
+      for (let i = 0; i < n; i++) {
+        const t = 1.1, g = 600, tx = dx + (i - (n - 1) / 2) * 40;
+        this.bullets.push({ x: e.x + e.w / 2, y: e.y, vx: tx / t, vy: Math.max(-460, (dy - 8) / t - 0.5 * g * t), grav: g, friendly: false, t: 3, dmg: shell ? 1.5 : 1, kind: f.lob, blast: shell ? 24 : 16 });
       }
-      sfx('enemyShoot');
+      sfx(shell ? 'enemyShoot' : 'jump');
     } else {
       const minions = this.guards.filter((m) => m.minion).length;
       for (let i = 0; i < 2 && minions + i < 4; i++) {
-        const type = i ? 'agent' : 'cop', d = ENEMIES[type], hp = d.hp * 2;
+        const type = f.minions[i], d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (this.run.level - 1));
         this.guards.push({ type, d, minion: true, x: e.x - 30 - i * 60, y: e.y - 20, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp, maxHp: hp, cd: 1, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true });
       }
-      this.popup('Guards!', e.x + e.w / 2, e.y - 14, '#ff6b81');
-      this.log('The king calls for his guards!', '#ff6b81');
+      this.popup('Help!', e.x + e.w / 2, e.y - 14, '#ff6b81');
+      this.log(`${e.d.name} calls for help!`, '#ff6b81');
     }
-    e.cd = angry ? 0.9 : 1.4;
+    e.cd = f.cd[angry ? 1 : 0];
   }
 
   // air: the shot was fired while jumping or falling, which doubles the kill's score.
@@ -1556,12 +1589,12 @@ export class Game {
     this.addScore(pts, e.x + e.w / 2, e.y);
     if (air) this.popup('Air kill x2!', e.x + e.w / 2, e.y - 20, '#7fd8ff');
     if (e.d?.boss) {
-      // the king falls: open the way out
+      // the boss falls: open the way out
       this.door = { x: e.x + e.w / 2 - 8, y: e.y + e.h - 32, w: 16, h: 32 };
       this.boss = null;
       this.shake = 0.6;
       this.burst(e.x + e.w / 2, e.y + e.h / 2, '#ffd23f', 40, 200);
-      this.log('The Human King falls! The stronghold is yours. Walk through the door.', '#ffd23f');
+      this.log(this.run.phase === PHASE_COUNT ? 'The Human King falls! The stronghold is yours. Walk through the door.' : `${e.d.name} falls! Walk through the door to the next phase.`, '#ffd23f');
       for (const m of [...this.guards]) this.guards.splice(this.guards.indexOf(m), 1);
       this.changed();
       return;
@@ -1941,7 +1974,7 @@ export class Game {
       this.drawWorld();
       if (!this.mapView) this.drawHud();
       if (this.state === 'clear') this.drawClear();
-      if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [`${this.run.lives} lives left`] : []);
+      if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [`${this.run.lives} lives left`] : this.inBoss ? ['The phase starts over'] : []);
       if (this.mapView) this.drawMapView();
       if (this.paused) this.panel('Paused', ['Space, P or Esc to resume', 'M, Tab or click the minimap for the map', 'N to mute', 'X to exit the level (back to the map)']);
     }
@@ -2447,7 +2480,7 @@ export class Game {
       ctx.fillRect(bx - 1, HPX - 14, bw + 2, 6);
       ctx.fillStyle = '#ff4057';
       ctx.fillRect(bx, HPX - 13, Math.ceil((bw * this.boss.hp) / this.boss.maxHp), 4);
-      drawCentered(ctx, 'THE HUMAN KING', W / 2, HPX - 22, '#ffd23f');
+      drawCentered(ctx, this.boss.d.name.toUpperCase(), W / 2, HPX - 22, '#ffd23f');
     }
     drawText(ctx, pos, W - 4 - textWidth(pos), 16, '#ffffff');
     if (this.hasCompass && this.door) {
@@ -2549,6 +2582,7 @@ export class Game {
       run.cleared = { d1: [], pz: ['d1'], d2: ['d1'], sh: ['d1', 'pz', 'd2'], d3: ['d1', 'pz', 'd2', 'sh'] }[id];
       run.at = id;
       run.dev = true;
+      this.markPhaseStart();
       this.log(`Dev: phase ${dv.phase}, ${nodeTitle(dv.phase, id)}.`, '#7fd8ff');
       this.openMap();
       this.enterNode(id);
@@ -2687,7 +2721,7 @@ export class Game {
     drawText(ctx, title, 6, HPX - 18, '#ffffff');
     const hint = here.kind === 'start' || (run.cleared.includes(run.at) && here.kind !== 'shop') ? 'WASD or arrows to move' : 'Enter or click to go in';
     drawText(ctx, hint, 6, HPX - 9, '#c9ced8');
-    const goal = run.phase === PHASE_COUNT ? 'The king waits at the end' : 'Clear the Gate dungeon to move on';
+    const goal = run.phase === PHASE_COUNT ? 'The king waits at the end' : `Beat the Gate dungeon and ${ENEMIES[PHASE_BOSS[run.phase - 1]].name}`;
     drawText(ctx, goal, W - 6 - textWidth(goal), HPX - 9, '#9cf0a0');
     if (this.state === 'shop') {
       ctx.fillStyle = 'rgba(20,12,28,0.7)';

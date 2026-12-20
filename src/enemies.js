@@ -38,12 +38,43 @@ export const ENEMIES = {
     cd: 2.6, burst: 1, dmg: 2, shot: 'shell', w: 14, h: 20,
     look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#4f5a32', shirtHi: '#66733f', pants: '#3e4728', hat: 'peaked', hatColor: '#4f5a32', extra: 'medals', gun: 'launcher' },
   },
+  // Phase bosses, one in the boss room at the end of each phase's last level.
+  // fight: fan = bullets per fan (calm, angry), lobs = lobbed shots per volley,
+  // lob = what they lob, minions = who they call in, cd = seconds between moves.
+  groundskeeper: {
+    name: 'The Head Groundskeeper', tier: 4, role: 'heavy', hp: 70, speed: 16, chase: 16, range: 400, sight: 4,
+    cd: 1.6, burst: 1, dmg: 1, shot: 'boss', w: 18, h: 30, boss: true, scale: 1.45,
+    fight: { fan: [3, 5], lobs: [2, 3], lob: 'bag', minions: ['guard', 'garbage'], cd: [1.7, 1.25] },
+    look: { big: true, skin: '#d8a070', skinDk: '#b88050', shirt: '#3f7a3a', shirtHi: '#5a9a4a', pants: '#5a4030', hat: 'beanie', hatColor: '#c98d4b', stripe: '#e8f050', extra: 'bag' },
+  },
+  warden: {
+    name: 'The Market Warden', tier: 4, role: 'heavy', hp: 100, speed: 16, chase: 16, range: 400, sight: 4,
+    cd: 1.5, burst: 1, dmg: 1, shot: 'boss', w: 18, h: 30, boss: true, scale: 1.5,
+    fight: { fan: [5, 7], lobs: [2, 3], lob: 'bag', minions: ['guard', 'cop'], cd: [1.6, 1.15] },
+    look: { big: true, skin: '#c89070', skinDk: '#a87050', shirt: '#8a4a2a', shirtHi: '#a8643a', pants: '#3a2a20', hat: 'cap', hatColor: '#d0503a', badge: '#ffd23f', gun: 'shotgun' },
+  },
+  captain: {
+    name: 'The Captain of the Guard', tier: 4, role: 'heavy', hp: 140, speed: 15, chase: 15, range: 400, sight: 4,
+    cd: 1.4, burst: 1, dmg: 1, shot: 'boss', w: 18, h: 32, boss: true, scale: 1.55, shield: 0.5,
+    fight: { fan: [5, 7], lobs: [3, 3], lob: 'shell', minions: ['cop', 'riot'], cd: [1.5, 1.05] },
+    look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#2a3a6a', shirtHi: '#3a4e8a', pants: '#1a2248', hat: 'helmet', hatColor: '#8d96a8', extra: 'shield', gun: 'shotgun' },
+  },
+  marshal: {
+    name: 'The Lord Marshal', tier: 4, role: 'heavy', hp: 180, speed: 14, chase: 14, range: 400, sight: 4,
+    cd: 1.35, burst: 1, dmg: 1, shot: 'boss', w: 20, h: 34, boss: true, scale: 1.6,
+    fight: { fan: [7, 9], lobs: [3, 4], lob: 'shell', minions: ['riot', 'agent'], cd: [1.45, 0.95] },
+    look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#3a2a4a', shirtHi: '#54406a', pants: '#24182e', hat: 'peaked', hatColor: '#3a2a4a', extra: 'medals', gun: 'launcher' },
+  },
   king: {
     name: 'The Human King', tier: 4, role: 'heavy', hp: 220, speed: 14, chase: 14, range: 400, sight: 4,
     cd: 1.3, burst: 1, dmg: 1, shot: 'boss', w: 20, h: 34, boss: true, scale: 1.6,
+    fight: { fan: [7, 9], lobs: [3, 4], lob: 'shell', minions: ['cop', 'agent'], cd: [1.4, 0.9] },
     look: { big: true, skin: '#f0c8a0', skinDk: '#d0a880', shirt: '#7a1a2a', shirtHi: '#a02a3a', pants: '#3a1020', hat: 'crown', hatColor: '#ffd23f', extra: 'cape', gun: 'launcher' },
   },
 };
+
+// The boss waiting at the end of each phase (1-5).
+export const PHASE_BOSS = ['groundskeeper', 'warden', 'captain', 'marshal', 'king'];
 
 export const ENEMY_IDS = Object.keys(ENEMIES).filter((id) => !ENEMIES[id].boss);
 

@@ -4,7 +4,7 @@
 //
 //   # rock   B brick   d dirt   c clay   = platform   H ladder   X metal block
 //   g gate   k gate key   C chest (good loot)   P start   E exit door
-//   G enemy   T turret   K the king   . air
+//   G enemy   T turret   K the boss   . air
 // Entities stand in the tile they are drawn in (feet at its bottom).
 
 import { T, CW, CH } from './levelgen.js';
@@ -80,7 +80,7 @@ const TOWER = [
   '##############################',
 ];
 
-// The throne room. Platforms to dodge on; the king holds the dais.
+// The boss room at the end of every phase. Platforms to dodge on; the boss holds the dais.
 const THRONE = [
   '############################################',
   '#..........................................#',
@@ -125,7 +125,7 @@ function build(rows, level, extra = []) {
       else if (ch === 'E') { entities.push({ type: 'exit', x, y }); exitAt = { x, y }; }
       else if (ch === 'G') entities.push({ type: 'guard', x, y });
       else if (ch === 'T') entities.push({ type: 'turret', x, y });
-      else if (ch === 'K') entities.push({ type: 'king', x, y });
+      else if (ch === 'K') entities.push({ type: 'boss', x, y });
     }
   });
   for (const [x, y] of extra) entities.push({ type: 'guard', x, y });
@@ -143,8 +143,9 @@ export function buildPuzzle(phase, level) {
   return { ...build(pz.map, level, pz.guards), puzzle: pz };
 }
 
-export function buildThrone(level) {
+export function buildBossRoom(level) {
   return { ...build(THRONE, level), boss: true };
 }
+export const buildThrone = buildBossRoom;
 
 export const ROOM_MAPS = { STEPS, BRIDGE, TOWER, THRONE };

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPuzzle, buildThrone } from '../src/rooms.js';
+import { buildPuzzle, buildBossRoom } from '../src/rooms.js';
 import { reach, T } from '../src/levelgen.js';
 import { canVisit, neighbours, NODES } from '../src/worldmap.js';
 
@@ -27,8 +27,10 @@ test('puzzle rooms need placed dirt, and placed dirt solves them', () => {
   assert.ok(has(reach(l), l, at(l, 'key')), 'tower key');
 });
 
-test('throne room holds the king', () => {
-  assert.ok(at(buildThrone(15), 'king'));
+test('boss room holds a boss and a way out only after the fight', () => {
+  const l = buildBossRoom(15);
+  assert.ok(at(l, 'boss'));
+  assert.ok(!at(l, 'exit'));
 });
 
 test('map paths fork and unlock in order', () => {
