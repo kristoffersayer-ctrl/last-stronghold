@@ -25,12 +25,12 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Place dirt | Right click: on the tile next to you toward the pointer (8 directions). Hold it to keep placing with no delay, e.g. aim down and jump to build a pillar. Shift + right click places on the tile under the pointer, up to 4 tiles away. B places in front of you |
 | Load an FMJ round | X (the next shot goes through dirt and clay) |
 | Dig | Hold A, D, W or S against dirt (S takes a moment longer, so a quick duck doesn't dig). Also C (hold W or S to dig up or down), or double-tap and hold a direction |
-| Duck | S |
+| Duck / crouch-walk | S (hold A or D too to crawl; you must crouch to fit under a one-tile gap) |
 | Dodge roll | Space (or F); the fox rolls farther |
 | Talk | E |
 | Pause | P or Esc (Space also resumes) |
-| Map view (pauses; move the mouse to look around the level) | Tab, or click the minimap |
-| Mute | M |
+| Map view (pauses; move the mouse to look around the level) | M or Tab, or click the minimap |
+| Mute | N |
 
 ## How it plays
 
@@ -61,6 +61,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 - **Five phases on a world map.** Between levels you walk a Mario-style map and choose your next stop. Each phase has five stops: three dungeons, a puzzle room and a shop. The path forks after the first dungeon (puzzle room or second dungeon); both ways lead to the shop and the Gate dungeon, which opens the next phase. Phases: the Meadow, the Market, the Courtyard, the Castle and the Throne Room, where the Human King is the final boss.
 - **Big rooms.** Some rooms are 2x1 halls or 2x2 two-storey halls with a platform deck in the middle, built from rooms the maze already joins (so there is still one route).
 - **Gun battles get harder.** The table at the bottom of `src/enemies.js` (`DIFFICULTY`) sets, per level, how often humans shoot, extra shots per burst, aim, sight range, and how likely they are to drop a dirt block and fight from behind it (duck, pop up, shoot, duck). Edit the numbers there to tune it.
+- **Crawl gaps and windows.** Some doorways are only one tile high (crouch with S and crawl under, or roll through), and some are windows halfway up the wall that you jump through.
 - **High doorways.** Some doorways between side-by-side rooms are high up the wall, too high to jump. The room you come from has a dirt pile: dig it, then stack three blocks against the wall (or hold right click aiming down and jump) and jump through. Cats (double jump) and raccoons (wall climb) can sometimes skip the building.
 - **Puzzle rooms** (`src/rooms.js`) need dirt placing: build stairs, bridge a pit, or climb to a key. They pay out a good chest and two FMJ rounds.
 - **Shop.** Barty the Beaver sells guns, ammo, FMJ rounds, a full dirt pouch, extra lives and extended mags.

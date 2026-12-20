@@ -25,6 +25,8 @@ export function setViewWidth(w) {
   W = w;
 }
 const GRAV = 900;
+// The player stands 18 px tall, more than one tile, so a one-tile gap needs a crouch (9 px).
+const PH = 18, DUCK_H = 9;
 const MAXFALL = 480;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -322,7 +324,7 @@ export class Game {
     for (const e of lvl.entities) {
       const px = e.x * TILE, foot = (e.y + 1) * TILE;
       switch (e.type) {
-        case 'start': this.spawn = { x: px + 3, y: foot - 14 }; break;
+        case 'start': this.spawn = { x: px + 3, y: foot - PH }; break;
         case 'guard': {
           const type = pickEnemy(n), d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (n - 1));
           this.guards.push({ type, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, hp, maxHp: hp, cd: 0.6 + Math.random(), flash: 0, aim: 0, shots: 0, hop: 0 });
@@ -351,7 +353,7 @@ export class Game {
     this.questNeed = Math.min(3, this.guards.length);
     this.refreshSkills();
     this.player = {
-      x: this.spawn.x, y: this.spawn.y, w: 10, h: 14, vx: 0, vy: 0, face: 1, onGround: false, walked: 0,
+      x: this.spawn.x, y: this.spawn.y, w: 10, h: PH, vx: 0, vy: 0, face: 1, onGround: false, walked: 0,
       hp: this.maxHp, inv: 0, coyote: 0, jumpBuf: 0, airJumps: 0, dodgeT: 0, dodgeCd: 0, shootCd: 0, climb: false, dig: null, duck: false, reload: null, burst: 0, burstCd: 0,
     };
     // never start a level with no ammo at all
@@ -550,7 +552,7 @@ export class Game {
 
   respawn() {
     const p = this.player;
-    Object.assign(p, { x: this.checkpoint.x, y: this.checkpoint.y, vx: 0, vy: 0, hp: this.maxHp, inv: 1.5, climb: false, dig: null, duck: false, h: 14, dodgeT: 0 });
+    Object.assign(p, { x: this.checkpoint.x, y: this.checkpoint.y, vx: 0, vy: 0, hp: this.maxHp, inv: 1.5, climb: false, dig: null, duck: false, h: PH, dodgeT: 0 });
     this.changed();
   }
 
@@ -601,8 +603,8 @@ export class Game {
       if (!p.duck) {
         // tuck into a low ball for the roll
         p.duck = true;
-        p.y += 5;
-        p.h = 9;
+        p.y += PH - DUCK_H;
+        p.h = DUCK_H;
       }
       this.addXp('agility', 2);
       sfx('jump');
@@ -611,8 +613,8 @@ export class Game {
     const wantDuck = downHeld && p.onGround && !p.climb && !ladderBelow && p.dodgeT <= 0 && !input.down('dig');
     if (wantDuck && !p.duck) {
       p.duck = true;
-      p.y += 5;
-      p.h = 9;
+      p.y += PH - DUCK_H;
+      p.h = DUCK_H;
     } else if (!wantDuck && p.duck && p.dodgeT <= 0) this.unduck();
 
     if (p.climb) {
@@ -772,10 +774,12 @@ export class Game {
   unduck(force = false) {
     const p = this.player;
     if (!p.duck) return;
-    if (!force && (this.solidAt(p.x + 1, p.y - 5) || this.solidAt(p.x + p.w - 1, p.y - 5))) return;
+    // stay crouched under a low ceiling until there's room to stand
+    const top = p.y - (PH - DUCK_H);
+    if (!force && (this.solidAt(p.x + 1, top) || this.solidAt(p.x + p.w - 1, top))) return;
     p.duck = false;
-    p.y -= 5;
-    p.h = 14;
+    p.y = top;
+    p.h = PH;
   }
 
   // Arrow keys aim (8 directions) and shoot while held; otherwise the gun
@@ -912,7 +916,8 @@ export class Game {
     }
     if (upHeld && (p.onGround || p.climb) && diggable(cx, Math.floor((p.y - 4) / TILE))) return 'up';
     const below = Math.floor((p.y + p.h + 1) / TILE);
-    if (downHeld && (p.onGround || p.climb) && diggable(cx, below) && this.tile(cx, below) !== T.LADDER) return 'down';
+    // (not while crouch-walking with A/D held)
+    if (downHeld && !dir && (p.onGround || p.climb) && diggable(cx, below) && this.tile(cx, below) !== T.LADDER) return 'down';
     return null;
   }
 
@@ -1198,7 +1203,7 @@ export class Game {
     for (const f of this.flags)
       if (!f.up && overlap(p, f)) {
         f.up = true;
-        this.checkpoint = { x: f.x, y: f.y + 6 };
+        this.checkpoint = { x: f.x, y: f.y + 20 - PH };
         this.popup('Checkpoint', f.x + 4, f.y - 6, '#9cf0a0');
         this.log('Checkpoint reached. If you are knocked down, you will return here.', '#9cf0a0');
         sfx('pickup');
@@ -1815,7 +1820,7 @@ export class Game {
       if (this.state === 'clear') this.drawClear();
       if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [`${this.run.lives} lives left`] : []);
       if (this.mapView) this.drawMapView();
-      if (this.paused) this.panel('Paused', ['Space, P or Esc to resume', 'Tab or click the minimap for the map', 'M to mute']);
+      if (this.paused) this.panel('Paused', ['Space, P or Esc to resume', 'M, Tab or click the minimap for the map', 'N to mute']);
     }
     ctx.restore();
   }
@@ -1910,7 +1915,7 @@ export class Game {
     drawCentered(ctx, 'MAP - PAUSED. MOVE THE MOUSE TO LOOK AROUND', W / 2, 3, '#ffd23f');
     ctx.fillStyle = 'rgba(16,6,18,0.8)';
     ctx.fillRect(0, HPX - 12, W, 12);
-    drawCentered(ctx, 'CLICK THE MAP OR PRESS SPACE / TAB / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
+    drawCentered(ctx, 'CLICK THE MAP OR PRESS M / SPACE / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
   }
 
   drawWorld() {

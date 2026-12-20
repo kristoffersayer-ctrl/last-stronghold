@@ -211,6 +211,10 @@ export function buildLevel(seed, level) {
   const passages = [];
   const buildRooms = new Map(); // approach room -> side of the high doorway (1 right, -1 left)
   const builds = []; // tiles where placed dirt makes a way up (for the solver)
+  // Two more doorway styles between side-by-side rooms:
+  //   crawl:  only the bottom tile is open, so you crouch (S) under the wall
+  //   window: a gap halfway up the wall that you jump through
+  const crawlAir = []; // tiles the solver treats as open above crawl gaps (you crouch through)
   for (let a = 0; a < adj.length; a++)
     for (const b of adj[a]) {
       if (b < a) continue;
@@ -232,7 +236,14 @@ export function buildLevel(seed, level) {
         const tx = ax + CW - side;
         for (let y = ay + CH - 3; y < ay + CH; y++) builds.push(y * W + tx);
       } else if (b === a + 1) {
-        for (let y = ay + CH - 3; y < ay + CH; y++) cells.push([ax + CW, y]);
+        const big = groupOf[a] >= 0 && groupOf[a] === groupOf[b];
+        const style = gate || plug || big ? 0 : rng.weighted([70, 15, 15]); // floor door, crawl, window
+        if (style === 1) {
+          cells.push([ax + CW, ay + CH - 1]);
+          crawlAir.push((ay + CH - 2) * W + ax + CW);
+        } else if (style === 2) {
+          for (let y = ay + CH - 6; y <= ay + CH - 4; y++) cells.push([ax + CW, y]);
+        } else for (let y = ay + CH - 3; y < ay + CH; y++) cells.push([ax + CW, y]);
       } else {
         const hy = ay + CH;
         cells.push([ax + 5, hy], [ax + 6, hy]);
@@ -354,7 +365,7 @@ export function buildLevel(seed, level) {
   return {
     seed, level, width: W, height: H, cols: cx, rows: cy, tiles, entities: clean,
     start: { x: sx + 3, y: sy + CH - 1 }, startCell: start, exitCell: exit, hostageCell,
-    gates, gateCells, passages, path, adj, builds, groups: groups.map((g) => [...g]),
+    gates, gateCells, passages, path, adj, builds, crawlAir, groups: groups.map((g) => [...g]),
   };
 }
 
@@ -376,6 +387,8 @@ export function reach(lvl, open = new Set(), extraSolid = null) {
     else if (c === T.LADDER) f[i] = 6;
   }
   for (const g of lvl.gateCells) f[g.y * W + g.x] = open.has(g.id) ? 0 : 3;
+  // a one-tile crawl gap: crouching gets you through, so treat the tile above as open
+  if (lvl.crawlAir) for (const i of lvl.crawlAir) f[i] = 0;
   if (extraSolid) for (const i of extraSolid) f[i] = 3;
   const B = (x, y) => x < 0 || y < 0 || x >= W || y >= H || (f[y * W + x] & 1) === 1;
   const ladder = (x, y) => y >= 0 && y < H && (f[y * W + x] & 4) === 4;
