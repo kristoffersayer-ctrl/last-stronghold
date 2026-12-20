@@ -612,20 +612,30 @@ export class Game {
       const lt = (y) => this.tile(lx, Math.floor(y / TILE)) === T.LADDER;
       const stillOn = lt(p.y + p.h / 2) || lt(p.y + p.h + 1) || lt(p.y + p.h - 1);
       const hop = input.hit('jump') || input.hit('dodge');
+      // leaving a ladder while holding W always turns into a full jump
+      const autoJump = () => {
+        p.vy = -jump;
+        p.coyote = 0;
+        p.jumpBuf = 0;
+        this.addXp('agility', 2);
+        sfx('jump');
+      };
       if (offSide && !hop) {
         p.climb = false;
         p.vy = -190;
         p.vx = offSide * 90;
         p.ladderCd = 0.3;
-        sfx('jump');
+        if (upHeld) autoJump();
+        else sfx('jump');
       } else if (hop || !stillOn) {
         p.climb = false;
         if (hop) { p.vy = -jump * 0.8; sfx('jump'); }
-        // stepping off the top rung: stand on it
-        const ft = Math.floor((p.y + p.h - 1) / TILE);
-        if (!hop && this.tile(ptx, ft) === T.LADDER && this.tile(ptx, ft - 1) !== T.LADDER && upHeld) {
-          p.y = ft * TILE - p.h;
-          p.vy = 0;
+        else if (upHeld) {
+          // off the top: stand on the top rung for a moment, then spring up
+          const ft = Math.floor((p.y + p.h - 1) / TILE);
+          if (this.tile(ptx, ft) === T.LADDER && this.tile(ptx, ft - 1) !== T.LADDER) p.y = ft * TILE - p.h;
+          p.ladderCd = 0.3;
+          autoJump();
         }
       }
       if (p.climb) {
@@ -684,7 +694,9 @@ export class Game {
           this.burst(p.x + 5, p.y + 14, '#ffffff', 5, 40);
         }
       }
-      if (!jumpHeld && p.vy < -140 && !p.cling) p.vy = -140;
+      // (re-check W here: a ladder exit this frame turns climbing off after jumpHeld was read)
+      const held = jumpHeld || (!digUp && upHeld);
+      if (!held && p.vy < -140 && !p.cling) p.vy = -140;
       if (!(p.cling && upHeld)) p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
       if (p.drop) p.y += 2;
       const x0 = p.x;
