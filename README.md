@@ -86,7 +86,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | `src/levelgen.js` | Free-roam maze generator, fixed rooms and the movement solver (no browser needed) |
 | `src/worldmap.js` | The map between levels: stops, paths and which you may enter |
 | `src/rooms.js` | Hand-made puzzle rooms and the throne room |
-| `src/enemies.js` | Enemy types, tiers and which ones appear on each level |
+| `src/enemies.js` | Enemy types, tiers, which ones appear on each level, and the `DIFFICULTY` table (gun-battle settings per level) |
 | `src/skills.js` | Skills, XP curve and what each level does |
 | `src/game.js` | Game states, physics, enemies, loot, dialogue, drawing |
 | `src/ui.js` | Log box, dialogue box, side panel tabs and status box |
@@ -94,7 +94,6 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | `src/theme.js` | Per-level palette from bright to dark |
 | `src/animals.js` | Playable animals and hostages |
 | `src/prices.js` | **Every scrap price** (shop, hostage trades, extended mags, ransom). Edit the numbers here. |
-| `src/enemies.js` | Enemy types, and the `DIFFICULTY` table: gun-battle settings per level |
 | `src/loot.js` | Gun roster, ammo limits, drop odds |
 | `src/font.js` | 3x5 pixel font for the game screen |
 | `src/sfx.js` | Synthesised sound effects |
