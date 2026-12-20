@@ -782,7 +782,11 @@ export class Game {
       if (this.solidAt(nx, g.y)) g.vx *= -0.45;
       else g.x = nx;
       const ny = g.y + g.vy * dt;
-      if (this.solidAt(g.x, ny)) { g.vy *= -0.35; g.vx *= 0.75; }
+      // platforms (and ladder tops) catch a grenade falling onto them from above
+      const ty = Math.floor(ny / TILE), top = ty * TILE;
+      const onPlat = g.vy > 0 && g.y <= top && ny >= top && this.oneWay(Math.floor(g.x / TILE), ty);
+      if (onPlat) { g.y = top - 0.5; g.vy *= -0.35; g.vx *= 0.75; }
+      else if (this.solidAt(g.x, ny)) { g.vy *= -0.35; g.vx *= 0.75; }
       else g.y = ny;
       g.fuse -= dt;
       const touch = this.guards.some((e) => g.x > e.x - 2 && g.x < e.x + e.w + 2 && g.y > e.y - 4 && g.y < e.y + e.h);
