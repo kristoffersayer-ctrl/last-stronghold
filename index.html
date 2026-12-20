@@ -19,7 +19,7 @@ header span{color:var(--mute)}
 .frame{display:grid;grid-template-columns:auto 250px;grid-template-rows:auto 176px;gap:6px;padding:6px;background:#1d0a16;border:3px solid var(--edge);box-shadow:inset 0 0 0 1px var(--hi)}
 .box{background:var(--panel);border:2px solid var(--edge);box-shadow:inset 0 0 0 1px #4a1d38}
 #play{padding:0;line-height:0}
-canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;background:#000}
+canvas{display:block;cursor:crosshair;image-rendering:pixelated;image-rendering:crisp-edges;background:#000}
 #side{display:flex;flex-direction:column;overflow:hidden}
 nav{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:2px solid var(--edge)}
 button{font:inherit;color:var(--ink);background:#4a1d38;border:1px solid var(--edge);padding:6px 8px;cursor:pointer;min-height:32px}
@@ -91,9 +91,9 @@ footer a{color:var(--gold)}
 </main>
 <div id="touch">
   <div><button data-key="left" aria-label="Left">&lt;</button><button data-key="right" aria-label="Right">&gt;</button></div>
-  <div><button data-key="down" aria-label="Down">Dn</button><button data-key="up" aria-label="Up">Up</button><button data-key="dig" aria-label="Dig">Dig</button><button data-key="shoot" aria-label="Shoot">Fire</button><button data-key="jump" aria-label="Jump">Jump</button><button data-key="ok" aria-label="Start">OK</button></div>
+  <div><button data-key="down" aria-label="Down">Dn</button><button data-key="up" aria-label="Up">Up</button><button data-key="talk" aria-label="Talk">Talk</button><button data-key="dig" aria-label="Dig">Dig</button><button data-key="shoot" aria-label="Shoot">Fire</button><button data-key="jump" aria-label="Jump">Jump</button><button data-key="ok" aria-label="Start">OK</button></div>
 </div>
-<footer>Arrows to move and climb, Z to jump, X to shoot, C to dig, Up to talk, Shift to dash as the fox, P to pause. You start at 0,0 and the exit can be in any direction. Every level is new, but each has only one way through.</footer>
+<footer>WASD to move, jump and climb. Arrow keys or the mouse to aim and shoot (hold to fire). C to dig, E to talk, Shift to dash as the fox, P to pause. You start at 0,0 and the exit can be in any direction. Every level is new, but each has only one way through.</footer>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

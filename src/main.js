@@ -1,5 +1,5 @@
 import { Game, W, HPX } from './game.js';
-import { input, bindTouch } from './input.js';
+import { input, bindTouch, bindMouse } from './input.js';
 import { UI } from './ui.js';
 
 const canvas = document.getElementById('screen');
@@ -25,6 +25,7 @@ function fit() {
 addEventListener('resize', fit);
 fit();
 bindTouch(document);
+bindMouse(canvas, W, HPX);
 
 let last = performance.now();
 let acc = 0;

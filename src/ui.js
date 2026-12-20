@@ -162,9 +162,9 @@ export class UI {
     return `<div class="row"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button></div>
       <p class="label">Controls</p>
       <table class="keys">
-        <tr><td>Move</td><td>Arrows / A D</td></tr><tr><td>Jump</td><td>Z / Space</td></tr>
-        <tr><td>Shoot</td><td>X / J</td></tr><tr><td>Dig</td><td>C (+ Up or Down)</td></tr><tr><td>Climb ladder</td><td>Up / Down</td></tr>
-        <tr><td>Drop through ledge</td><td>Down + Z</td></tr><tr><td>Talk</td><td>Up / W / E</td></tr>
+        <tr><td>Move</td><td>A / D</td></tr><tr><td>Jump</td><td>W / Space</td></tr>
+        <tr><td>Aim and shoot</td><td>Arrow keys, or mouse (hold button)</td></tr><tr><td>Climb ladder</td><td>W / S</td></tr>
+        <tr><td>Dig</td><td>C (+ W or S for up/down)</td></tr><tr><td>Drop through ledge</td><td>S + Space</td></tr><tr><td>Talk</td><td>E</td></tr>
         <tr><td>Dash (fox)</td><td>Shift</td></tr><tr><td>Pause</td><td>P / Esc</td></tr><tr><td>Mute</td><td>M</td></tr>
       </table>
       <div class="row"><button data-act="quit">${this.confirmQuit ? 'Click again to quit run' : 'Quit to title'}</button></div>`;

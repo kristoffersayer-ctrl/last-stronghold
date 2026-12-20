@@ -8,7 +8,7 @@ import {
   makeCanvas, drawCritter, drawGuard, drawTurretBase, drawItems, tinted, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
 import { drawText, drawCentered, textWidth } from './font.js';
-import { input } from './input.js';
+import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
 import { SKILLS, levelFor, startingXp, effects, XP_RATE } from './skills.js';
 
@@ -193,7 +193,7 @@ export class Game {
     this.banner = { text: `Level ${n}`, sub: zoneName(n), t: 2.6 };
     const size = `${lvl.cols * CW} by ${lvl.rows * CH}`;
     this.log(`Level ${n}: ${zoneName(n)}. A ${size} maze of stone. The exit could be in any direction.`, '#ffd23f');
-    if (n === 1) this.log('Tip: C digs through dirt. Up and Down climb ladders. One route leads to the exit.', '#9cf0a0');
+    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W and S climb ladders, C digs dirt, E talks. One route leads to the exit.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -306,8 +306,8 @@ export class Game {
         if (input.confirm()) { this.state = 'select'; sfx('select'); }
         break;
       case 'select':
-        if (input.hit('left')) { this.sel = (this.sel + ANIMALS.length - 1) % ANIMALS.length; sfx('select'); this.changed(); }
-        if (input.hit('right')) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); this.changed(); }
+        if (input.navLeft()) { this.sel = (this.sel + ANIMALS.length - 1) % ANIMALS.length; sfx('select'); this.changed(); }
+        if (input.navRight()) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); this.changed(); }
         if (input.confirm()) { sfx('door'); this.newRun(this.sel); }
         if (input.hit('back')) this.state = 'title';
         break;
@@ -362,7 +362,9 @@ export class Game {
       p.x = ptx * TILE + 3;
       p.vx = 0;
     }
-    p.drop = p.onGround && downHeld && input.hit('jump') && this.oneWay(ptx, footTy) && !ladderBelow;
+    const jumpHit = input.hit('jump') || (input.hit('up') && !onLadder && !p.climb);
+    const jumpHeld = input.down('jump') || (input.down('up') && !p.climb);
+    p.drop = p.onGround && downHeld && jumpHit && this.oneWay(ptx, footTy) && !ladderBelow;
 
     if (a.id === 'fox' && input.hit('dash') && p.dashCd <= 0 && !p.climb) {
       p.dashT = 0.14;
@@ -401,10 +403,10 @@ export class Game {
         if (Math.random() < 0.6) this.particles.push({ x: p.x + 5, y: p.y + rnd(2, 12), vx: 0, vy: 0, t: 0.25, color: a.look.fur });
       } else {
         p.vx += (dir * speed - p.vx) * Math.min(1, dt * 18);
-        if (dir) p.face = dir;
+        if (dir && !this.aiming) p.face = dir;
       }
 
-      p.jumpBuf = input.hit('jump') && !p.drop ? 0.12 : p.jumpBuf - dt;
+      p.jumpBuf = jumpHit && !p.drop ? 0.12 : p.jumpBuf - dt;
       p.coyote = p.onGround ? 0.09 : p.coyote - dt;
       if (p.onGround) p.airJumps = a.id === 'cat' ? 1 : 0;
 
@@ -426,13 +428,13 @@ export class Game {
           p.jumpBuf = 0;
           sfx('jump');
           this.addXp('agility', 2);
-        } else if (p.cling && input.hit('jump')) {
+        } else if (p.cling && jumpHit) {
           p.vy = -jump * 0.85;
           this.addXp('agility', 3);
           p.vx = -dir * 160;
           p.jumpBuf = 0;
           sfx('jump');
-        } else if (p.airJumps > 0 && input.hit('jump')) {
+        } else if (p.airJumps > 0 && jumpHit) {
           p.vy = -jump * 0.9;
           p.airJumps--;
           this.addXp('agility', 3);
@@ -441,7 +443,7 @@ export class Game {
           this.burst(p.x + 5, p.y + 14, '#ffffff', 5, 40);
         }
       }
-      if (!input.down('jump') && p.vy < -140 && !p.cling) p.vy = -140;
+      if (!jumpHeld && p.vy < -140 && !p.cling) p.vy = -140;
       if (p.dashT <= 0 && !(p.cling && upHeld)) p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
       if (p.drop) p.y += 2;
       const x0 = p.x;
@@ -455,9 +457,9 @@ export class Game {
     }
     this.updateDig(dt, dir, upHeld, downHeld);
 
+    this.updateAim();
     p.shootCd -= dt;
-    const w = this.run.weapon;
-    if ((w.auto ? input.down('shoot') : input.hit('shoot')) && p.shootCd <= 0 && !p.climb) this.fire();
+    if (this.shooting && p.shootCd <= 0 && !p.climb) this.fire();
     p.inv -= dt;
 
     // map exploration
@@ -487,6 +489,30 @@ export class Game {
     this.camX = Math.max(0, Math.min(this.worldW - W, this.camX));
     this.camY = Math.max(0, Math.min(this.worldH - HPX, this.camY));
     if (this.banner) this.banner.t -= dt;
+  }
+
+  // Arrow keys aim (8 directions) and shoot while held; otherwise the gun
+  // follows the mouse, and holding the mouse button shoots.
+  updateAim() {
+    const p = this.player;
+    const ax = (input.down('aimRight') ? 1 : 0) - (input.down('aimLeft') ? 1 : 0);
+    const ay = (input.down('aimDown') ? 1 : 0) - (input.down('aimUp') ? 1 : 0);
+    const px = p.x + p.w / 2, py = p.y + 6;
+    if (ax || ay) {
+      this.aim = Math.atan2(ay, ax);
+      this.aiming = true;
+      this.shooting = true;
+      mouse.active = false;
+    } else if (mouse.active) {
+      this.aim = Math.atan2(mouse.y + this.camY - py, mouse.x + this.camX - px);
+      this.aiming = true;
+      this.shooting = mouse.down;
+    } else {
+      this.aim = p.face > 0 ? 0 : Math.PI;
+      this.aiming = false;
+      this.shooting = input.down('shoot'); // touch fire button
+    }
+    if (this.aiming && Math.abs(Math.cos(this.aim)) > 0.01) p.face = Math.cos(this.aim) > 0 ? 1 : -1;
   }
 
   updateDig(dt, dir, upHeld, downHeld) {
@@ -532,12 +558,12 @@ export class Game {
   fire() {
     const p = this.player, w = this.run.weapon;
     p.shootCd = w.rate * this.animal.rate;
-    const ang = rnd(-w.spread, w.spread);
+    const ang = this.aim + rnd(-w.spread, w.spread);
     this.bullets.push({
-      x: p.x + p.w / 2 + p.face * 12, y: p.y + 6, vx: Math.cos(ang) * w.speed * p.face, vy: Math.sin(ang) * w.speed,
+      x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + 6 + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed,
       dmg: w.dmg * this.fx.damage, pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: TIERS[w.tier].color,
     });
-    if (w.splash) p.vx -= p.face * 60;
+    if (w.splash) p.vx -= Math.cos(this.aim) * 60;
     sfx(w.splash ? 'enemyShoot' : 'shoot');
   }
 
@@ -632,7 +658,7 @@ export class Game {
       }
     const h = this.hostage;
     this.nearHostage = h && h.state === 'caged' && Math.abs(p.x + 5 - (h.x + 12)) < 26 && Math.abs(p.y - h.y - 8) < 24;
-    if (this.nearHostage && input.hit('up')) this.openDialog();
+    if (this.nearHostage && input.hit('talk')) this.openDialog();
     if (this.door && overlap(p, this.door)) {
       this.state = 'clear';
       this.timer = 0;
@@ -915,8 +941,8 @@ export class Game {
   updateDialog() {
     const d = this.dialog;
     const n = d.options.length;
-    if (input.hit('up') || input.hit('down')) {
-      d.sel = (d.sel + (input.hit('up') ? n - 1 : 1)) % n;
+    if (input.navUp() || input.navDown()) {
+      d.sel = (d.sel + (input.navUp() ? n - 1 : 1)) % n;
       this.ui?.showDialog(d);
     }
     if (input.hit('back')) this.setDialog(null);
@@ -954,13 +980,24 @@ export class Game {
   }
 
   // An animal with its current weapon in its paws.
-  critter(frames, frame, x, y, flip, weapon, scale = 1) {
+  critter(frames, frame, x, y, flip, weapon, scale = 1, aim = null) {
     this.sprite(frames[frame], x, y, flip, scale);
     if (!weapon) return;
     const img = this.sprites.weapons[weapon.type];
     const bob = frame === 1 || frame === 2 ? 1 : 0;
-    const gx = flip ? x + (24 - 13 - img.width) * scale : x + 13 * scale;
-    this.sprite(img, gx, y + (13 + bob) * scale, flip, scale);
+    if (aim === null) {
+      const gx = flip ? x + (24 - 13 - img.width) * scale : x + 13 * scale;
+      this.sprite(img, gx, y + (13 + bob) * scale, flip, scale);
+      return;
+    }
+    // rotate the gun around the paw so it points where you aim
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(Math.round(x + (flip ? 9 : 15) * scale), Math.round(y + (15 + bob) * scale));
+    if (flip) ctx.scale(-1, 1);
+    ctx.rotate(flip ? Math.PI - aim : aim);
+    ctx.drawImage(img, -2 * scale, -Math.round(img.height / 2) * scale, img.width * scale, img.height * scale);
+    ctx.restore();
   }
 
   drawWorld() {
@@ -1021,7 +1058,7 @@ export class Game {
       ctx.fillRect(h.x - 2, h.y - 4, 28, 2);
       ctx.fillRect(h.x - 2, h.y + 20, 28, 2);
       for (const bx of h.state === 'caged' ? [0, 6, 12, 18, 24] : [0, 24]) ctx.fillRect(h.x - 2 + bx, h.y - 4, 2, 26);
-      if (this.nearHostage) drawText(ctx, 'UP: TALK', h.x - 4, h.y - 14, '#ffffff');
+      if (this.nearHostage) drawText(ctx, 'E: TALK', h.x - 2, h.y - 14, '#ffffff');
       else if (h.state === 'caged' && !h.quest) drawText(ctx, '!', h.x + 11, h.y - 12 + Math.sin(t * 5) * 2, '#ffd23f');
     }
 
@@ -1062,7 +1099,7 @@ export class Game {
     });
     if (this.state !== 'dead' && !(p.inv > 0 && Math.floor(t * 20) % 2)) {
       const fr = p.climb || p.cling ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
-      this.critter(S.animals[this.animal.id], fr, p.x + 5 - 12, p.y + p.h - 24, p.face < 0, p.climb ? null : this.run.weapon);
+      this.critter(S.animals[this.animal.id], fr, p.x + 5 - 12, p.y + p.h - 24, p.face < 0, p.climb ? null : this.run.weapon, 1, this.aim ?? (p.face > 0 ? 0 : Math.PI));
     }
     for (const b of this.bullets) {
       const bx = Math.round(b.x), by = Math.round(b.y);
@@ -1140,7 +1177,7 @@ export class Game {
     this.panel(`Level ${run.level} cleared!`, [
       `Enemies defeated: ${this.kills}    Loot found: ${this.found}    Rooms explored: ${seen}/${this.visited.length}`,
       `Next: ${zoneName(run.level + 1)}. Bigger, and darker inside.`,
-      this.timer > 0.8 ? 'Press Enter or Z' : '',
+      this.timer > 0.8 ? 'Press Enter or click' : '',
     ]);
   }
 
@@ -1171,7 +1208,7 @@ export class Game {
     drawCentered(ctx, "breached humanity's final fortress.", W / 2, 92, '#ffffff');
     const guns = ['pistol', 'smg', 'ar', 'rifle', 'rocket'];
     ANIMALS.forEach((a, i) => this.critter(this.sprites.animals[a.id], 0, 120 + i * 56, HPX - 96, false, { type: guns[i] }, 2));
-    if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or Z', W / 2, 130, '#ffffff', 2);
+    if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or click', W / 2, 130, '#ffffff', 2);
   }
 
   drawSelect() {
@@ -1203,7 +1240,7 @@ export class Game {
       ctx.fillStyle = s.color;
       ctx.fillRect(214, y, 13 * v, 5);
     });
-    drawCentered(ctx, 'Left/Right choose    Enter or Z start', W / 2, 222, '#ffffff');
+    drawCentered(ctx, 'A/D or arrows to choose    Enter, Space or click to start', W / 2, 222, '#ffffff');
   }
 
   drawOver() {
@@ -1212,7 +1249,7 @@ export class Game {
     ctx.fillRect(0, 0, W, HPX);
     drawCentered(ctx, 'Game over', W / 2, 90, '#ff5a4a', 4);
     drawCentered(ctx, `You reached level ${this.run.level}: ${zoneName(this.run.level)}`, W / 2, 130, '#ffffff');
-    if (this.timer > 0.8) drawCentered(ctx, 'Press Enter or Z', W / 2, 160, '#c9ced8');
+    if (this.timer > 0.8) drawCentered(ctx, 'Press Enter or click', W / 2, 160, '#c9ced8');
   }
 }
 

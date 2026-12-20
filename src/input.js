@@ -1,23 +1,29 @@
-// Keyboard state with "just pressed" tracking, plus simple on-screen touch buttons.
+// Keyboard and mouse state with "just pressed" tracking, plus on-screen touch buttons.
+// WASD moves, the arrow keys aim and shoot, and the mouse aims (hold the button to shoot).
 const MAP = {
-  ArrowLeft: 'left', KeyA: 'left',
-  ArrowRight: 'right', KeyD: 'right',
-  ArrowUp: 'up', KeyW: 'up', KeyE: 'up',
-  ArrowDown: 'down', KeyS: 'down',
-  KeyZ: 'jump', Space: 'jump', KeyK: 'jump',
-  KeyX: 'shoot', KeyJ: 'shoot',
+  KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down',
+  ArrowLeft: 'aimLeft', ArrowRight: 'aimRight', ArrowUp: 'aimUp', ArrowDown: 'aimDown',
+  Space: 'jump',
+  KeyE: 'talk', KeyF: 'talk',
   KeyC: 'dig', KeyQ: 'dig',
-  ShiftLeft: 'dash', ShiftRight: 'dash', KeyL: 'dash',
+  ShiftLeft: 'dash', ShiftRight: 'dash',
   Enter: 'ok', Escape: 'back', KeyP: 'pause', KeyM: 'mute',
 };
 
 const held = new Set();
 const pressed = new Set();
 
+export const mouse = { x: 0, y: 0, down: false, active: false };
+
 export const input = {
   down: (a) => held.has(a),
   hit: (a) => pressed.has(a),
-  confirm: () => pressed.has('ok') || pressed.has('jump'),
+  confirm: () => pressed.has('ok') || pressed.has('jump') || pressed.has('talk') || pressed.has('click'),
+  // menu navigation accepts WASD or arrows
+  navLeft: () => pressed.has('left') || pressed.has('aimLeft'),
+  navRight: () => pressed.has('right') || pressed.has('aimRight'),
+  navUp: () => pressed.has('up') || pressed.has('aimUp'),
+  navDown: () => pressed.has('down') || pressed.has('aimDown'),
   endFrame: () => pressed.clear(),
   press(a) {
     if (!held.has(a)) pressed.add(a);
@@ -36,7 +42,37 @@ addEventListener('keyup', (e) => {
   const a = MAP[e.code];
   if (a) input.release(a);
 });
-addEventListener('blur', () => held.clear());
+addEventListener('blur', () => {
+  held.clear();
+  mouse.down = false;
+});
+
+// Mouse aiming over the game canvas, in game pixels.
+export function bindMouse(canvas, width, height) {
+  const at = (e) => {
+    const r = canvas.getBoundingClientRect();
+    mouse.x = ((e.clientX - r.left) / r.width) * width;
+    mouse.y = ((e.clientY - r.top) / r.height) * height;
+    mouse.active = true;
+  };
+  canvas.addEventListener('pointermove', at);
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return;
+    e.preventDefault();
+    at(e);
+    canvas.setPointerCapture?.(e.pointerId);
+    mouse.down = true;
+    input.press('click');
+  });
+  const up = () => {
+    mouse.down = false;
+    input.release('click');
+  };
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointerleave', () => { if (!mouse.down) mouse.active = false; });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+}
 
 // Touch buttons: any element with data-key="action".
 export function bindTouch(root) {

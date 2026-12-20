@@ -14,13 +14,13 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 
 | Action | Keys |
 | --- | --- |
-| Move | Arrows or A / D |
-| Jump | Z or Space |
-| Climb ladders | Up / Down |
-| Drop through a ledge | Down + Z |
-| Shoot | X or J |
-| Dig | C (hold Up or Down to dig up or down) |
-| Talk / choose | Up, W or E |
+| Move | A / D |
+| Jump | W or Space |
+| Aim and shoot | Arrow keys (8 directions, hold to fire), or the mouse (gun follows the cursor, hold the button to fire) |
+| Climb ladders | W / S |
+| Drop through a ledge | S + Space |
+| Dig | C (hold W or S to dig up or down) |
+| Talk | E |
 | Dash (fox) | Shift |
 | Pause | P or Esc |
 | Mute | M |
