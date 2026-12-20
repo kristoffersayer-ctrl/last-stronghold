@@ -833,7 +833,12 @@ export class Game {
       dy = 0;
     }
     const tx = dx > 0 ? Math.floor((p.x + p.w - 1) / TILE) + 1 : dx < 0 ? Math.floor(p.x / TILE) - 1 : Math.floor((p.x + p.w / 2) / TILE);
-    const ty = dy > 0 ? Math.floor((p.y + p.h - 1) / TILE) + 1 : dy < 0 ? Math.floor(p.y / TILE) - 1 : Math.floor((p.y + p.h / 2) / TILE);
+    // Rows: beside you (dx set), step from your middle row, so up-right is the tile
+    // just above the one in front of you. Straight up or down, step past your
+    // head or feet (you're a little taller than a tile, so your head pokes into
+    // the row above; counting from the head made diagonals skip a row).
+    const mid = Math.floor((p.y + p.h / 2) / TILE);
+    const ty = dx ? mid + dy : dy > 0 ? Math.floor((p.y + p.h - 1) / TILE) + 1 : dy < 0 ? Math.floor(p.y / TILE) - 1 : mid;
     return { tx, ty, far: false };
   }
 
