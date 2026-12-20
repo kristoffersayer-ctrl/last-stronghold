@@ -20,8 +20,10 @@ export const PHASE_COUNT = 5;
 export const neighbours = (id) => EDGES.filter((e) => e.includes(id)).map((e) => (e[0] === id ? e[1] : e[0]));
 
 // Cleared stops (and the start) are open; so is any stop next to one.
+// A shop never needs clearing: once you can reach it, you can walk past it.
 export function canVisit(id, cleared) {
-  const done = (n) => n === 'start' || cleared.includes(n);
+  const passed = (n) => n === 'start' || cleared.includes(n);
+  const done = (n) => passed(n) || (NODES[n].kind === 'shop' && neighbours(n).some(passed));
   return done(id) || neighbours(id).some(done);
 }
 

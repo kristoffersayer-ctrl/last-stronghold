@@ -223,7 +223,10 @@ export class Game {
   enterNode(id) {
     const run = this.run, n = NODES[id];
     if (n.kind === 'start') return;
-    if (n.kind === 'shop') return this.openShop();
+    if (n.kind === 'shop') {
+      if (!run.cleared.includes(id)) run.cleared.push(id);
+      return this.openShop();
+    }
     if (run.cleared.includes(id)) {
       this.popup('Cleared', this.nodePos(id).x, this.nodePos(id).y - 16, '#9cf0a0');
       return;
