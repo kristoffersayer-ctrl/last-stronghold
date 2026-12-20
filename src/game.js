@@ -375,7 +375,7 @@ export class Game {
     if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
     else if (lvl.boss) this.log('The throne room. The Human King rises from his throne. Bring him down!', '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
-    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold Z and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
+    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold F and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -591,7 +591,7 @@ export class Game {
     const jumpHeld = !digUp && (input.down('jump') || (input.down('up') && !p.climb));
     p.drop = p.onGround && p.dbl.down && this.oneWay(ptx, footTy) && !ladderBelow;
 
-    // F dodge-rolls: a quick burst you can't be hurt during (the fox rolls farther)
+    // Space dodge-rolls: a quick burst you can't be hurt during (the fox rolls farther)
     p.dodgeCd -= dt;
     if (input.hit('dodge') && p.dodgeCd <= 0 && !p.climb) {
       p.dodgeLen = a.id === 'fox' ? 0.36 : 0.28;
@@ -817,7 +817,7 @@ export class Game {
   }
 
   // Where a placed block would go. Right click: the tile touching you in the
-  // pointer's direction (8 ways). Z or Shift + right click: the tile under the
+  // pointer's direction (8 ways). F (or Shift) + right click: the tile under the
   // pointer, up to 4 tiles away. B: the tile in front of you.
   placeTarget() {
     const p = this.player;
@@ -851,7 +851,7 @@ export class Game {
     if (this.tile(tx, ty) !== T.AIR) return; // blocks never overlap anything
     const cxp = tx * TILE + 8, cyp = ty * TILE + 8;
     if (far && Math.hypot(cxp - (p.x + 5), cyp - (p.y + 7)) > TILE * 4)
-      return quiet || this.warnOnce('far', 'Too far away. Holding Z (or Shift) you can place dirt up to 4 tiles from you.');
+      return quiet || this.warnOnce('far', 'Too far away. Holding F you can place dirt up to 4 tiles from you.');
     const box = { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
     if (overlap(box, p) || this.guards.some((e) => overlap(box, e)) || (this.hostage && overlap(box, this.hostage))) return;
     this.setTile(tx, ty, T.DIRT);
@@ -2124,7 +2124,7 @@ export class Game {
     }
     for (const q of this.popups) drawCentered(ctx, q.text, q.x, q.y, q.color);
     if (input.down('far') && mouse.active && !this.mapView && this.run.dirt > 0) {
-      // Z or Shift held: outline where a far block would land (green ok, red not)
+      // F (or Shift) held: outline where a far block would land (green ok, red not)
       const tx = Math.floor((mouse.x + camX) / TILE), ty = Math.floor((mouse.y + camY) / TILE);
       const ok = this.tile(tx, ty) === T.AIR && Math.hypot(tx * TILE + 8 - (p.x + 5), ty * TILE + 8 - (p.y + 7)) <= TILE * 4;
       ctx.strokeStyle = ok ? '#9cf0a0' : '#ff6b81';

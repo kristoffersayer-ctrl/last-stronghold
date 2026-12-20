@@ -5,7 +5,7 @@ const MAP = {
   KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down',
   ArrowLeft: 'aimLeft', ArrowRight: 'aimRight', ArrowUp: 'aimUp', ArrowDown: 'aimDown',
   KeyE: 'talk',
-  Space: 'dodge', KeyF: 'dodge', ShiftLeft: 'far', ShiftRight: 'far', KeyZ: 'far', // Z too: Firefox always opens its menu on Shift + right click
+  Space: 'dodge', ShiftLeft: 'far', ShiftRight: 'far', KeyF: 'far', // F too: Firefox always opens its menu on Shift + right click
   KeyC: 'dig', KeyQ: 'dig',
   KeyR: 'reload', KeyV: 'mode', KeyB: 'place', KeyX: 'fmj',
   Digit1: 'gun1', Digit2: 'gun2', Digit3: 'gun3', Digit4: 'gun4', Digit5: 'gun5', Digit6: 'gun6', Digit7: 'gun7', Digit8: 'gun8',
