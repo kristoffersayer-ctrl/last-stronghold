@@ -301,6 +301,19 @@ export class UI {
         const same = (j) => g.groupOf && g.groupOf[i] >= 0 && g.groupOf[i] === g.groupOf[j];
         c.fillRect(ox + rx * s, oy + ry * s, rx + 1 < cols && same(i + 1) ? s : box, ry + 1 < rows && same(i + cols) ? s : box);
       }
+    if (g.route?.length) {
+      // the planned route, same colours as on the big screen
+      const at = (cell) => [ox + (cell % cols) * s + box / 2, oy + Math.floor(cell / cols) * s + box / 2];
+      for (const [w, col] of [[Math.max(3, s / 3), 'rgba(10,6,16,0.5)'], [Math.max(1, s / 7), 'rgba(255,236,140,0.85)']]) {
+        c.lineWidth = w;
+        c.strokeStyle = col;
+        c.lineJoin = 'round';
+        c.beginPath();
+        g.route.forEach((cell, j) => { const [x, y] = at(cell); j ? c.lineTo(x, y) : c.moveTo(x, y); });
+        c.stroke();
+      }
+      c.lineWidth = 1;
+    }
     if (g.hasCompass) {
       const mark = (cell, col) => {
         c.fillStyle = col;

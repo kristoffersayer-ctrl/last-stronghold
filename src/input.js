@@ -67,6 +67,7 @@ export function bindMouse(canvas) {
       // right click (held) places dirt next to you, toward the pointer
       mouse.right = true;
       input.press('place');
+      input.press('rclick'); // a right click, even one shorter than a frame
       canvas.setPointerCapture?.(e.pointerId);
       return;
     }
@@ -78,6 +79,7 @@ export function bindMouse(canvas) {
     if (e.button === 2) {
       mouse.right = false;
       input.release('place');
+      input.release('rclick');
       return;
     }
     mouse.down = false;

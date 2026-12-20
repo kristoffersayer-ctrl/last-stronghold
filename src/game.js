@@ -27,6 +27,7 @@ export function setViewWidth(w) {
 const GRAV = 900;
 // Dev menu (title screen, press D). Only a hash of the password is kept here.
 const DEV_HASH = 0xa1c5864c;
+const MAP_SCRUB = 1.2; // map view: level pixels moved per pixel of mouse movement (was the whole level per screen)
 const DEV_STOPS = ['d1', 'pz', 'd2', 'sh', 'd3'];
 const hashText = (t) => {
   let h = 0x811c9dc5;
@@ -422,6 +423,7 @@ export class Game {
     if (!Object.keys(run.guns).some((id) => run.guns[id].mag + (run.ammo[id] || 0) > 0)) run.ammo[STARTER] = (run.ammo[STARTER] || 0) + 18;
     this.hasMap = false;
     this.hasCompass = false;
+    this.route = [];
     this.checkpoint = { ...this.spawn };
     // freed prisoners ride along as icons in the top-left corner, not in the level
     this.followers = [];
@@ -2080,13 +2082,20 @@ export class Game {
     if (scrub) {
       tx = scrub.fx * this.worldW - W / 2;
       ty = scrub.fy * this.worldH - HPX / 2;
-    } else if (mouse.active && (!this.viewMouse || this.viewMouse.x !== mouse.x || this.viewMouse.y !== mouse.y)) {
-      // a small dead zone at the edges so the corners are easy to reach
-      const f = (v, n) => Math.min(1, Math.max(0, (v / n - 0.08) / 0.84));
-      tx = f(mouse.x, W) * spanX;
-      ty = f(mouse.y, HPX) * spanY;
+    } else if (mouse.active) {
+      // the view follows how far the mouse moves (not where it is), at a
+      // gentle MAP_SCRUB pace; holding the pointer near an edge keeps it gliding
+      if (this.viewMouse) {
+        tx += (mouse.x - this.viewMouse.x) * MAP_SCRUB;
+        ty += (mouse.y - this.viewMouse.y) * MAP_SCRUB;
+      }
       this.viewMouse = { x: mouse.x, y: mouse.y };
+      const edge = (v, n) => (v < n * 0.05 ? -1 : v > n * 0.95 ? 1 : 0);
+      tx += edge(mouse.x, W) * 260 * dt;
+      ty += edge(mouse.y, HPX) * 260 * dt;
     }
+    // with the map and the compass: right click rooms to draw a route through them
+    if (input.hit('rclick')) this.markRoute(mouse.x + this.camX, mouse.y + this.camY);
     const kx = (input.down('right') || input.down('aimRight') ? 1 : 0) - (input.down('left') || input.down('aimLeft') ? 1 : 0);
     const ky = (input.down('down') || input.down('aimDown') ? 1 : 0) - (input.down('up') || input.down('aimUp') ? 1 : 0);
     tx += kx * 500 * dt;
@@ -2096,6 +2105,53 @@ export class Game {
     this.camX += (this.viewX - this.camX) * Math.min(1, dt * 10);
     this.camY += (this.viewY - this.camY) * Math.min(1, dt * 10);
     if (this.ui) this.ui.mapDirty = true;
+  }
+
+  // Route planning: needs the map and the compass. Right click a room to add it
+  // to the route; right click the last room again to take it off, or the first
+  // room to clear the whole route. The route shows in play and on the minimap.
+  markRoute(wx, wy) {
+    if (!this.hasMap || !this.hasCompass) {
+      this.warnOnce('route', 'Find both the map and the compass to draw a route on the map.');
+      return;
+    }
+    const lvl = this.lvl, cx = Math.floor(wx / TILE / CW), cy = Math.floor(wy / TILE / CH);
+    if (cx < 0 || cy < 0 || cx >= lvl.cols || cy >= lvl.rows) return;
+    const cell = cy * lvl.cols + cx, r = (this.route ??= []), at = r.indexOf(cell);
+    if (at === 0 && r.length > 1) r.length = 0;
+    else if (at >= 0 && at === r.length - 1) r.pop();
+    else if (at >= 0) r.length = at + 1;
+    else r.push(cell);
+    sfx('select');
+    if (this.ui) this.ui.mapDirty = true;
+  }
+
+  // The route as a see-through line: a dark band under a pale gold core, so it
+  // reads on bright meadow sky and dark dungeon stone alike. Call inside the
+  // world transform.
+  drawRoute() {
+    const r = this.route;
+    if (!r || !r.length) return;
+    const ctx = this.ctx, cols = this.lvl.cols;
+    const pt = (c) => [((c % cols) * CW + CW / 2) * TILE, (Math.floor(c / cols) * CH + CH / 2) * TILE];
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    for (const [w, col] of [[7, 'rgba(10,6,16,0.45)'], [3, 'rgba(255,236,140,0.7)']]) {
+      ctx.lineWidth = w;
+      ctx.strokeStyle = col;
+      ctx.beginPath();
+      r.forEach((c, i) => { const [x, y] = pt(c); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.stroke();
+    }
+    r.forEach((c, i) => {
+      const [x, y] = pt(c);
+      ctx.fillStyle = 'rgba(10,6,16,0.55)';
+      ctx.fillRect(x - 4, y - 4, 8, 8);
+      ctx.fillStyle = i === 0 ? 'rgba(156,240,160,0.9)' : i === r.length - 1 ? 'rgba(255,64,87,0.9)' : 'rgba(255,236,140,0.85)';
+      ctx.fillRect(x - 3, y - 3, 6, 6);
+    });
+    ctx.restore();
   }
 
   drawMapView() {
@@ -2115,7 +2171,7 @@ export class Game {
     }
     ctx.fillStyle = 'rgba(16,6,18,0.8)';
     ctx.fillRect(0, 0, W, 13);
-    drawCentered(ctx, 'MAP - PAUSED. MOVE THE MOUSE TO LOOK AROUND', W / 2, 3, '#ffd23f');
+    drawCentered(ctx, this.hasMap && this.hasCompass ? 'MAP - PAUSED. MOVE THE MOUSE TO LOOK, RIGHT CLICK ROOMS TO DRAW A ROUTE' : 'MAP - PAUSED. MOVE THE MOUSE TO LOOK AROUND', W / 2, 3, '#ffd23f');
     ctx.fillStyle = 'rgba(16,6,18,0.8)';
     ctx.fillRect(0, HPX - 12, W, 12);
     drawCentered(ctx, 'CLICK THE MAP OR PRESS M / SPACE / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
@@ -2359,10 +2415,11 @@ export class Game {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, HPX);
     }
-    if (this.theme.torches) {
+    if (this.theme.torches || this.route?.length) {
       ctx.save();
       ctx.translate(-camX + sx, -camY);
-      this.drawTorches(c0, c1, r0, r1, true);
+      if (this.theme.torches) this.drawTorches(c0, c1, r0, r1, true);
+      this.drawRoute(); // above the darkness, so the route stays readable
       ctx.restore();
     }
   }
