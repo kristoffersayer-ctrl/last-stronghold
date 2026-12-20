@@ -25,6 +25,14 @@ export function setViewWidth(w) {
   W = w;
 }
 const GRAV = 900;
+// Dev menu (title screen, press D). Only a hash of the password is kept here.
+const DEV_HASH = 0xa1c5864c;
+const DEV_STOPS = ['d1', 'pz', 'd2', 'sh', 'd3'];
+const hashText = (t) => {
+  let h = 0x811c9dc5;
+  for (const c of t) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  return h;
+};
 // The player stands 18 px tall, more than one tile, so a one-tile gap needs a crouch (9 px).
 const PH = 18, DUCK_H = 9;
 const MAXFALL = 480;
@@ -251,6 +259,7 @@ export class Game {
       }
       run.phase++;
       run.cleared = [];
+      run.companions = []; // prisoners are per phase: a fresh band each time
       run.at = 'start';
       this.log(`Phase ${run.phase}: ${phaseName(run.phase)}. ${PHASES[run.phase - 1].sub}.`, '#ffd23f');
     }
@@ -500,7 +509,20 @@ export class Game {
     switch (this.state) {
       case 'title':
         this.titleScroll += dt * 20;
-        if (input.confirm()) { this.state = 'select'; sfx('select'); }
+        if (input.hit('right')) { this.state = 'devpass'; this.devTyped = ''; this.devMsg = ''; sfx('select'); }
+        else if (input.confirm()) { this.state = 'select'; sfx('select'); }
+        break;
+      case 'devpass':
+        this.titleScroll += dt * 20;
+        if (input.hit('back')) this.state = 'title';
+        else if (input.hit('ok')) {
+          if (hashText(this.devTyped) === DEV_HASH) { this.state = 'dev'; this.dev ??= { row: 0, phase: 1, stop: 0 }; sfx('rare'); }
+          else { this.devMsg = 'Wrong password'; this.devTyped = ''; sfx('hurt'); }
+        }
+        break;
+      case 'dev':
+        this.titleScroll += dt * 20;
+        this.updateDev();
         break;
       case 'select':
         if (input.navLeft()) { this.sel = (this.sel + ANIMALS.length - 1) % ANIMALS.length; sfx('select'); this.changed(); }
@@ -1834,6 +1856,7 @@ export class Game {
     else if (this.state === 'over') this.drawOver();
     else if (this.state === 'won') this.drawWon();
     else if (this.state === 'map' || this.state === 'shop') this.drawMapScreen();
+    else if (this.state === 'devpass' || this.state === 'dev') this.drawDev();
     else {
       this.drawWorld();
       if (!this.mapView) this.drawHud();
@@ -2316,8 +2339,66 @@ export class Game {
     drawCentered(ctx, 'After forty years of war, the animals have', W / 2, 54, '#ffffff');
     drawCentered(ctx, "breached humanity's final fortress.", W / 2, 64, '#ffffff');
     if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or click', W / 2, 80, '#ffd23f', 2);
+    drawText(ctx, 'D: DEV MENU', W - 4 - textWidth('D: DEV MENU'), HPX - 10, '#9a93a8');
     const guns = ['revolver', 'arburst', 'mg', 'hunting', 'rockets'];
     ANIMALS.forEach((a, i) => this.critter(this.sprites.animals[a.id], 0, W / 2 - 140 + i * 56 + 4, HPX - 96, false, guns[i], 2));
+  }
+
+  // Typed text for the dev password (letters and digits only).
+  onType(e) {
+    if (this.state !== 'devpass') return;
+    if (e.key === 'Backspace') this.devTyped = this.devTyped.slice(0, -1);
+    else if (e.key.length === 1 && /[a-z0-9]/i.test(e.key) && this.devTyped.length < 16) this.devTyped += e.key.toLowerCase();
+  }
+
+  // Dev menu: jump straight to any phase and stop on the world map.
+  updateDev() {
+    const dv = this.dev, rows = 4;
+    if (input.hit('back')) { this.state = 'title'; return; }
+    if (input.navUp()) dv.row = (dv.row + rows - 1) % rows;
+    if (input.navDown()) dv.row = (dv.row + 1) % rows;
+    const d = (input.navRight() ? 1 : 0) - (input.navLeft() ? 1 : 0);
+    if (d) {
+      if (dv.row === 0) dv.phase = ((dv.phase - 1 + d + PHASE_COUNT) % PHASE_COUNT) + 1;
+      if (dv.row === 1) dv.stop = (dv.stop + d + DEV_STOPS.length) % DEV_STOPS.length;
+      if (dv.row === 2) this.sel = (this.sel + d + ANIMALS.length) % ANIMALS.length;
+      sfx('select');
+    }
+    if (input.hit('ok')) { // Enter starts from any line
+      const id = DEV_STOPS[dv.stop];
+      this.newRun(this.sel);
+      const run = this.run;
+      run.phase = dv.phase;
+      run.cleared = { d1: [], pz: ['d1'], d2: ['d1'], sh: ['d1', 'pz', 'd2'], d3: ['d1', 'pz', 'd2', 'sh'] }[id];
+      run.at = id;
+      this.log(`Dev: phase ${dv.phase}, ${nodeTitle(dv.phase, id)}.`, '#7fd8ff');
+      this.openMap();
+      this.enterNode(id);
+    }
+  }
+
+  drawDev() {
+    const ctx = this.ctx;
+    this.drawTitleBackdrop();
+    ctx.fillStyle = 'rgba(20,12,28,0.8)';
+    ctx.fillRect(0, 0, W, HPX);
+    drawCentered(ctx, 'Dev menu', W / 2, 14, '#7fd8ff', 2);
+    if (this.state === 'devpass') {
+      drawCentered(ctx, 'Type the password, then press Enter', W / 2, 60, '#ffffff');
+      drawCentered(ctx, '*'.repeat(this.devTyped.length) + (Math.floor(this.t * 2) % 2 ? '_' : ' '), W / 2, 80, '#ffd23f', 2);
+      if (this.devMsg) drawCentered(ctx, this.devMsg, W / 2, 104, '#ff6b81');
+      drawCentered(ctx, 'Esc to go back', W / 2, HPX - 20, '#9a93a8');
+      return;
+    }
+    const dv = this.dev, id = DEV_STOPS[dv.stop];
+    const rows = [
+      `Phase: ${dv.phase} ${phaseName(dv.phase)}`,
+      `Stop: ${nodeTitle(dv.phase, id)}`,
+      `Animal: ${ANIMALS[this.sel].name}`,
+      'Start',
+    ];
+    rows.forEach((r, i) => drawCentered(ctx, (i === dv.row ? '> ' : '') + r + (i === dv.row ? ' <' : ''), W / 2, 50 + i * 20, i === dv.row ? '#ffd23f' : '#ffffff', i === 3 ? 2 : 1));
+    drawCentered(ctx, 'W/S pick a line, A/D change it, Enter to start, Esc back', W / 2, HPX - 20, '#9a93a8');
   }
 
   drawSelect() {

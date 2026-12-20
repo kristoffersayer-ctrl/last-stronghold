@@ -9,6 +9,7 @@ ctx.imageSmoothingEnabled = false;
 const game = new Game(ctx);
 game.ui = new UI(game);
 window.game = game; // handy for debugging in the console
+addEventListener('keydown', (e) => game.onType(e)); // dev menu password typing
 
 // The canvas fills its whole box. The view is always HPX game pixels tall;
 // its width in game pixels follows the box's shape, so nothing is stretched.

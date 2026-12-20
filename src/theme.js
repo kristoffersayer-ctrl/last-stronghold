@@ -18,7 +18,7 @@ export const PHASES = [
       skyTop: '#5aa8e8', skyBot: '#ffe0b0', far: '#d0a878', farHi: '#e8c898', mid: '#a0704a', midHi: '#c08a5a',
       grass: '#8ab84a', grassDk: '#5a8a30', dirt: '#a8703f', dirtDk: '#7a4c28', brick: '#c8a06a', brickDk: '#8a6438',
       plank: '#c98d4b', plankDk: '#8e5a2a', metal: '#8d96a8', metalDk: '#555d6d', sun: '#fff0b0', window: '#3a2a20',
-      back: '#f2e2bc', backDk: '#e2c898', accent: '#d0503a', rock: '#a0703c', rockDk: '#6e4a22', rockHi: '#cc985e',
+      back: '#f2e2bc', backDk: '#e2c898', backMid: '#ecdab2', accent: '#d0503a', rock: '#a0703c', rockDk: '#6e4a22', rockHi: '#cc985e',
       clay: '#b5523b', clayDk: '#7e3626', light: 0.1,
     },
   },

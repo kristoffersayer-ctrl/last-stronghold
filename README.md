@@ -76,10 +76,14 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
   | Mid | Cop (pistol, 2-shot bursts) | Riot Cop (shotgun; shield soaks shots from the front) | From level 3 |
   | High | Agent (fast, hops, quick bursts) | General (lobs exploding shells) | From level 6 |
 
-- **Your band.** Freed prisoners crawl up to a small icon in the top-left corner instead of following you around, and each one freed is worth 3 score.
+- **Your band.** Freed prisoners crawl up to a small icon in the top-left corner instead of following you around, and each one freed is worth 3 score. The band starts empty again at the start of each phase.
 - **Hostages.** You can talk to them, trade scrap for a gun, ammo or an extended magazine, take a small job (take down a few troops), or skip the job and buy their freedom with scrap (30 + 10 per level), then recruit them.
 - **Bright to dark.** Level 1 is sunlit sandstone. By level 6 it is a dim, burning keep.
 - **Layout.** The screen is set out like an old-school online RPG: a game log and dialogue box under the screen, and a side panel with Pack, Gear, Skills and Options. A status box shows a minimap of the rooms you have explored; scroll over it to zoom in (up to x6) and move the mouse over it to scrub across the rooms; click it (or press Tab) to pause and scrub the big screen across the level. Rooms you haven't visited stay dark.
+
+## Dev menu
+
+Press **D** on the title screen and type the password to open a dev menu. W/S picks a line, A/D changes it (phase, stop on the world map, animal) and Enter starts there, with the earlier stops of that phase already cleared. The password is stored only as a hash in `src/game.js`, but the code is public, so it only keeps casual players out.
 
 ## Code map
 

@@ -320,8 +320,9 @@ export function drawTiles(th) {
       // open sky over the meadow: a few soft streaks
       R(2, 4, 6, 1, th.backDk); R(9, 11, 5, 1, th.backDk); R(3, 5, 3, 1, '#d8f0fa');
     } else if (st === 'awning') {
-      for (let x = 0; x < 16; x += 8) R(x, 0, 4, 16, th.backDk);
-      R(0, 0, 16, 2, th.accent); R(0, 2, 16, 1, th.backDk);
+      // soft canvas stripes running top to bottom; no per-tile lines, which
+      // used to form a bright grid that flickered like an optical illusion
+      R(0, 0, 8, 16, th.backMid || th.backDk);
     } else if (st === 'stone') {
       R(0, 7, 16, 1, th.backDk); R(0, 15, 16, 1, th.backDk); R(7, 0, 1, 7, th.backDk); R(3, 8, 1, 7, th.backDk); R(12, 8, 1, 7, th.backDk);
     } else if (st === 'drape') {
