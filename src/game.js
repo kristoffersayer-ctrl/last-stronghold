@@ -41,6 +41,9 @@ const hashText = (t) => {
 };
 // The player stands 18 px tall, more than one tile, so a one-tile gap needs a crouch (9 px).
 const PH = 18, DUCK_H = 9;
+// Exit doors: stand in one for DOOR_TIME seconds (a couple of ticks) while it
+// grows from DOOR_START of its size to full size, then you go through.
+const DOOR_TIME = 2, DOOR_START = 0.4;
 const MAXFALL = 480;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -307,6 +310,11 @@ export class Game {
     });
   }
 
+  // how big the exit is drawn: starts small, full size when you go through
+  doorScale() {
+    return DOOR_START + (1 - DOOR_START) * Math.min(1, (this.doorT || 0) / DOOR_TIME);
+  }
+
   exitLevel() {
     this.setDialog(null);
     this.run = this.levelEntry;
@@ -372,6 +380,8 @@ export class Game {
     if (bossRoom) this.theme.light = Math.min(this.theme.light, 0.45); // boss rooms are lit up for the fight
     this.levelLabel = id === 'practice' ? 'Practice' : bossRoom ? (run.phase === PHASE_COUNT ? 'The Deep Cell' : 'Boss room') : nodeTitle(run.phase, id);
     this.door = null;
+    this.doorT = 0;
+    this.doorHint = false;
     this.boss = null;
     this.lvl = lvl;
     this.grid = lvl.tiles; // Uint8Array, changes as you dig and open gates
@@ -727,7 +737,7 @@ export class Game {
       this.ui && (this.ui.mapDirty = true);
     }
 
-    this.updateInteractions();
+    this.updateInteractions(dt);
     if (this.state !== 'play' || !this.run) return; // left the level (practice door, boss room...)
     for (const f of this.forage) if (!f.taken && overlap(p, f)) { f.taken = true; this.gather(f.id, f.x + 4, f.y); }
     this.updateBuffs(dt);
@@ -1611,7 +1621,7 @@ export class Game {
     this.changed();
   }
 
-  updateInteractions() {
+  updateInteractions(dt) {
     const p = this.player;
     for (const k of this.keys)
       if (!k.taken && overlap(p, k)) {
@@ -1694,20 +1704,30 @@ export class Game {
     const h = this.hostage;
     this.nearHostage = h && h.state === 'caged' && Math.abs(p.x + 5 - (h.x + 12)) < 26 && Math.abs(p.y - h.y - 8) < 24;
     if (this.nearHostage && input.hit('talk')) this.openDialog();
-    if (this.door && overlap(p, this.door) && this.run.practice) {
+    // standing in the exit makes it grow; once it's full size you go through
+    // (step out and it shrinks back)
+    if (this.door) {
+      const inDoor = overlap(p, this.door);
+      if (inDoor && !this.doorHint) { this.doorHint = true; this.log('Stay in the doorway while it opens...', '#ffd23f'); }
+      this.doorT = inDoor ? Math.min(DOOR_TIME, (this.doorT || 0) + dt) : Math.max(0, (this.doorT || 0) - dt * 2);
+      if (inDoor && Math.random() < 0.4) this.particles.push({ x: this.door.x + 8 + (Math.random() - 0.5) * 14 * this.doorScale(), y: this.door.y + 32 - Math.random() * 30 * this.doorScale(), vx: 0, vy: -20, t: 0.4, color: '#ffd23f' });
+    }
+    const through = this.door && this.doorT >= DOOR_TIME;
+    if (through) this.doorT = 0;
+    if (through && this.run.practice) {
       sfx('door');
       this.log('Practice done. Pick your animal and press Enter when you are ready.', '#9cf0a0');
       this.endPractice();
       return;
     }
-    if (this.door && overlap(p, this.door) && NODES[this.run.inLevel]?.gate && !this.inBoss) {
+    if (through && NODES[this.run.inLevel]?.gate && !this.inBoss) {
       // the last level of a phase leads on into the boss room
       sfx('door');
       this.log(`${this.levelLabel} done. Something big waits beyond the door...`, '#ff6b81');
       this.startLevel(this.run.level, this.run.inLevel, true);
       return;
     }
-    if (this.door && overlap(p, this.door)) {
+    if (through) {
       this.state = 'clear';
       this.timer = 0;
       sfx('door');
@@ -2843,14 +2863,17 @@ export class Game {
 
     const vis = (o) => o.x + 40 > camX && o.x - 40 < camX + W && o.y + 40 > camY && o.y - 40 < camY + HPX;
     if (this.door && vis(this.door)) {
-      const d = this.door;
+      // drawn small, growing from the floor up as you stand in it
+      const d = this.door, k = this.doorScale();
+      const cx = d.x + 8, by = d.y + 32;
+      const box = (x, y, w, h) => ctx.fillRect(Math.round(cx + (x - 8) * k), Math.round(by - (32 - y) * k), Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
       ctx.fillStyle = '#1a1220';
-      ctx.fillRect(d.x - 2, d.y - 2, 20, 34);
-      ctx.fillStyle = `rgba(255,210,63,${0.5 + 0.3 * Math.sin(t * 4)})`;
-      ctx.fillRect(d.x + 1, d.y + 2, 14, 30);
+      box(-2, -2, 20, 34);
+      ctx.fillStyle = `rgba(255,210,63,${0.5 + 0.3 * Math.sin(t * (4 + 8 * (this.doorT || 0) / DOOR_TIME))})`;
+      box(1, 2, 14, 30);
       ctx.fillStyle = '#ffd23f';
-      ctx.fillRect(d.x + 3, d.y + 6, 10, 26);
-      drawText(ctx, 'EXIT', d.x - 1, d.y - 10, '#ffd23f');
+      box(3, 6, 10, 26);
+      drawText(ctx, 'EXIT', d.x - 1, Math.round(by - 42 * k), '#ffd23f');
     }
     for (const f of this.flags) {
       if (!vis(f)) continue;
