@@ -31,14 +31,14 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 - **One solution.** The rooms are joined as a tree, and stone can't be dug, so exactly one route leads to the exit. A solver (`src/levelgen.js`) checks it in the tests and when smaller levels load.
 - **Dig and climb.** Dirt plugs block some passages and anyone can dig them. Vertical shafts have ladders. Locked gates need a key that is hidden in a side branch.
 - **Animals.** The cat double-jumps, the dog digs fastest and can break clay, the raccoon climbs walls, the kangaroo jumps highest, and the fox dashes and digs. High ledges and clay caches hold better chests for the animals that can reach them.
-- **Five skills, levels 1 to 50, using the Old School RuneScape XP curve.**
+- **Five skills, levels 1 to 50, using the Old School RuneScape XP curve. XP comes in at twice the OSRS rate.**
   - Attack gives more damage. You train it by dealing damage.
   - Defense gives more hearts and a chance to block. You train it by taking hits.
   - Agility gives speed and jump height. You train it by moving, jumping and climbing.
   - Engineering makes digging faster and breaks clay at level 10. You train it by digging, opening chests and unlocking gates.
   - Stealth shortens how far guards can see you and adds sneak-attack damage. You train it with sneak attacks.
 
-  Each animal starts at 1 to 10 in every skill, with 30 points in total.
+  Each animal starts between 4 and 8 in every skill, with 30 points in total.
 - **Semi-realistic weapons.** Pistol, SMG, assault rifle, rifle and rocket launcher, each in five tiers: Common, Uncommon, Rare, Epic and Legendary. Rockets also blast dirt.
 - **Hostages.** You can talk to them, trade scrap for loot, take a small job, then free and recruit them.
 - **Bright to dark.** Level 1 is sunlit sandstone. By level 6 it is a dim, burning keep.

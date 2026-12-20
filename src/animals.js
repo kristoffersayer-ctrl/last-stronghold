@@ -4,31 +4,31 @@
 
 export const ANIMALS = [
   {
-    id: 'cat', name: 'Cat', speed: 110, jump: 330, luck: 0, skills: { attack: 6, defense: 3, agility: 9, engineering: 3, stealth: 9 },
+    id: 'cat', name: 'Cat', speed: 110, jump: 330, luck: 0, skills: { attack: 6, defense: 4, agility: 8, engineering: 4, stealth: 8 },
     rate: 1, dig: { dirt: 0.6 },
     ability: 'Double jump in mid-air: reaches high ledges.',
     look: { fur: '#f29a3a', dark: '#b8611c', belly: '#ffe0b8', ear: 'pointy', snout: 'short', tail: 'thin', stripes: true },
   },
   {
-    id: 'dog', name: 'Dog', speed: 100, jump: 330, luck: 0, skills: { attack: 7, defense: 8, agility: 5, engineering: 7, stealth: 3 },
+    id: 'dog', name: 'Dog', speed: 100, jump: 330, luck: 0, skills: { attack: 7, defense: 7, agility: 5, engineering: 6, stealth: 5 },
     rate: 1, dig: { dirt: 0.2, clay: 0.5 },
     ability: 'Tough, and the best digger. Breaks hard clay.',
     look: { fur: '#c98d55', dark: '#7a4b26', belly: '#f2dcc0', ear: 'floppy', snout: 'muzzle', tail: 'stub' },
   },
   {
-    id: 'raccoon', name: 'Raccoon', speed: 100, jump: 330, luck: 2, skills: { attack: 4, defense: 4, agility: 6, engineering: 9, stealth: 7 },
+    id: 'raccoon', name: 'Raccoon', speed: 100, jump: 330, luck: 2, skills: { attack: 5, defense: 5, agility: 6, engineering: 8, stealth: 6 },
     rate: 1, dig: { dirt: 0.45 }, wallClimb: true,
     ability: 'Climbs walls. Scavenger: better loot, more scrap.',
     look: { fur: '#8e8f9a', dark: '#3c3d46', belly: '#d6d6dc', ear: 'round', snout: 'short', tail: 'ringed', mask: true },
   },
   {
-    id: 'kangaroo', name: 'Kangaroo', speed: 95, jump: 400, luck: 0, skills: { attack: 9, defense: 7, agility: 9, engineering: 2, stealth: 3 },
+    id: 'kangaroo', name: 'Kangaroo', speed: 95, jump: 400, luck: 0, skills: { attack: 7, defense: 7, agility: 8, engineering: 4, stealth: 4 },
     rate: 1, dig: { dirt: 0.6 },
     ability: 'Huge jump: reaches high ledges.',
     look: { fur: '#c47a45', dark: '#7d4524', belly: '#efc9a0', ear: 'tall', snout: 'long', tail: 'thick', bigFeet: true },
   },
   {
-    id: 'fox', name: 'Fox', speed: 125, jump: 335, luck: 0, skills: { attack: 5, defense: 3, agility: 8, engineering: 6, stealth: 8 },
+    id: 'fox', name: 'Fox', speed: 125, jump: 335, luck: 0, skills: { attack: 5, defense: 4, agility: 7, engineering: 6, stealth: 8 },
     rate: 0.85, dig: { dirt: 0.3, clay: 0.75 },
     ability: 'Fast, dashes with Shift, digs well. Breaks clay.',
     look: { fur: '#ff6a2a', dark: '#a8380f', belly: '#fff1e0', ear: 'bigpointy', snout: 'long', tail: 'bushy' },

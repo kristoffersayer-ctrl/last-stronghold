@@ -10,7 +10,7 @@ import {
 import { drawText, drawCentered, textWidth } from './font.js';
 import { input } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
-import { SKILLS, levelFor, startingXp, effects } from './skills.js';
+import { SKILLS, levelFor, startingXp, effects, XP_RATE } from './skills.js';
 
 export const W = 480;
 export const HPX = 272;
@@ -101,7 +101,7 @@ export class Game {
   addXp(id, amount) {
     if (!this.run || amount <= 0) return;
     const before = this.lv[id];
-    this.run.xp[id] += amount;
+    this.run.xp[id] += amount * XP_RATE;
     const after = levelFor(this.run.xp[id]);
     if (after === before) {
       if (this.ui && this.ui.tab === 'skills') this.ui.dirty = true;

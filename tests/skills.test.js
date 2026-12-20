@@ -12,11 +12,11 @@ test('XP curve matches Old School RuneScape', () => {
   assert.equal(levelFor(1e9), 50);
 });
 
-test('every animal starts with 1-10 in each skill, 30 points in total', () => {
+test('every animal starts with a balanced 4-8 in each skill, 30 points in total', () => {
   for (const a of ANIMALS) {
     const total = SKILLS.reduce((t, s) => t + a.skills[s.id], 0);
     assert.equal(total, 30, a.id);
-    for (const s of SKILLS) assert.ok(a.skills[s.id] >= 1 && a.skills[s.id] <= 10);
+    for (const s of SKILLS) assert.ok(a.skills[s.id] >= 4 && a.skills[s.id] <= 8);
     const xp = startingXp(a.skills);
     for (const s of SKILLS) assert.equal(levelFor(xp[s.id]), a.skills[s.id]);
   }
