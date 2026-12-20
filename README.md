@@ -65,7 +65,9 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 - **High doorways.** Some doorways between side-by-side rooms are high up the wall, too high to jump. The room you come from has a dirt pile: dig it, then stack three blocks against the wall (or hold right click aiming down and jump) and jump through. Cats (double jump) and raccoons (wall climb) can sometimes skip the building.
 - **Puzzle rooms** (`src/rooms.js`) need dirt placing: build stairs, bridge a pit, or climb to a key. They pay out a good chest and two FMJ rounds.
 - **Shop.** Barty the Beaver sells guns, ammo, FMJ rounds, a full dirt pouch, extra lives and extended mags.
-- **Armour.** The Gear tab is laid out like a body: head, body, legs and boots down the middle, the gun on the left and a spare slot on the right (not used yet). Three sets: Heavy (each piece +0.5 armour; full set +2 armour), Standard Issue (each piece +0.25 armour and damage; full set +1 armour and +1 damage) and Tactical (each piece +0.5 damage; full set +2 damage). Each armour point takes 10% off hits (max 60%); each damage point adds 10%. Heavy enemies drop Heavy pieces, guards drop Standard Issue, fast enemies drop Tactical; chests and the shop give random pieces. Spares wait in the Gear tab (8 max).
+- **Armour.** The Gear tab is laid out like a body: head, body, legs and boots down the middle, the gun on the left and the Utility (grenade) slot on the right. Three sets: Heavy (each piece +0.5 armour; full set +2 armour), Standard Issue (each piece +0.25 armour and damage; full set +1 armour and +1 damage) and Tactical (each piece +0.5 damage; full set +2 damage). Each armour point takes 10% off hits (max 60%); each damage point adds 10%. Heavy enemies drop Heavy pieces, guards drop Standard Issue, fast enemies drop Tactical; chests and the shop give random pieces. Spares wait in the Gear tab (8 max).
+- **Full-set extras.** On top of the stat bonus, a full set adds: Heavy, one more of each grenade kind (6 instead of 5); Standard Issue, magazines half again as big and 15% faster fire; Tactical, you stick to walls (jump into one and hold toward it). While stuck to a wall (Tactical or the raccoon's climb) you can only fire pistols. Numbers in `SET_EXTRA` in `src/armor.js`.
+- **Golden chests and Items.** Every dungeon level hides one golden chest. It holds a random animal-themed Item that lasts for the whole run and stacks with the others: Cheetah Paws (speed up), Tortoise Shell (+1 armour, slower), Hawk Eye (faster bullets), Bat Wing (an extra mid-air jump), Beaver Teeth (faster digging), Magpie's Hoard (fills every gun once) and 17 more. Some trade one stat for another and one is a dud. The Pack tab lists what you have (hover for what each does). All Items are in `src/items.js`.
 - **Hit zones.** Headshots do double damage, body shots normal damage, and leg shots 60%. Shots straight ahead from standing hit the body; aim with the mouse or shoot mid-jump to land headshots. Explosions ignore zones.
 - **Score.** Every pickup and every kill is 1 point; a boss is 3. A kill with a shot fired while jumping or falling scores double.
 - **Enemies in three tiers.** Fast ones chip away half a heart per hit; heavy ones are slow and hit hard.
@@ -109,6 +111,8 @@ Press **D** on the title screen and type the password to open a dev menu. W/S pi
 | `src/animals.js` | Playable animals and hostages |
 | `src/prices.js` | **Every scrap price** (shop, hostage trades, extended mags, ransom). Edit the numbers here. |
 | `src/loot.js` | Gun roster, ammo limits, drop odds |
+| `src/items.js` | Golden-chest Items and what each one changes |
+| `src/armor.js` | Armour sets, bonuses and full-set extras |
 | `src/font.js` | 3x5 pixel font for the game screen |
 | `src/sfx.js` | Synthesised sound effects |
 

@@ -167,9 +167,10 @@ export function buildLevel(seed, level) {
   const hostageCell = earlyLeaves.length ? rng.pick(earlyLeaves) : leaves.length ? rng.pick(leaves) : -1;
   if (hostageCell >= 0) used.add(hostageCell);
 
-  // Special chests: one holds the level map, another the compass.
+  // Special chests: one holds the level map, another the compass, and a
+  // golden chest holds a random Item.
   const specials = [];
-  for (const kind of ['map', 'compass']) {
+  for (const kind of ['map', 'compass', 'golden']) {
     const pool = [];
     for (let i = 0; i < adj.length; i++) if (!onPath.has(i) && !used.has(i)) pool.push(i);
     const prefer = pool.filter((i) => adj[i].length === 1 && dist[i] >= 2);

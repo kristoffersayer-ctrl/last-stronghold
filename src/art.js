@@ -359,6 +359,29 @@ export function drawItems() {
     items[open ? 'chestOpen' : 'chest'] = c;
   }
 
+  // golden chest (holds an Item)
+  for (const open of [0, 1]) {
+    [c, x] = makeCanvas(16, 14);
+    p = painter(x);
+    if (open) { p.R(1, 0, 14, 4, '#a87a18'); p.R(2, 1, 12, 2, '#3a2a08'); }
+    else { p.R(1, 2, 14, 4, '#ffd23f'); p.R(1, 2, 14, 1, '#fff2a8'); }
+    p.R(1, 6, 14, 8, '#e0a820');
+    p.R(1, 9, 14, 1, '#8a6410');
+    p.R(7, open ? 7 : 5, 2, 3, '#ff4057');
+    p.R(1, 6, 1, 8, '#8a6410'); p.R(14, 6, 1, 8, '#8a6410');
+    p.R(3, 11, 1, 1, '#fff2a8'); p.R(11, 7, 1, 1, '#fff2a8');
+    outline(c, x);
+    items[open ? 'chestGoldOpen' : 'chestGold'] = c;
+  }
+
+  // Item orb: a glowing golden paw token
+  [c, x] = makeCanvas(10, 10);
+  p = painter(x);
+  p.D(5, 5, 4, '#ffd23f'); p.D(5, 5, 3, '#fff2a8');
+  p.R(4, 5, 3, 3, '#a87a18'); p.R(3, 3, 1, 1, '#a87a18'); p.R(5, 2, 1, 1, '#a87a18'); p.R(7, 3, 1, 1, '#a87a18');
+  outline(c, x);
+  items.itemOrb = c;
+
 
   return items;
 }
@@ -368,7 +391,9 @@ export function drawArmor(set) {
   const out = {};
   const shapes = {
     head: (R) => { R(2, 1, 6, 2, set.color); R(1, 3, 8, 3, set.color); R(1, 6, 2, 2, set.dark); R(7, 6, 2, 2, set.dark); R(3, 2, 3, 1, set.accent); R(3, 4, 4, 1, set.dark); },
-    body: (R) => { R(1, 0, 3, 2, set.dark); R(6, 0, 3, 2, set.dark); R(1, 2, 8, 7, set.color); R(4, 2, 2, 7, set.dark); R(2, 3, 1, 2, set.accent); R(7, 3, 1, 2, set.accent); },
+    // a jacket/vest seen from the front: wide shoulders with short sleeves, a
+    // V neck, narrower waist and a belt, so it can't be mistaken for legs
+    body: (R) => { R(2, 0, 2, 1, set.color); R(6, 0, 2, 1, set.color); R(0, 1, 10, 3, set.color); R(0, 3, 2, 2, set.dark); R(8, 3, 2, 2, set.dark); R(2, 1, 6, 8, set.color); R(4, 0, 2, 3, set.dark); R(4, 3, 1, 1, set.dark); R(2, 7, 6, 1, set.dark); R(5, 7, 1, 1, set.accent); R(3, 4, 1, 2, set.accent); R(6, 4, 1, 2, set.accent); },
     legs: (R) => { R(1, 0, 8, 2, set.dark); R(1, 2, 3, 7, set.color); R(6, 2, 3, 7, set.color); R(2, 3, 1, 3, set.accent); },
     feet: (R) => { R(1, 1, 3, 5, set.color); R(6, 1, 3, 5, set.color); R(0, 6, 4, 3, set.dark); R(6, 6, 4, 3, set.dark); R(2, 2, 1, 2, set.accent); R(7, 2, 1, 2, set.accent); },
   };

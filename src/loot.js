@@ -2,6 +2,7 @@
 // magazine, and each gun has its own ammo, carried up to its class limit.
 
 import { EXTENDED_MAG } from './prices.js';
+import { fullSet, SET_EXTRA } from './armor.js';
 
 export const CLASSES = {
   pistol: { label: 'Pistol', maxAmmo: 45, rarity: 'Common', odds: 84 },
@@ -26,7 +27,11 @@ export const GUN = Object.fromEntries(GUNS.map((g) => [g.id, g]));
 export const STARTER = 'nine';
 
 export const maxAmmo = (id) => CLASSES[GUN[id].cls].maxAmmo;
-export const magSize = (run, id) => (run.guns[id]?.ext ? GUN[id].ext : GUN[id].mag);
+// Standard Issue full set: magazines hold 50% more.
+export const magSize = (run, id) => {
+  const base = run.guns[id]?.ext ? GUN[id].ext : GUN[id].mag;
+  return fullSet(run.worn) === 'standard' ? Math.round(base * SET_EXTRA.standard.mag) : base;
+};
 export const shortName = (id) => GUN[id].short || GUN[id].name;
 export const dps = (g) => ((g.dmg * (g.fire === 'burst' ? 3 : 1)) / (g.fire === 'burst' ? g.rate + g.burstGap * 2 : g.rate)).toFixed(1);
 export const extCost = (id) => EXTENDED_MAG[GUN[id].cls]; // prices live in src/prices.js

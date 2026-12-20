@@ -1,6 +1,7 @@
 // The panels around the game screen: game log / dialogue box (bottom left),
 // tabbed side panel (inventory, equipment, skills, settings) and a status box.
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
+import { ITEM } from './items.js';
 import { GUNS, GUN, CLASSES, maxAmmo, magSize, dps, extCost } from './loot.js';
 import { phaseName } from './theme.js';
 import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } from './armor.js';
@@ -206,7 +207,10 @@ export class UI {
         : `<span class="slot empty" title="Not found yet"><small>${i + 1}</small></span>`;
     });
     return `<div class="grid guns" title="Scroll to switch guns">${slots.join('')}</div>${this.weaponLine(GUN[run.gun])}
-      <p class="label">Items</p><div class="spec"><p>Dirt ${run.dirt}/10 · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Grenades ${UTIL_IDS.map((id) => `${UTILITY[id].short.toLowerCase()} ${run.utility?.[id] || 0}`).join(' · ')} · E throws</p><p>Spare armour ${(run.spareArmor || []).length} · see Gear</p></div>`;
+      <p class="label">Supplies</p><div class="spec"><p>Dirt ${run.dirt}/${g.dirtMax} · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Grenades ${UTIL_IDS.map((id) => `${UTILITY[id].short.toLowerCase()} ${run.utility?.[id] || 0}`).join(' · ')} · E throws</p><p>Spare armour ${(run.spareArmor || []).length} · see Gear</p></div>
+      <p class="label">Golden chest items</p>${(run.items || []).length
+        ? `<div class="chips">${run.items.map((id) => ITEM[id]).filter(Boolean).map((it) => `<span class="chip" style="--c:${it.color}" title="${esc(it.name)}: ${esc(it.text)}">${esc(it.name)}</span>`).join('')}</div>`
+        : '<p class="muted">None yet. Each dungeon has one golden chest.</p>'}`;
   }
 
   equipment() {
@@ -252,7 +256,7 @@ export class UI {
     let opts;
     if (SLOTS.includes(slot)) opts = [['none', 'None', !run.worn[slot]], ...SET_IDS.map((id) => [id, SETS[id].name, run.worn[slot] === id])];
     else if (slot === 'gun') opts = GUNS.map((w) => [w.id, w.name, run.gun === w.id]);
-    else if (slot === 'util') opts = UTIL_IDS.map((id) => [id, `${UTILITY[id].name} x${UTIL_MAX}`, run.util === id]);
+    else if (slot === 'util') opts = UTIL_IDS.map((id) => [id, `${UTILITY[id].name} x${g.utilMax}`, run.util === id]);
     else {
       const have = slot === 'map' ? g.hasMap : g.hasCompass;
       opts = [['on', 'Have it', have], ['off', "Don't have it", !have]];

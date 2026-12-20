@@ -4,8 +4,9 @@ import { buildPuzzle, buildBossRoom, buildPractice } from './rooms.js';
 import { NODES, EDGES, neighbours, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ENEMIES, PHASE_BOSS, pickEnemy, difficultyFor } from './enemies.js';
+import { ITEM, itemStats, rollItem } from './items.js';
 import { UTILITY, UTIL_IDS, UTIL_MAX, UTIL_DROP, TICK, rollUtility, blastArea } from './utility.js';
-import { SETS, SLOTS, SET_IDS, SPARE_MAX, pieceName, gearStats, randomPiece } from './armor.js';
+import { SETS, SLOTS, SET_IDS, SPARE_MAX, SET_EXTRA, pieceName, gearStats, randomPiece } from './armor.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
 } from './loot.js';
@@ -114,14 +115,25 @@ export class Game {
   }
 
   get maxHp() {
-    return this.fx.hearts;
+    return this.fx.hearts + (this.items?.hearts || 0);
+  }
+
+  get dirtMax() {
+    return 10 + (this.items?.dirt || 0);
   }
 
   refreshSkills() {
     this.lv = {};
     for (const s of SKILLS) this.lv[s.id] = levelFor(this.run.xp[s.id]);
     this.fx = effects(this.lv, this.animal);
+    this.items = itemStats(this.run.items);
+    this.calcGear();
+  }
+
+  // Armour from what you wear plus any armour from Items.
+  calcGear() {
     this.gear = gearStats(this.run.worn);
+    if (this.items?.armor) this.gear.hurt = Math.max(0.4, 1 - 0.1 * (this.gear.armor + this.items.armor));
   }
 
   addXp(id, amount) {
@@ -146,12 +158,12 @@ export class Game {
   }
 
   get luck() {
-    return this.animal.luck + this.run.companions.length * 0.5;
+    return this.animal.luck + this.run.companions.length * 0.5 + (this.items?.luck || 0);
   }
 
   newRun(animalIdx, practice = false) {
     this.run = {
-      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], utility: { frag: 0, stun: 0, gas: 0 }, util: null, ...newArsenal(), level: 1, companions: [],
+      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], utility: { frag: 0, stun: 0, gas: 0 }, util: null, items: [], ...newArsenal(), level: 1, companions: [],
       seed: (Math.random() * 1e9) >>> 0, score: 0, phase: 1, cleared: [], at: 'start', inLevel: null,
     };
     this.refreshSkills();
@@ -354,7 +366,7 @@ export class Game {
       { label: `A gun (${SHOP.gun} scrap)`, fn: buy(SHOP.gun, () => { const id = rollGun({ level: run.level + 1, luck: this.luck }); this.collect({ kind: 'gun', gun: id }, 0, 0); run.score--; return `One ${GUN[id].name}, as promised.`; }) },
       { label: `${pack} ${shortName(g.id)} rounds (${SHOP.ammo} scrap)`, fn: buy(SHOP.ammo, () => { this.collect({ kind: 'ammo', gun: g.id, amount: pack }, 0, 0); run.score--; return 'Counted them myself.'; }) },
       { label: `FMJ round (${SHOP.fmj} scrap), you have ${run.fmj}`, fn: buy(SHOP.fmj, () => { run.fmj++; return 'Full metal jacket. Goes through dirt and clay. Press X to load it.'; }) },
-      { label: `Fill dirt pouch (${SHOP.dirt} scrap), ${run.dirt}/10`, fn: buy(SHOP.dirt, () => { run.dirt = 10; return 'Good packing dirt. Right click to place it.'; }) },
+      { label: `Fill dirt pouch (${SHOP.dirt} scrap), ${run.dirt}/${this.dirtMax}`, fn: buy(SHOP.dirt, () => { run.dirt = this.dirtMax; return 'Good packing dirt. Right click to place it.'; }) },
       { label: `Armour piece (${SHOP.armor} scrap)`, fn: buy(SHOP.armor, () => { const a = randomPiece(); this.takeArmor(a.set, a.slot); return `A ${pieceName(a.set, a.slot)}. Fits you well.`; }) },
       { label: `Extra life (${SHOP.life} scrap), you have ${run.lives}`, fn: buy(SHOP.life, () => { run.lives++; return 'A lucky charm. Do not waste it.'; }) },
     ];
@@ -362,7 +374,7 @@ export class Game {
       const u = UTILITY[id], have = run.utility[id] || 0;
       opts.push({
         label: `${u.name} (${SHOP[id]} scrap), you have ${have}`,
-        fn: have >= UTIL_MAX ? () => this.shopMenu(`You can only carry ${UTIL_MAX} of those.`) : buy(SHOP[id], () => { this.addGrenade(id); return 'Careful with that. Throw it with E.'; }),
+        fn: have >= this.utilMax ? () => this.shopMenu(`You can only carry ${this.utilMax} of those.`) : buy(SHOP[id], () => { this.addGrenade(id); return 'Careful with that. Throw it with E.'; }),
       });
     }
     if (!st.ext) opts.push({ label: `Extended mag for ${shortName(g.id)} (${extCost(g.id)} scrap)`, fn: buy(extCost(g.id), () => { run.scrap += extCost(g.id); this.buyExtMag(g.id); return `Your ${g.name} holds ${g.ext} now.`; }) });
@@ -490,6 +502,7 @@ export class Game {
     this.run.spareArmor ??= [];
     this.run.fmj ??= 0;
     this.run.utility ??= { frag: 0, stun: 0, gas: 0 };
+    this.run.items ??= [];
     this.run.util ??= null;
     delete this.run.weapon;
     delete this.run.inventory;
@@ -756,9 +769,31 @@ export class Game {
 
   // ------------------------------------------------------------ utility
 
+  // Grenades carried of each kind: 5, or 6 in a full Heavy set.
+  get utilMax() {
+    return UTIL_MAX + (this.gear?.full === 'heavy' ? SET_EXTRA.heavy.grenades : 0);
+  }
+
+  // A golden-chest Item: kept for the run; some act once when taken.
+  takeItem(id, x, y) {
+    const run = this.run, it = ITEM[id];
+    run.items.push(id);
+    this.refreshSkills();
+    if (it.once === 'grenades') for (const u of UTIL_IDS) run.utility[u] = Math.min(this.utilMax, (run.utility[u] || 0) + 1);
+    if (it.once === 'ammo') for (const g of Object.keys(run.guns)) { run.ammo[g] = maxAmmo(g); run.guns[g].mag = magSize(run, g); }
+    if (it.once === 'scrap') run.scrap += 30;
+    if (it.once === 'heal' || it.mods?.hearts) this.player.hp = it.once === 'heal' ? this.maxHp : Math.min(this.maxHp, this.player.hp + it.mods.hearts);
+    if (it.once === 'grenades' && !run.util) run.util = UTIL_IDS[0];
+    this.popup(it.name, x, y - 6, it.color);
+    this.log(`Item: ${it.name}. ${it.text}.`, '#ffd23f');
+    this.tip = { title: it.name, text: [it.text + '.', 'Items last for the whole run. See them in the Pack tab.'], t: 5 };
+    sfx('rare');
+    this.changed();
+  }
+
   addGrenade(id) {
     const run = this.run;
-    run.utility[id] = Math.min(UTIL_MAX, (run.utility[id] || 0) + 1);
+    run.utility[id] = Math.min(this.utilMax, (run.utility[id] || 0) + 1);
     if (!run.util || !run.utility[run.util]) run.util = id;
     sfx('pickup');
     this.changed();
@@ -911,7 +946,7 @@ export class Game {
       (run.infinite ??= {})[v] = true;
       this.switchGun(v);
     } else if (slot === 'util' && UTILITY[v]) {
-      run.utility[v] = UTIL_MAX;
+      run.utility[v] = this.utilMax;
       run.util = v;
     } else if (slot === 'map' || slot === 'compass') {
       if (this.state !== 'play') return this.log('Dev: the map and compass only work inside a level.', '#7fd8ff');
@@ -939,7 +974,8 @@ export class Game {
   // Normal movement: walking, jumping, ladders, ducking and the dodge roll.
   movePlayer(dt, dir, upHeld, downHeld) {
     const p = this.player, a = this.animal, fx = this.fx;
-    const speed = a.speed * fx.move, jump = a.jump * (1 + (fx.move - 1) * 0.5);
+    const it = this.items;
+    const speed = a.speed * fx.move * it.speed, jump = a.jump * (1 + (fx.move - 1) * 0.5) * it.jump;
     const ptx = Math.floor((p.x + p.w / 2) / TILE);
     const midTy = Math.floor((p.y + p.h / 2) / TILE);
     const footTy = Math.floor((p.y + p.h + 1) / TILE);
@@ -1060,11 +1096,14 @@ export class Game {
 
       p.jumpBuf = jumpHit && !p.drop ? 0.12 : p.jumpBuf - dt;
       p.coyote = p.onGround ? 0.09 : p.coyote - dt;
-      if (p.onGround) p.airJumps = a.id === 'cat' ? 1 : 0;
+      if (p.onGround) p.airJumps = (a.id === 'cat' ? 1 : 0) + it.airJumps;
 
       // raccoon: cling to and climb walls
       const wallSide = dir && this.solidAt(dir > 0 ? p.x + p.w + 1 : p.x - 1, p.y + p.h / 2);
-      p.cling = !!(a.wallClimb && wallSide && !p.onGround);
+      // raccoons climb walls; a full Tactical set sticks you to them
+      const stick = this.gear?.full === 'tactical';
+      p.cling = !!((a.wallClimb || stick) && wallSide && !p.onGround);
+      if (stick && p.cling && !a.wallClimb && p.vy > 0) p.vy = 0; // hang in place (still free to jump off)
       if (a.wallClimb && wallSide && upHeld) {
         p.vy = -80;
         p.walked += 80 * dt * 6;
@@ -1099,7 +1138,7 @@ export class Game {
       // (re-check W here: a ladder exit this frame turns climbing off after jumpHeld was read)
       const held = jumpHeld || (!digUp && upHeld);
       if (!held && p.vy < -140 && !p.cling) p.vy = -140;
-      if (!(p.cling && upHeld)) p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
+      if (!(p.cling && (upHeld || (stick && p.vy >= 0)))) p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
       if (p.drop) p.y += 2;
       const x0 = p.x;
       this.moveBody(p, dt);
@@ -1147,9 +1186,9 @@ export class Game {
   // Dug dirt goes in a pouch that holds 10.
   pocketDirt(x, y) {
     const run = this.run;
-    if (run.dirt >= 10) return this.popup('Dirt pouch full', x, y, '#c9a070');
+    if (run.dirt >= this.dirtMax) return this.popup('Dirt pouch full', x, y, '#c9a070');
     run.dirt++;
-    this.popup(`+1 dirt (${run.dirt}/10)`, x, y, '#c9a070');
+    this.popup(`+1 dirt (${run.dirt}/${this.dirtMax})`, x, y, '#c9a070');
     this.changed();
   }
 
@@ -1184,7 +1223,7 @@ export class Game {
   placeDirt(quiet = false) {
     const p = this.player, run = this.run;
     const { tx, ty, far } = this.placeTarget();
-    if (run.dirt <= 0) return quiet || this.warnOnce('nodirt', 'Your dirt pouch is empty. Dig dirt to fill it (it holds 10).');
+    if (run.dirt <= 0) return quiet || this.warnOnce('nodirt', 'Your dirt pouch is empty. Dig dirt to fill it.');
     if (this.tile(tx, ty) !== T.AIR) return; // blocks never overlap anything
     const cxp = tx * TILE + 8, cyp = ty * TILE + 8;
     if (far && Math.hypot(cxp - (p.x + 5), cyp - (p.y + 7)) > TILE * 4)
@@ -1243,7 +1282,7 @@ export class Game {
   digTime(c) {
     const a = this.animal;
     const base = c === T.DIRT ? a.dig.dirt : c === T.CLAY ? (a.dig.clay ?? (this.fx.clay ? 1 : null)) : null;
-    return base ? base * this.fx.digTime : null;
+    return base ? base * this.fx.digTime * (this.items?.dig ?? 1) : null;
   }
 
   // Which way the player is pressing straight into diggable ground, if any.
@@ -1354,7 +1393,7 @@ export class Game {
         this.fire();
         p.burst--;
         p.burstCd = g.burstGap;
-        if (p.burst === 0) p.shootCd = g.rate * this.animal.rate;
+        if (p.burst === 0) p.shootCd = this.fireDelay(g);
       } else if (state.mag <= 0) p.burst = 0;
       return;
     }
@@ -1364,6 +1403,11 @@ export class Game {
       return;
     }
     if (!this.shooting || p.shootCd > 0 || p.climb || p.dodgeT > 0) return;
+    if (p.cling && g.cls !== 'pistol') {
+      // on a wall you only have a free paw for a pistol
+      this.warnOnce('wallgun', 'Only pistols can be fired while you hang on a wall.');
+      return;
+    }
     if (state.mag <= 0) {
       if ((run.ammo[run.gun] || 0) > 0) this.startReload();
       else this.outOfAmmo();
@@ -1375,7 +1419,14 @@ export class Game {
       return;
     }
     this.fire();
-    p.shootCd = g.rate * this.animal.rate;
+    p.shootCd = this.fireDelay(g);
+  }
+
+  // Seconds between shots: the gun's rate, the animal (fox is quicker), a full
+  // Standard Issue set and any items that speed up or slow down your trigger.
+  fireDelay(g) {
+    const std = this.gear?.full === 'standard' ? SET_EXTRA.standard.fireRate : 1;
+    return (g.rate * this.animal.rate) / (std * (this.items?.fireRate ?? 1));
   }
 
   startReload() {
@@ -1421,8 +1472,8 @@ export class Game {
     if (!run.infinite?.[run.gun]) run.guns[run.gun].mag--; // dev-picked guns never run dry
     const ang = this.aim + rnd(-w.spread, w.spread);
     this.bullets.push({
-      x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed,
-      dmg: w.dmg * this.fx.damage * this.gear.dmg, pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: w.color,
+      x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed * this.items.bulletSpeed, vy: Math.sin(ang) * w.speed * this.items.bulletSpeed,
+      dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage, pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: w.color,
       air: !p.onGround && !p.climb, // jumping or falling: a kill with this shot scores double
     });
     if (p.fmjArmed && !w.splash && run.fmj > 0) {
@@ -1529,7 +1580,13 @@ export class Game {
         sfx('open');
         this.addXp('engineering', 10);
         if (c.special) this.run.score++;
-        if (c.gun) {
+        if (c.special === 'golden') {
+          // golden chest: one random Item for the rest of the run
+          this.spawnPickup({ kind: 'item', id: rollItem(this.run.items) }, c.x + 7, c.y);
+          this.burst(c.x + 7, c.y + 4, '#ffd23f', 18, 120);
+          sfx('rare');
+          this.changed();
+        } else if (c.gun) {
           // practice chest: always a random gun, plus a word on what chests hold
           this.spawnPickup({ kind: 'gun', gun: GUNS[Math.floor(Math.random() * GUNS.length)].id }, c.x + 7, c.y);
           this.tip = { title: 'Chests', text: ['Open chests to find better weapons,', 'ammo, utilities (grenades) and hearts.', 'Walk over what drops out to take it.'], t: 7 };
@@ -1610,7 +1667,7 @@ export class Game {
       const ex = e.x + e.w / 2, ey = e.y + e.h;
       const dx = p.x + 5 - ex, dy = p.y + p.h - ey;
       const facing = Math.sign(dx) === e.dir || Math.abs(dx) < 24;
-      const sight = (e.alerted ? 190 : this.fx.sight) * d.sight * diff.sight;
+      const sight = (e.alerted ? 190 : this.fx.sight * this.items.sight) * d.sight * diff.sight;
       if (this.updateCover(e, dt, dx, dy, sight, diff)) {
         this.moveBody(e, dt);
         continue;
@@ -1649,7 +1706,10 @@ export class Game {
         if (!this.solidAt(ax, e.y + e.h + 2) && !this.oneWay(Math.floor(ax / TILE), Math.floor((e.y + e.h + 2) / TILE))) e.vx = 0;
       }
       this.moveBody(e, dt);
-      if (overlap(p, e)) this.hurt(d.role === 'heavy' ? 1 : 0.5);
+      if (overlap(p, e)) {
+        if (this.items.thorns && p.inv <= 0) this.damage(e, this.items.thorns, true, 0); // Porcupine Quills
+        this.hurt(d.role === 'heavy' ? 1 : 0.5);
+      }
     }
     for (const e of this.turrets) {
       if (!near(e)) continue;
@@ -1860,9 +1920,11 @@ export class Game {
       p.hp = Math.min(this.maxHp, p.hp + 1);
       this.popup('+1 heart', x, y, '#ff6b81');
       sfx('pickup');
+    } else if (item.kind === 'item') {
+      this.takeItem(item.id, x, y);
     } else if (item.kind === 'util') {
       const u = UTILITY[item.type], have = run.utility[item.type] || 0;
-      if (have >= UTIL_MAX) {
+      if (have >= this.utilMax) {
         run.scrap += 2;
         this.popup('+2 scrap', x, y, '#c9ced8');
       } else {
@@ -1951,7 +2013,7 @@ export class Game {
 
   armorChanged() {
     const before = this.gear?.full;
-    this.gear = gearStats(this.run.worn);
+    this.calcGear();
     if (this.gear.full && this.gear.full !== before) {
       const set = SETS[this.gear.full];
       this.log(`Full ${set.name} set! Set bonus: ${set.bonusText}.`, '#ffd23f');
@@ -2177,7 +2239,7 @@ export class Game {
       label: `A grenade, kind unknown (${HOSTAGE_TRADE.grenade} scrap)`,
       fn: () => {
         if (run.scrap < HOSTAGE_TRADE.grenade) return this.tradeMenu(`You need ${HOSTAGE_TRADE.grenade} scrap. These are hard to come by.`);
-        const free = UTIL_IDS.filter((id) => (run.utility[id] || 0) < UTIL_MAX);
+        const free = UTIL_IDS.filter((id) => (run.utility[id] || 0) < this.utilMax);
         if (!free.length) return this.tradeMenu('Your pockets are full of grenades already.');
         run.scrap -= HOSTAGE_TRADE.grenade;
         let id = rollUtility();
@@ -2502,13 +2564,15 @@ export class Game {
     for (const c of this.chests) {
       if (!vis(c)) continue;
       if (c.special && !c.open) {
+        const [label, col] = c.special === 'map' ? ['MAP', '#7fd8ff'] : c.special === 'golden' ? ['ITEM', '#ffe680'] : ['COMPASS', '#ffd23f'];
         ctx.globalAlpha = 0.35 + 0.2 * Math.sin(t * 4);
-        ctx.fillStyle = c.special === 'map' ? '#7fd8ff' : '#ffd23f';
+        ctx.fillStyle = col;
         ctx.fillRect(c.x - 4, c.y - 4, 22, 20);
         ctx.globalAlpha = 1;
-        drawText(ctx, c.special === 'map' ? 'MAP' : 'COMPASS', c.x + 7 - textWidth(c.special === 'map' ? 'MAP' : 'COMPASS') / 2, c.y - 12, c.special === 'map' ? '#7fd8ff' : '#ffd23f');
+        drawText(ctx, label, c.x + 7 - textWidth(label) / 2, c.y - 12, col);
       }
-      this.sprite(c.open ? S.items.chestOpen : S.items.chest, c.x - 1, c.y);
+      const gold = c.special === 'golden';
+      this.sprite(c.open ? (gold ? S.items.chestGoldOpen : S.items.chestOpen) : (gold ? S.items.chestGold : S.items.chest), c.x - 1, c.y);
     }
     for (const k of this.keys) if (!k.taken && vis(k)) this.sprite(S.items.key, k.x, k.y + Math.sin(t * 4) * 2);
 
@@ -2569,6 +2633,15 @@ export class Game {
       } else if (it.kind === 'ammo') this.sprite(S.ammo[it.gun], k.x - 1, k.y - 1 + bob);
       else if (it.kind === 'armor') this.sprite(S.armor[it.set][it.slot], k.x - 1, k.y - 1 + bob);
       else if (it.kind === 'util') this.sprite(S.items[it.type + 'Util'], k.x, k.y - 1 + bob);
+      else if (it.kind === 'item') {
+        ctx.globalAlpha = 0.35 + 0.2 * Math.sin(t * 6);
+        ctx.fillStyle = '#ffd23f';
+        ctx.fillRect(Math.round(k.x) - 3, Math.round(k.y + bob) - 3, 14, 14);
+        ctx.globalAlpha = 1;
+        this.sprite(S.items.itemOrb, k.x, k.y + bob);
+        ctx.fillStyle = ITEM[it.id].color;
+        ctx.fillRect(Math.round(k.x) + 3, Math.round(k.y + bob) + 3, 2, 2);
+      }
       else if (it.kind === 'fmj') {
         ctx.fillStyle = '#1a1220';
         ctx.fillRect(k.x + 1, k.y - 1 + bob, 5, 10);
@@ -2667,7 +2740,7 @@ export class Game {
       for (const e of this.embers) ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1);
     }
     // darkness closes in on later levels
-    const light = this.mapView ? 0 : this.theme.light;
+    const light = this.mapView ? 0 : this.theme.light * (this.items?.light ?? 1);
     if (light > 0) {
       const px = p.x + 5 - camX, py = p.y + 7 - camY;
       const g = ctx.createRadialGradient(px, py, 30, px, py, 230);
