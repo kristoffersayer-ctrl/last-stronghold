@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Stronghold</title>
+<meta name="claude:search" content="A small pixel-art side-scrolling shooter played in the browser. Pick a cat, dog, raccoon, kangaroo or fox and fight through a randomly generated human fortress, collecting tiered loot and freeing caged animals. Retro 8-bit look with a game log box and an inventory side panel, in the style of a classic platformer crossed with an old-school online RPG.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#14060f;--panel:#300a22;--edge:#5c3a2e;--hi:#8a6248;--ink:#ece2d0;--mute:#9a8a99;--gold:#ffd23f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.35 "Pixelify Sans",ui-monospace,monospace;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+header{display:flex;gap:12px;align-items:baseline;padding:10px 16px 6px;width:100%;justify-content:center}
+h1{margin:0;font-size:28px;line-height:1.05;color:var(--gold);letter-spacing:1px}
+header span{color:var(--mute)}
+.frame{display:grid;grid-template-columns:auto 250px;grid-template-rows:auto 160px;gap:6px;padding:6px;background:#1d0a16;border:3px solid var(--edge);box-shadow:inset 0 0 0 1px var(--hi)}
+.box{background:var(--panel);border:2px solid var(--edge);box-shadow:inset 0 0 0 1px #4a1d38}
+#play{padding:0;line-height:0}
+canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;background:#000}
+#side{display:flex;flex-direction:column;overflow:hidden}
+nav{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:2px solid var(--edge)}
+button{font:inherit;color:var(--ink);background:#4a1d38;border:1px solid var(--edge);padding:6px 8px;cursor:pointer;min-height:32px}
+button:hover{background:#5e2647}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+nav button{border:0;border-right:1px solid var(--edge);background:transparent;font-size:13px;padding:8px 2px}
+nav button.on{background:#4a1d38;color:var(--gold)}
+#tab-body{padding:10px;overflow:auto;flex:1}
+p{margin:0 0 4px}
+.muted{color:var(--mute)}
+.label{color:var(--gold);margin-top:10px;font-weight:600}
+.wname{font-weight:600;font-size:16px}
+.tier{font-size:13px}
+.ability{color:#9cf0a0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.slot{aspect-ratio:1;display:grid;place-items:center;background:#22081a;border:1px solid var(--c,#4a1d38);padding:0;min-height:0}
+.slot.on{outline:2px solid var(--gold)}
+.slot img{width:60%;image-rendering:pixelated}
+.detail{margin-top:10px}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.equip{display:grid;grid-template-columns:48px 1fr;gap:8px;align-items:start}
+table{border-collapse:collapse;width:100%;margin-top:6px}
+td{padding:2px 0;border-bottom:1px solid #4a1d38}
+td+td{text-align:end;color:var(--gold)}
+.keys td+td{color:var(--ink)}
+.band{list-style:none;margin:4px 0 0;padding:0}
+.band li{display:flex;gap:6px;align-items:center}
+.band img{width:24px;image-rendering:pixelated}
+#logbox{position:relative;overflow:hidden}
+#log{height:100%;overflow:auto;padding:8px 10px;font-size:14px}
+#dialog{position:absolute;inset:0;display:grid;grid-template-columns:72px 1fr;gap:10px;padding:8px 10px;overflow:auto}
+#dialog[hidden],#log[hidden]{display:none}
+#dialog .who{color:var(--gold);font-weight:600}
+#dialog ol{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px}
+#dialog button.on{border-color:var(--gold);color:var(--gold)}
+.portrait{width:72px;image-rendering:pixelated}
+.flip{transform:scaleX(-1)}
+#statusbox{display:grid;grid-template-columns:56px 1fr;gap:8px;padding:8px;align-content:start}
+#status{display:contents}
+.wide{grid-column:1/-1}
+#status .portrait{width:56px}
+.hearts{color:#ff4057}
+#touch{display:none;gap:8px;padding:10px;width:100%;justify-content:space-between}
+#touch div{display:flex;gap:8px}
+#touch button{width:56px;height:56px;font-size:18px;touch-action:none;user-select:none}
+footer{color:var(--mute);font-size:13px;padding:8px 16px 16px;text-align:center;max-width:760px}
+footer a{color:var(--gold)}
+@media (pointer:coarse){#touch{display:flex}}
+@media (max-width:759px){.frame{grid-template-columns:1fr;grid-template-rows:auto 140px auto auto}#side{min-height:260px}}
+</style>
+</head>
+<body>
+<header><h1>Last Stronghold</h1><span>a tiny pixel shooter</span></header>
+<main class="frame">
+  <section id="play" class="box"><canvas id="screen" width="480" height="272" aria-label="Game screen"></canvas></section>
+  <aside id="side" class="box">
+    <nav><button data-tab="inventory">Pack</button><button data-tab="equipment">Gear</button><button data-tab="skills">Skills</button><button data-tab="settings">Options</button></nav>
+    <div id="tab-body"></div>
+  </aside>
+  <section id="logbox" class="box"><div id="log" aria-live="polite"></div><div id="dialog" hidden></div></section>
+  <section id="statusbox" class="box"><div id="status"></div></section>
+</main>
+<div id="touch">
+  <div><button data-key="left" aria-label="Left">&lt;</button><button data-key="right" aria-label="Right">&gt;</button></div>
+  <div><button data-key="up" aria-label="Talk">Up</button><button data-key="shoot" aria-label="Shoot">Fire</button><button data-key="jump" aria-label="Jump">Jump</button><button data-key="ok" aria-label="Start">OK</button></div>
+</div>
+<footer>Arrows to move, Z to jump, X to shoot, Up to talk, Shift to dash as the fox, P to pause. Every level is new, but each has only one way through.</footer>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

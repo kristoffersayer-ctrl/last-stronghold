@@ -1,0 +1,972 @@
+import { generateLevel, H, TILE } from './levelgen.js';
+import { themeFor, zoneName } from './theme.js';
+import { ANIMALS, HOSTAGES } from './animals.js';
+import { TIERS, starterWeapon, weaponScore, guardDrops, chestDrops, makeWeapon, rollTier, salvageValue, INVENTORY_SIZE } from './loot.js';
+import {
+  makeCanvas, drawCritter, drawGuard, drawTurretBase, drawItems, tinted, drawTiles, drawBackdrop, makeSkyGradient,
+} from './art.js';
+import { drawText, drawCentered, textWidth } from './font.js';
+import { input } from './input.js';
+import { sfx, toggleMute } from './sfx.js';
+
+export const W = 480;
+export const HPX = 272;
+const GRAV = 900;
+const MAXFALL = 480;
+const SOLID = { '#': 1, '=': 1, X: 1, L: 1, B: 1 };
+const TILE_INDEX = { '=': 2, X: 3, L: 4, B: 5 };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+function buildSprites() {
+  const s = { animals: {}, hostages: {} };
+  for (const a of ANIMALS) s.animals[a.id] = [0, 1, 2, 3].map((f) => drawCritter(a.look, f, true));
+  for (const h of HOSTAGES) s.hostages[h.id] = [0, 1, 2, 3].map((f) => drawCritter(h.look, f, false));
+  s.guard = [0, 1, 2].map(drawGuard);
+  s.turret = drawTurretBase();
+  s.items = drawItems();
+  s.chips = TIERS.map((t) => tinted(s.items.chip, t.color));
+  return s;
+}
+
+function drawOrb(th) {
+  const [c, x] = makeCanvas(48, 48);
+  const disc = (cx, cy, r, col) => {
+    x.fillStyle = col;
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r) x.fillRect(cx + dx, cy + dy, 1, 1);
+  };
+  if (th.t < 0.6) {
+    x.globalAlpha = 0.25;
+    disc(24, 24, 22, th.sun);
+    x.globalAlpha = 1;
+    disc(24, 24, 15, th.sun);
+  } else {
+    disc(24, 24, 13, th.sun);
+    x.globalCompositeOperation = 'destination-out';
+    disc(30, 20, 11, '#000');
+  }
+  return c;
+}
+
+export class Game {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.state = 'title';
+    this.t = 0;
+    this.sel = 0;
+    this.sprites = buildSprites();
+    this.setTheme(1);
+    this.titleScroll = 0;
+    this.ui = null; // set by main.js; owns the log box and side panels
+  }
+
+  log(text, color) {
+    this.ui?.log(text, color);
+  }
+
+  changed() {
+    if (this.ui) this.ui.dirty = true;
+  }
+
+  setDialog(d) {
+    this.dialog = d;
+    if (d && d.speak) this.log(`${this.hostage.data.name}: ${d.text}`, '#ffe9a8');
+    this.ui?.showDialog(d);
+  }
+
+  // ------------------------------------------------------------ setup
+
+  setTheme(level) {
+    this.theme = themeFor(level);
+    this.tiles = drawTiles(this.theme);
+    this.backdrop = drawBackdrop(this.theme);
+    this.sky = makeSkyGradient(this.ctx, this.theme);
+    this.orb = drawOrb(this.theme);
+  }
+
+  get animal() {
+    return ANIMALS[this.run.animal];
+  }
+
+  get luck() {
+    return this.animal.luck + this.run.companions.length * 0.5;
+  }
+
+  newRun(animalIdx) {
+    this.run = {
+      animal: animalIdx, lives: 3, scrap: 0, weapon: starterWeapon(), inventory: [], level: 1, companions: [],
+      seed: (Math.random() * 1e9) >>> 0,
+    };
+    this.startLevel(1);
+  }
+
+  startLevel(n) {
+    const run = this.run;
+    run.level = n;
+    this.setTheme(n);
+    const lvl = generateLevel((run.seed + n * 7919) >>> 0, n);
+    this.lvl = lvl;
+    this.grid = lvl.tiles.map((r) => r.split(''));
+    this.worldW = lvl.width * TILE;
+    this.guards = [];
+    this.turrets = [];
+    this.chests = [];
+    this.keys = [];
+    this.flags = [];
+    this.bullets = [];
+    this.pickups = [];
+    this.popups = [];
+    this.particles = [];
+    this.keysHeld = new Set();
+    this.openedGates = new Set();
+    this.kills = 0;
+    this.found = 0;
+    for (const e of lvl.entities) {
+      const px = e.x * TILE, foot = (e.y + 1) * TILE;
+      switch (e.type) {
+        case 'P': this.spawn = { x: px + 3, y: foot - 14 }; break;
+        case 'G': this.guards.push({ x: px + 3, y: foot - 16, w: 10, h: 16, vx: 0, vy: 0, dir: -1, hp: 2.5 + n * 0.5, cd: 0.6, flash: 0, aim: 0 }); break;
+        case 'T': this.turrets.push({ x: px + 1, y: foot - 12, w: 14, h: 12, hp: 4 + n, cd: 1.5, ang: Math.PI, flash: 0 }); break;
+        case 'C': this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false }); break;
+        case 'K': this.keys.push({ x: px + 3, y: foot - 10, w: 11, h: 7, id: e.id, taken: false }); break;
+        case 'F': this.flags.push({ x: px + 4, y: foot - 20, w: 8, h: 20, up: false }); break;
+        case 'E': this.door = { x: px, y: foot - 32, w: 16, h: 32 }; break;
+        case 'H': {
+          const data = HOSTAGES[(n - 1) % HOSTAGES.length];
+          const freed = run.companions.includes(data.id);
+          this.hostage = { x: px - 4, y: foot - 22, w: 24, h: 22, data, state: freed ? 'gone' : 'caged', quest: null, talk: 0 };
+          break;
+        }
+      }
+    }
+    this.questNeed = Math.min(3, this.guards.length);
+    const a = this.animal;
+    this.player = {
+      x: this.spawn.x, y: this.spawn.y, w: 10, h: 14, vx: 0, vy: 0, face: 1, onGround: false,
+      hp: a.hp, inv: 0, coyote: 0, jumpBuf: 0, airJumps: 0, dashT: 0, dashCd: 0, shootCd: 0,
+    };
+    this.checkpoint = { ...this.spawn };
+    this.followers = run.companions.map((id, i) => ({ id, x: this.spawn.x - 16 * (i + 1), y: this.spawn.y }));
+    this.embers = Array.from({ length: Math.round(40 * this.theme.t) }, () => ({ x: rnd(0, W), y: rnd(0, HPX), v: rnd(8, 25) }));
+    this.cam = 0;
+    this.shake = 0;
+    this.dialog = null;
+    this.paused = false;
+    this.state = 'play';
+    this.banner = { text: `Level ${n}`, sub: zoneName(n), t: 2.6 };
+    this.log(`Level ${n}: ${zoneName(n)}. ${n === 1 ? 'The outer walls are breached. Find the exit.' : 'It grows darker.'}`, '#ffd23f');
+    this.ui?.showDialog(null);
+    this.changed();
+  }
+
+  snapshot() {
+    return this.run && ['play', 'clear', 'dead'].includes(this.state) ? { run: this.run } : {};
+  }
+
+  restore(data) {
+    this.run = { inventory: [], ...data.run };
+    this.sel = data.run.animal;
+    this.startLevel(data.run.level);
+  }
+
+  // ------------------------------------------------------------ world
+
+  solid(tx, ty) {
+    if (ty < 0) return true;
+    if (ty >= H) return false;
+    if (tx < 0 || tx >= this.lvl.width) return true;
+    return !!SOLID[this.grid[ty][tx]];
+  }
+
+  solidAt(px, py) {
+    return this.solid(Math.floor(px / TILE), Math.floor(py / TILE));
+  }
+
+  moveBody(b, dt) {
+    b.hitWall = 0;
+    b.x += b.vx * dt;
+    const y0 = Math.floor(b.y / TILE), y1 = Math.floor((b.y + b.h - 0.01) / TILE);
+    if (b.vx > 0) {
+      const tx = Math.floor((b.x + b.w) / TILE);
+      for (let ty = y0; ty <= y1; ty++)
+        if (this.solid(tx, ty)) { b.x = tx * TILE - b.w - 0.001; b.vx = 0; b.hitWall = 1; break; }
+    } else if (b.vx < 0) {
+      const tx = Math.floor(b.x / TILE);
+      for (let ty = y0; ty <= y1; ty++)
+        if (this.solid(tx, ty)) { b.x = (tx + 1) * TILE; b.vx = 0; b.hitWall = -1; break; }
+    }
+    b.y += b.vy * dt;
+    b.onGround = false;
+    const x0 = Math.floor(b.x / TILE), x1 = Math.floor((b.x + b.w - 0.01) / TILE);
+    if (b.vy > 0) {
+      const ty = Math.floor((b.y + b.h) / TILE);
+      for (let tx = x0; tx <= x1; tx++)
+        if (this.solid(tx, ty)) { b.y = ty * TILE - b.h; b.vy = 0; b.onGround = true; break; }
+    } else if (b.vy < 0) {
+      const ty = Math.floor(b.y / TILE);
+      for (let tx = x0; tx <= x1; tx++)
+        if (this.solid(tx, ty)) { b.y = (ty + 1) * TILE; b.vy = 0; break; }
+    }
+  }
+
+  los(a, b) {
+    const ax = a.x + a.w / 2, ay = a.y + 5, bx = b.x + b.w / 2, by = b.y + 5;
+    for (let i = 1; i < 16; i++) if (this.solidAt(ax + ((bx - ax) * i) / 16, ay + ((by - ay) * i) / 16)) return false;
+    return true;
+  }
+
+  popup(text, x, y, color = '#fff') {
+    this.popups.push({ text, x, y, color, t: 1.2 });
+  }
+
+  burst(x, y, color, n = 8, speed = 90) {
+    for (let i = 0; i < n; i++) {
+      const a = rnd(0, Math.PI * 2), v = rnd(speed * 0.3, speed);
+      this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, t: rnd(0.3, 0.7), color });
+    }
+  }
+
+  // ------------------------------------------------------------ update
+
+  update(dt) {
+    this.t += dt;
+    if (input.hit('mute')) toggleMute();
+    switch (this.state) {
+      case 'title':
+        this.titleScroll += dt * 20;
+        if (input.confirm() || input.hit('ok')) { this.state = 'select'; sfx('select'); }
+        break;
+      case 'select':
+        if (input.hit('left')) { this.sel = (this.sel + ANIMALS.length - 1) % ANIMALS.length; sfx('select'); }
+        if (input.hit('right')) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); }
+        if (input.confirm()) { sfx('door'); this.newRun(this.sel); }
+        if (input.hit('back')) this.state = 'title';
+        break;
+      case 'play':
+        if (input.hit('pause') || (input.hit('back') && !this.dialog)) this.paused = !this.paused;
+        if (this.paused) break;
+        if (this.dialog) this.updateDialog();
+        else this.updatePlay(dt);
+        break;
+      case 'clear':
+        this.timer += dt;
+        this.updateFx(dt);
+        if (this.timer > 0.8 && input.confirm()) this.startLevel(this.run.level + 1);
+        break;
+      case 'dead':
+        this.timer += dt;
+        this.updateFx(dt);
+        if (this.timer > 1.8) {
+          if (this.run.lives > 0) this.startLevel(this.run.level);
+          else { this.state = 'over'; this.timer = 0; }
+        }
+        break;
+      case 'over':
+        this.timer += dt;
+        if (this.timer > 0.8 && input.confirm()) this.state = 'title';
+        break;
+    }
+  }
+
+  updatePlay(dt) {
+    const p = this.player, a = this.animal;
+    const dir = (input.down('right') ? 1 : 0) - (input.down('left') ? 1 : 0);
+
+    if (a.id === 'fox' && input.hit('dash') && p.dashCd <= 0) {
+      p.dashT = 0.14;
+      p.dashCd = 0.8;
+      sfx('jump');
+    }
+    p.dashCd -= dt;
+    if (p.dashT > 0) {
+      p.dashT -= dt;
+      p.vx = p.face * 360;
+      p.vy = 0;
+      if (Math.random() < 0.6) this.particles.push({ x: p.x + 5, y: p.y + rnd(2, 12), vx: 0, vy: 0, t: 0.25, color: a.look.fur });
+    } else {
+      p.vx += (dir * a.speed - p.vx) * Math.min(1, dt * 18);
+      if (dir) p.face = dir;
+    }
+
+    p.jumpBuf = input.hit('jump') ? 0.12 : p.jumpBuf - dt;
+    p.coyote = p.onGround ? 0.09 : p.coyote - dt;
+    if (p.onGround) p.airJumps = a.id === 'cat' ? 1 : 0;
+    if (p.jumpBuf > 0) {
+      if (p.coyote > 0) {
+        p.vy = -a.jump;
+        p.coyote = 0;
+        p.jumpBuf = 0;
+        sfx('jump');
+      } else if (p.airJumps > 0 && input.hit('jump')) {
+        p.vy = -a.jump * 0.9;
+        p.airJumps--;
+        p.jumpBuf = 0;
+        sfx('jump');
+        this.burst(p.x + 5, p.y + 14, '#ffffff', 5, 40);
+      }
+    }
+    if (!input.down('jump') && p.vy < -140) p.vy = -140;
+    if (p.dashT <= 0) p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
+    this.moveBody(p, dt);
+
+    p.shootCd -= dt;
+    if (input.down('shoot') && p.shootCd <= 0) this.fire();
+    p.inv -= dt;
+
+    if (p.y > H * TILE + 40) this.hurt(1, true);
+
+    this.updateInteractions();
+    this.updateEnemies(dt);
+    this.updateFx(dt);
+
+    // companions trail behind
+    this.followers.forEach((f, i) => {
+      const tx = p.x - p.face * 16 * (i + 1), ty = p.y - 10;
+      f.vx = (tx - f.x) * 5;
+      f.x += f.vx * dt;
+      f.y += (ty - f.y) * Math.min(1, dt * 5);
+      f.face = p.face;
+    });
+
+    const target = p.x + p.w / 2 - W / 2 + p.face * 30;
+    this.cam += (target - this.cam) * Math.min(1, dt * 6);
+    this.cam = Math.max(0, Math.min(this.worldW - W, this.cam));
+    if (this.banner) this.banner.t -= dt;
+  }
+
+  fire() {
+    const p = this.player, w = this.run.weapon;
+    p.shootCd = w.rate * this.animal.rate;
+    for (let i = 0; i < w.shots; i++) {
+      const ang = (i - (w.shots - 1) / 2) * 0.12;
+      this.bullets.push({
+        x: p.x + p.w / 2 + p.face * 10, y: p.y + 5, vx: Math.cos(ang) * w.speed * p.face, vy: Math.sin(ang) * w.speed,
+        dmg: w.dmg, pierce: w.pierce, friendly: true, t: 0.9, hit: new Set(), color: TIERS[w.tier].color,
+      });
+    }
+    sfx('shoot');
+  }
+
+  hurt(amount, fell = false) {
+    const p = this.player;
+    if (!fell && p.inv > 0) return;
+    p.hp -= amount;
+    p.inv = 1;
+    this.shake = 0.2;
+    sfx('hurt');
+    if (fell) {
+      p.x = this.checkpoint.x;
+      p.y = this.checkpoint.y;
+      p.vx = p.vy = 0;
+    } else {
+      p.vy = -160;
+      p.vx = -p.face * 120;
+    }
+    if (p.hp <= 0) {
+      this.run.lives -= 1;
+      this.burst(p.x + 5, p.y + 7, this.animal.look.fur, 20, 140);
+      this.state = 'dead';
+      this.timer = 0;
+      this.log(this.run.lives > 0 ? `You were knocked down. ${this.run.lives} lives left.` : 'You have no lives left.', '#ff6b6b');
+    }
+    this.changed();
+  }
+
+  updateInteractions() {
+    const p = this.player;
+    for (const k of this.keys)
+      if (!k.taken && overlap(p, k)) {
+        k.taken = true;
+        this.keysHeld.add(k.id);
+        this.popup('Key found!', k.x + 5, k.y - 6, '#ffd23f');
+        this.log('You found a gate key. Somewhere a locked gate is waiting.', '#ffd23f');
+        this.changed();
+        sfx('rare');
+      }
+    for (const g of this.lvl.gates) {
+      if (!this.keysHeld.has(g.id) || this.openedGates.has(g.id)) continue;
+      const gx = g.x * TILE + 8;
+      if (Math.abs(p.x + p.w / 2 - gx) < 20 && p.y + p.h > g.y0 * TILE && p.y < (g.y1 + 1) * TILE) {
+        this.openedGates.add(g.id);
+        for (let y = g.y0; y <= g.y1; y++) {
+          this.grid[y][g.x] = '.';
+          this.burst(gx, y * TILE + 8, '#ffb030', 3, 60);
+        }
+        this.popup('Gate unlocked', gx, p.y - 8, '#ffd23f');
+        this.log('The key turns. The gate grinds open.', '#ffd23f');
+        this.changed();
+        sfx('open');
+      }
+    }
+    for (const c of this.chests)
+      if (!c.open && overlap(p, c)) {
+        c.open = true;
+        sfx('open');
+        this.log('You open the chest.');
+        for (const item of chestDrops(this.luck, this.run.level)) this.spawnPickup(item, c.x + 7, c.y);
+      }
+    for (const f of this.flags)
+      if (!f.up && overlap(p, f)) {
+        f.up = true;
+        this.checkpoint = { x: f.x, y: f.y + 6 };
+        this.popup('Checkpoint', f.x + 4, f.y - 6, '#9cf0a0');
+        this.log('Checkpoint reached. If you fall, you will return here.', '#9cf0a0');
+        sfx('pickup');
+      }
+    const h = this.hostage;
+    this.nearHostage = h && h.state === 'caged' && Math.abs(p.x + 5 - (h.x + 12)) < 26 && Math.abs(p.y - h.y - 8) < 24;
+    if (this.nearHostage && input.hit('up')) this.openDialog();
+    if (this.door && overlap(p, this.door)) {
+      this.state = 'clear';
+      this.timer = 0;
+      sfx('door');
+      this.log(`Level ${this.run.level} cleared. Enemies defeated: ${this.kills}.`, '#ffd23f');
+    }
+  }
+
+  updateEnemies(dt) {
+    const p = this.player, lv = this.run.level;
+    for (const e of this.guards) {
+      e.flash -= dt;
+      e.aim -= dt;
+      e.vy = Math.min(MAXFALL, e.vy + GRAV * dt);
+      const dx = p.x - e.x, dy = p.y + p.h - (e.y + e.h);
+      if (Math.abs(dx) < 170 && Math.abs(dy) < 40 && this.los(e, p)) {
+        e.dir = Math.sign(dx) || 1;
+        e.vx = 0;
+        e.cd -= dt;
+        if (e.cd <= 0) {
+          e.cd = Math.max(0.8, 1.6 - 0.08 * lv);
+          e.aim = 0.25;
+          this.bullets.push({ x: e.x + 5 + e.dir * 11, y: e.y + 4, vx: e.dir * 140, vy: 0, friendly: false, t: 2.2 });
+          sfx('enemyShoot');
+        }
+      } else {
+        e.cd = Math.max(e.cd, 0.4);
+        e.vx = e.dir * 30;
+        const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
+        if (e.hitWall || (e.onGround && !this.solidAt(ax, e.y + e.h + 2))) e.dir *= -1;
+      }
+      this.moveBody(e, dt);
+      if (overlap(p, e)) this.hurt(1);
+    }
+    for (const e of this.turrets) {
+      e.flash -= dt;
+      const cx = p.x + 5 - (e.x + 7), cy = p.y + 7 - (e.y + 3);
+      if (Math.hypot(cx, cy) < 210 && this.los(e, p)) {
+        let d = Math.atan2(cy, cx) - e.ang;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        e.ang += d * Math.min(1, dt * 4);
+        e.cd -= dt;
+        if (e.cd <= 0) {
+          e.cd = Math.max(1.2, 2.2 - 0.1 * lv);
+          this.bullets.push({ x: e.x + 7 + Math.cos(e.ang) * 9, y: e.y + 3 + Math.sin(e.ang) * 9, vx: Math.cos(e.ang) * 120, vy: Math.sin(e.ang) * 120, friendly: false, t: 3 });
+          sfx('enemyShoot');
+        }
+      }
+    }
+  }
+
+  damage(e, dmg, isGuard) {
+    e.hp -= dmg;
+    e.flash = 0.08;
+    sfx('hit');
+    if (e.hp > 0) return;
+    const list = isGuard ? this.guards : this.turrets;
+    list.splice(list.indexOf(e), 1);
+    this.burst(e.x + e.w / 2, e.y + e.h / 2, isGuard ? '#7f8fa8' : '#ffb030', 14, 120);
+    this.kills++;
+    const drops = isGuard
+      ? guardDrops(this.luck, this.run.level)
+      : [{ kind: 'scrap', amount: 2 + Math.floor(Math.random() * 2) }, ...(Math.random() < 0.3 ? [{ kind: 'weapon', weapon: makeWeapon(rollTier({ luck: this.luck, level: this.run.level })) }] : [])];
+    for (const d of drops) this.spawnPickup(d, e.x + e.w / 2, e.y);
+    const h = this.hostage;
+    if (isGuard && h && h.quest && h.state === 'caged' && h.quest.got < h.quest.need) {
+      h.quest.got++;
+      this.popup(`Job ${h.quest.got}/${h.quest.need}`, e.x + 5, e.y - 12, '#9cf0a0');
+      if (h.quest.got === h.quest.need) this.log(`Job done. Go back to ${h.data.name}.`, '#9cf0a0');
+      this.changed();
+    }
+  }
+
+  spawnPickup(item, x, y) {
+    this.pickups.push({ item, x: x - 4, y: y - 4, w: 8, h: 8, vx: rnd(-50, 50), vy: rnd(-200, -140), delay: 0.35 });
+  }
+
+  collect(item, x, y) {
+    const run = this.run, p = this.player;
+    if (item.kind === 'scrap') {
+      run.scrap += item.amount;
+      this.changed();
+      this.popup(`+${item.amount} scrap`, x, y, '#c9ced8');
+      sfx('pickup');
+    } else if (item.kind === 'heart') {
+      p.hp = Math.min(this.animal.hp, p.hp + 1);
+      this.popup('+1 heart', x, y, '#ff6b81');
+      sfx('pickup');
+    } else {
+      const w = item.weapon, tier = TIERS[w.tier];
+      this.found++;
+      this.popup(`${tier.name}: ${w.name}`, x, y - 8, tier.color);
+      if (weaponScore(w) > weaponScore(run.weapon)) {
+        this.stash(run.weapon);
+        run.weapon = w;
+        this.log(`You found a ${tier.name} ${w.name} and equip it.`, tier.color);
+      } else if (this.stash(w)) {
+        this.log(`You found a ${tier.name} ${w.name}. It goes in your pack.`, tier.color);
+      }
+      sfx(w.tier >= 2 ? 'rare' : 'pickup');
+      if (w.tier >= 2) this.burst(x, y, tier.color, 16, 110);
+    }
+    this.changed();
+  }
+
+  // Put a weapon in the pack; salvage it for scrap if the pack is full.
+  stash(w) {
+    if (this.run.inventory.length < INVENTORY_SIZE) {
+      this.run.inventory.push(w);
+      return true;
+    }
+    const s = salvageValue(w);
+    this.run.scrap += s;
+    this.log(`Your pack is full. The ${w.name} is salvaged for ${s} scrap.`, '#c9ced8');
+    return false;
+  }
+
+  equipFromPack(i) {
+    const run = this.run, w = run.inventory[i];
+    if (!w) return;
+    run.inventory[i] = run.weapon;
+    run.weapon = w;
+    this.log(`You equip the ${w.name}.`, TIERS[w.tier].color);
+    sfx('select');
+    this.changed();
+  }
+
+  salvage(i) {
+    const run = this.run, w = run.inventory[i];
+    if (!w) return;
+    run.inventory.splice(i, 1);
+    const s = salvageValue(w);
+    run.scrap += s;
+    this.log(`You salvage the ${w.name} for ${s} scrap.`, '#c9ced8');
+    sfx('pickup');
+    this.changed();
+  }
+
+  chooseOption(i) {
+    if (!this.dialog || !this.dialog.options[i]) return;
+    sfx('select');
+    this.dialog.options[i].fn();
+  }
+
+  updateFx(dt) {
+    const p = this.player;
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const b = this.bullets[i];
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.t -= dt;
+      let dead = b.t <= 0 || this.solidAt(b.x, b.y);
+      if (!dead && b.friendly) {
+        for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
+          for (const e of [...list])
+            if (!b.hit.has(e) && b.x > e.x - 2 && b.x < e.x + e.w + 2 && b.y > e.y - 2 && b.y < e.y + e.h + 2) {
+              b.hit.add(e);
+              this.damage(e, b.dmg, isGuard);
+              if (!b.pierce) dead = true;
+            }
+      } else if (!dead && this.state === 'play' && b.x > p.x && b.x < p.x + p.w && b.y > p.y && b.y < p.y + p.h) {
+        this.hurt(1);
+        dead = true;
+      }
+      if (dead) {
+        if (b.t > 0) this.burst(b.x, b.y, b.friendly ? b.color : '#ff5a4a', 3, 50);
+        this.bullets.splice(i, 1);
+      }
+    }
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const k = this.pickups[i];
+      k.vy = Math.min(MAXFALL, k.vy + GRAV * dt);
+      this.moveBody(k, dt);
+      if (k.onGround) k.vx *= 0.85;
+      k.delay -= dt;
+      if (k.y > H * TILE + 20) this.pickups.splice(i, 1);
+      else if (k.delay <= 0 && this.state === 'play' && overlap(p, k)) {
+        this.pickups.splice(i, 1);
+        this.collect(k.item, k.x + 4, k.y);
+      }
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const q = this.particles[i];
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      q.vy += 300 * dt;
+      if ((q.t -= dt) <= 0) this.particles.splice(i, 1);
+    }
+    for (let i = this.popups.length - 1; i >= 0; i--) {
+      const q = this.popups[i];
+      q.y -= 18 * dt;
+      if ((q.t -= dt) <= 0) this.popups.splice(i, 1);
+    }
+    for (const e of this.embers) {
+      e.y -= e.v * dt;
+      e.x += Math.sin(this.t + e.v) * 6 * dt;
+      if (e.y < -2) { e.y = HPX + 2; e.x = rnd(0, W); }
+    }
+    this.shake = Math.max(0, this.shake - dt);
+  }
+
+  // ------------------------------------------------------------ dialog
+
+  openDialog() {
+    sfx('select');
+    this.menu();
+  }
+
+  say(text) {
+    this.setDialog({ text, speak: true, options: [{ label: 'Back', fn: () => this.menu() }], sel: 0 });
+  }
+
+  menu() {
+    const h = this.hostage, d = h.data, run = this.run;
+    const opts = [{ label: 'Talk', fn: () => this.say(d.lines[h.talk++ % d.lines.length]) }];
+    opts.push({
+      label: 'Trade 10 scrap for loot',
+      fn: () => {
+        if (run.scrap < 10) return this.say('You need 10 scrap. The guards carry plenty of it.');
+        run.scrap -= 10;
+        this.changed();
+        this.spawnPickup({ kind: 'weapon', weapon: makeWeapon(rollTier({ luck: this.luck, level: run.level, minTier: 1 })) }, h.x + 12, h.y);
+        this.say('A fair trade. I hid that from the guards for years.');
+      },
+    });
+    if (!h.quest) {
+      opts.push({
+        label: 'Ask for a job',
+        fn: () => {
+          h.quest = { need: this.questNeed, got: 0 };
+          this.say(this.questNeed
+            ? `Take down ${this.questNeed} guards in this level. Come back and I will give you my best find, and you can bust me out.`
+            : 'The guards fled already. Just get me out of here!');
+        },
+      });
+    } else if (h.quest.got < h.quest.need) {
+      opts.push({ label: `Job: ${h.quest.got}/${h.quest.need} guards`, fn: () => this.say('Still guards out there. I can hear their boots.') });
+    } else {
+      opts.push({
+        label: 'Free them and recruit',
+        fn: () => {
+          h.state = 'free';
+          run.companions.push(d.id);
+          this.followers.push({ id: d.id, x: h.x + 4, y: h.y });
+          this.player.hp = this.animal.hp;
+          this.changed();
+          this.spawnPickup({ kind: 'weapon', weapon: makeWeapon(rollTier({ luck: this.luck, level: run.level, minTier: 2 })) }, h.x + 12, h.y);
+          this.burst(h.x + 12, h.y + 10, '#ffd23f', 20, 120);
+          sfx('rare');
+          this.say(`${d.name} joins your band! Your luck improves and your hearts are restored.`);
+        },
+      });
+    }
+    opts.push({ label: 'Leave', fn: () => this.setDialog(null) });
+    const greet = h.quest
+      ? 'Any luck out there?'
+      : `Psst! Over here! I'm ${d.name} the ${d.kind}. They have kept me in this cage for years.`;
+    this.setDialog({ text: greet, speak: !h.greeted, options: opts, sel: 0 });
+    h.greeted = true;
+  }
+
+  updateDialog() {
+    const d = this.dialog;
+    const n = d.options.length;
+    if (input.hit('up') || input.hit('down')) {
+      d.sel = (d.sel + (input.hit('up') ? n - 1 : 1)) % n;
+      this.ui?.showDialog(d);
+    }
+    if (input.hit('back')) this.setDialog(null);
+    else if (input.confirm()) this.chooseOption(d.sel);
+  }
+
+  // ------------------------------------------------------------ draw
+
+  draw() {
+    const ctx = this.ctx;
+    ctx.save();
+    if (this.state === 'title') this.drawTitle();
+    else if (this.state === 'select') this.drawSelect();
+    else if (this.state === 'over') this.drawOver();
+    else {
+      this.drawWorld();
+      this.drawHud();
+      if (this.state === 'clear') this.drawClear();
+      if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [`${this.run.lives} lives left`] : []);
+      if (this.paused) this.panel('Paused', ['P or Esc to resume', 'M to mute']);
+    }
+    ctx.restore();
+  }
+
+  drawBackground(scroll) {
+    const ctx = this.ctx, th = this.theme;
+    ctx.fillStyle = this.sky;
+    ctx.fillRect(0, 0, W, HPX);
+    ctx.drawImage(this.orb, 360, 24);
+    const far = -Math.round((scroll * 0.15) % W), mid = -Math.round((scroll * 0.4) % W);
+    ctx.drawImage(this.backdrop.far, far, 0);
+    ctx.drawImage(this.backdrop.far, far + W, 0);
+    ctx.drawImage(this.backdrop.mid, mid, 0);
+    ctx.drawImage(this.backdrop.mid, mid + W, 0);
+    if (th.t > 0.25 && this.embers) {
+      ctx.fillStyle = '#ff8a3d';
+      for (const e of this.embers) ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1);
+    }
+  }
+
+  sprite(img, x, y, flip = false, scale = 1) {
+    const ctx = this.ctx;
+    x = Math.round(x);
+    y = Math.round(y);
+    if (!flip) return ctx.drawImage(img, x, y, img.width * scale, img.height * scale);
+    ctx.save();
+    ctx.translate(x + img.width * scale, y);
+    ctx.scale(-1, 1);
+    ctx.drawImage(img, 0, 0, img.width * scale, img.height * scale);
+    ctx.restore();
+  }
+
+  drawWorld() {
+    const ctx = this.ctx, S = this.sprites, p = this.player, t = this.t;
+    let cam = Math.round(this.cam);
+    const sx = this.shake > 0 ? Math.round(rnd(-2, 2)) : 0;
+    this.drawBackground(cam);
+    ctx.save();
+    ctx.translate(-cam + sx, 0);
+
+    // back wall of the hand-made cell block
+    const hx = this.lvl.rooms.hostage * TILE;
+    ctx.fillStyle = this.theme.brickDk;
+    ctx.fillRect(hx + 3 * TILE, 4 * TILE, 18 * TILE, 10 * TILE);
+    ctx.fillStyle = this.theme.window;
+    for (let i = 0; i < 4; i++) ctx.fillRect(hx + (5 + i * 4) * TILE, 6 * TILE, 8, 14);
+
+    const c0 = Math.max(0, Math.floor(cam / TILE)), c1 = Math.min(this.lvl.width - 1, c0 + W / TILE + 1);
+    for (let y = 0; y < H; y++)
+      for (let x = c0; x <= c1; x++) {
+        const ch = this.grid[y][x];
+        if (!SOLID[ch]) continue;
+        const idx = ch === '#' ? (y > 0 && this.grid[y - 1][x] === '#' ? 1 : 0) : TILE_INDEX[ch];
+        ctx.drawImage(this.tiles[idx], x * TILE, y * TILE);
+      }
+
+    const vis = (o) => o.x + 40 > cam && o.x - 40 < cam + W;
+    if (this.door) {
+      const d = this.door;
+      ctx.fillStyle = '#1a1220';
+      ctx.fillRect(d.x - 2, d.y - 2, 20, 34);
+      ctx.fillStyle = `rgba(255,210,63,${0.5 + 0.3 * Math.sin(t * 4)})`;
+      ctx.fillRect(d.x + 1, d.y + 2, 14, 30);
+      ctx.fillStyle = '#ffd23f';
+      ctx.fillRect(d.x + 3, d.y + 6, 10, 26);
+      drawText(ctx, 'EXIT', d.x - 1, d.y - 10, '#ffd23f');
+    }
+    for (const f of this.flags) {
+      ctx.fillStyle = '#c9ced8';
+      ctx.fillRect(f.x, f.y, 1, 20);
+      ctx.fillStyle = f.up ? '#5fd35f' : '#8a5a5a';
+      const fy = f.up ? f.y : f.y + 12;
+      ctx.fillRect(f.x + 1, fy, 7, 5);
+    }
+    for (const c of this.chests) if (vis(c)) this.sprite(c.open ? S.items.chestOpen : S.items.chest, c.x - 1, c.y);
+    for (const k of this.keys) if (!k.taken) this.sprite(S.items.key, k.x, k.y + Math.sin(t * 4) * 2);
+
+    const h = this.hostage;
+    if (h && vis(h)) {
+      if (h.state === 'caged') this.sprite(S.hostages[h.data.id][0], h.x, h.y - 2 + (Math.sin(t * 2) > 0.9 ? -1 : 0), true);
+      ctx.fillStyle = this.theme.metal;
+      ctx.fillRect(h.x - 2, h.y - 4, 28, 2);
+      ctx.fillRect(h.x - 2, h.y + 20, 28, 2);
+      const bars = h.state === 'caged' ? [0, 6, 12, 18, 24] : [0, 24];
+      for (const bx of bars) ctx.fillRect(h.x - 2 + bx, h.y - 4, 2, 26);
+      if (this.nearHostage) drawText(ctx, 'UP: TALK', h.x - 4, h.y - 14, '#ffffff');
+      else if (h.state === 'caged' && !h.quest) drawText(ctx, '!', h.x + 11, h.y - 12 + Math.sin(t * 5) * 2, '#ffd23f');
+    }
+
+    for (const e of this.turrets) {
+      if (!vis(e)) continue;
+      ctx.save();
+      ctx.translate(e.x + 7, e.y + 4);
+      ctx.rotate(e.ang);
+      ctx.fillStyle = '#2b2e36';
+      ctx.fillRect(0, -2, 11, 4);
+      ctx.restore();
+      this.sprite(S.turret, e.x - 1, e.y);
+      if (e.flash > 0) { ctx.fillStyle = '#fff'; ctx.fillRect(e.x, e.y + 5, 14, 6); }
+    }
+    for (const e of this.guards) {
+      if (!vis(e)) continue;
+      const fr = e.aim > 0 ? 2 : Math.abs(e.vx) > 1 ? Math.floor(t * 6) % 2 : 0;
+      if (e.flash > 0) ctx.globalAlpha = 0.5;
+      this.sprite(S.guard[fr], e.x + 5 - 12, e.y + e.h - 24, e.dir < 0);
+      ctx.globalAlpha = 1;
+    }
+    for (const k of this.pickups) {
+      const it = k.item, bob = k.onGround ? Math.sin(t * 5 + k.x) : 0;
+      const img = it.kind === 'scrap' ? S.items.scrap : it.kind === 'heart' ? S.items.heart : S.chips[it.weapon.tier];
+      if (it.kind === 'weapon' && it.weapon.tier >= 2) {
+        ctx.fillStyle = TIERS[it.weapon.tier].color;
+        ctx.globalAlpha = 0.3 + 0.2 * Math.sin(t * 6);
+        ctx.fillRect(k.x - 3, k.y - 3 + bob, 14, 14);
+        ctx.globalAlpha = 1;
+      }
+      this.sprite(img, k.x - 1, k.y - 1 + bob);
+    }
+    this.followers.forEach((f, i) => {
+      const fr = Math.abs(f.vx) > 10 ? 1 + (Math.floor(t * 8 + i) % 2) : 0;
+      this.sprite(S.hostages[f.id][fr], f.x + 5 - 12, f.y + Math.sin(t * 3 + i) * 2, f.face < 0);
+    });
+    if (this.state !== 'dead' && !(p.inv > 0 && Math.floor(t * 20) % 2)) {
+      const fr = !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
+      this.sprite(S.animals[this.animal.id][fr], p.x + 5 - 12, p.y + p.h - 24, p.face < 0);
+    }
+    for (const b of this.bullets) {
+      ctx.fillStyle = b.friendly ? b.color : '#ff5a4a';
+      ctx.fillRect(Math.round(b.x) - 2, Math.round(b.y) - 1, 4, 2);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(Math.round(b.x) - 1, Math.round(b.y) - 1, 2, 1);
+    }
+    for (const q of this.particles) {
+      ctx.fillStyle = q.color;
+      ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
+    }
+    for (const q of this.popups) drawCentered(ctx, q.text, q.x, q.y, q.color);
+    ctx.restore();
+
+    // darkness closes in on later levels
+    const light = this.theme.light;
+    if (light > 0) {
+      const px = p.x + 5 - cam, py = p.y + 7;
+      const g = ctx.createRadialGradient(px, py, 30, px, py, 230);
+      g.addColorStop(0, 'rgba(8,4,14,0)');
+      g.addColorStop(1, `rgba(8,4,14,${light})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, HPX);
+    }
+  }
+
+  drawHud() {
+    const ctx = this.ctx, S = this.sprites, p = this.player, run = this.run;
+    ctx.fillStyle = 'rgba(20,12,28,0.55)';
+    ctx.fillRect(0, 0, W, 16);
+    for (let i = 0; i < this.animal.hp; i++) ctx.drawImage(i < p.hp ? S.items.heart : S.items.heartEmpty, 4 + i * 10, 4);
+    let x = 8 + this.animal.hp * 10;
+    drawText(ctx, `x${run.lives}`, x, 6, '#ffffff');
+    x += 18;
+    ctx.drawImage(S.items.scrap, x, 4);
+    drawText(ctx, String(run.scrap), x + 12, 6, '#c9ced8');
+    x += 30;
+    if (this.keysHeld.size > this.openedGates.size) ctx.drawImage(S.items.key, x, 5);
+    drawCentered(ctx, `Level ${run.level}`, W / 2, 6, '#ffffff');
+    const w = run.weapon;
+    ctx.drawImage(S.chips[w.tier], W - 14 - textWidth(w.name), 3);
+    drawText(ctx, w.name, W - 4 - textWidth(w.name), 6, TIERS[w.tier].color);
+    const h = this.hostage;
+    if (h && h.quest && h.state === 'caged') {
+      const done = h.quest.got >= h.quest.need;
+      drawText(ctx, done ? `Job done: return to ${h.data.name}` : `Job: ${h.quest.got}/${h.quest.need} guards`, 4, 20, done ? '#ffd23f' : '#9cf0a0');
+    }
+    if (this.banner && this.banner.t > 0) {
+      const a = Math.min(1, this.banner.t);
+      ctx.globalAlpha = a;
+      drawCentered(ctx, this.banner.text, W / 2, 84, '#ffffff', 3);
+      drawCentered(ctx, this.banner.sub, W / 2, 108, '#ffd23f', 2);
+      ctx.globalAlpha = 1;
+    }
+    if (this.dialog) drawCentered(ctx, 'Talking: choose in the box below', W / 2, HPX - 12, '#ffd23f');
+  }
+
+  panel(title, lines = []) {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(20,12,28,0.8)';
+    ctx.fillRect(0, 90, W, 40 + lines.length * 10);
+    drawCentered(ctx, title, W / 2, 100, '#ffffff', 2);
+    lines.forEach((l, i) => drawCentered(ctx, l, W / 2, 118 + i * 10, '#c9ced8'));
+  }
+
+  drawClear() {
+    const run = this.run;
+    this.panel(`Level ${run.level} cleared!`, [
+      `Enemies defeated: ${this.kills}    Loot found: ${this.found}    Scrap: ${run.scrap}`,
+      `Next: ${zoneName(run.level + 1)}. It grows darker inside.`,
+      this.timer > 0.8 ? 'Press Enter or Z' : '',
+    ]);
+  }
+
+  drawGroundStrip() {
+    for (let x = 0; x < W; x += TILE) {
+      this.ctx.drawImage(this.tiles[0], x, HPX - 48);
+      this.ctx.drawImage(this.tiles[1], x, HPX - 32);
+      this.ctx.drawImage(this.tiles[1], x, HPX - 16);
+    }
+  }
+
+  drawTitle() {
+    const ctx = this.ctx;
+    if (this.theme.t !== 0) this.setTheme(1);
+    this.embers = null;
+    this.drawBackground(this.titleScroll);
+    this.drawGroundStrip();
+    ctx.fillStyle = 'rgba(20,12,28,0.55)';
+    ctx.fillRect(0, 40, W, 74);
+    drawCentered(ctx, 'Last Stronghold', W / 2, 52, '#ffd23f', 4, '#5a2a10');
+    drawCentered(ctx, 'After forty years of war, the animals have', W / 2, 82, '#ffffff');
+    drawCentered(ctx, "breached humanity's final fortress.", W / 2, 92, '#ffffff');
+    ANIMALS.forEach((a, i) => {
+      const fr = Math.floor(this.t * 6 + i) % 4 === 0 ? 0 : 0;
+      this.sprite(this.sprites.animals[a.id][fr], 120 + i * 56, HPX - 48 - 24 * 2 + 0, false, 2);
+    });
+    if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or Z', W / 2, 130, '#ffffff', 2);
+  }
+
+  drawSelect() {
+    const ctx = this.ctx;
+    this.drawBackground(this.titleScroll);
+    this.drawGroundStrip();
+    ctx.fillStyle = 'rgba(20,12,28,0.7)';
+    ctx.fillRect(0, 0, W, HPX);
+    drawCentered(ctx, 'Choose your animal', W / 2, 14, '#ffd23f', 2);
+    ANIMALS.forEach((a, i) => {
+      const cx = 48 + i * 96, on = i === this.sel;
+      const fr = on ? 1 + (Math.floor(this.t * 8) % 2) : 0;
+      if (on) {
+        ctx.fillStyle = '#ffd23f';
+        ctx.fillRect(cx - 30, 40, 60, 2);
+        ctx.fillRect(cx - 30, 98, 60, 2);
+      }
+      this.sprite(this.sprites.animals[a.id][fr], cx - 24, 46, false, 2);
+      drawCentered(ctx, a.name, cx, 104, on ? '#ffd23f' : '#9a93a8');
+    });
+    const a = ANIMALS[this.sel];
+    drawCentered(ctx, a.name, W / 2, 124, '#ffffff', 2);
+    drawCentered(ctx, a.ability, W / 2, 142, '#9cf0a0');
+    const stats = [['Hearts', a.hp / 6], ['Speed', a.speed / 125], ['Jump', a.jump / 400], ['Luck', (a.luck + 1) / 3]];
+    stats.forEach(([n, v], i) => {
+      const y = 160 + i * 12;
+      drawText(ctx, n, 150, y, '#c9ced8');
+      ctx.fillStyle = '#3a3346';
+      ctx.fillRect(200, y, 130, 5);
+      ctx.fillStyle = '#ffd23f';
+      ctx.fillRect(200, y, Math.round(130 * Math.min(1, v)), 5);
+    });
+    drawCentered(ctx, 'Left/Right choose    Enter or Z start', W / 2, 218, '#ffffff');
+  }
+
+  drawOver() {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#0b0710';
+    ctx.fillRect(0, 0, W, HPX);
+    drawCentered(ctx, 'Game over', W / 2, 90, '#ff5a4a', 4);
+    drawCentered(ctx, `You reached level ${this.run.level}: ${zoneName(this.run.level)}`, W / 2, 130, '#ffffff');
+    if (this.timer > 0.8) drawCentered(ctx, 'Press Enter or Z', W / 2, 160, '#c9ced8');
+  }
+}

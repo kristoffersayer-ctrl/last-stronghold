@@ -1,0 +1,333 @@
+// All art is drawn in code into small canvases, so the game ships no image
+// files. Sprites get a dark one-pixel outline and a little shading, which
+// gives the "8-bit but slightly smoother" look.
+
+const OUTLINE = '#1a1220';
+
+export function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const x = c.getContext('2d');
+  x.imageSmoothingEnabled = false;
+  return [c, x];
+}
+
+function painter(x) {
+  const R = (px, py, w, h, c) => {
+    x.fillStyle = c;
+    x.fillRect(px, py, w, h);
+  };
+  const D = (cx, cy, r, c) => {
+    x.fillStyle = c;
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r + r * 0.8) x.fillRect(cx + dx, cy + dy, 1, 1);
+  };
+  return { R, D };
+}
+
+function outline(c, x, color = OUTLINE) {
+  const { width: w, height: h } = c;
+  const img = x.getImageData(0, 0, w, h);
+  const a = img.data;
+  const filled = (px, py) => px >= 0 && py >= 0 && px < w && py < h && a[(py * w + px) * 4 + 3] > 0;
+  const edge = [];
+  for (let py = 0; py < h; py++)
+    for (let px = 0; px < w; px++)
+      if (!filled(px, py) && (filled(px - 1, py) || filled(px + 1, py) || filled(px, py - 1) || filled(px, py + 1)))
+        edge.push(px, py);
+  x.fillStyle = color;
+  for (let i = 0; i < edge.length; i += 2) x.fillRect(edge[i], edge[i + 1], 1, 1);
+}
+
+// ---------------------------------------------------------------- critters
+
+// frame: 0 idle, 1 run A, 2 run B, 3 jump. Facing right, 24x24, feet at y 23.
+export function drawCritter(look, frame, gun = true) {
+  const [c, x] = makeCanvas(24, 24);
+  const { R, D } = painter(x);
+  const { fur, dark, belly } = look;
+  const by = look.big ? -1 : 0;
+
+  // tail (behind everything)
+  switch (look.tail) {
+    case 'thin': R(5, 16, 3, 1, fur); R(4, 12, 1, 5, fur); R(5, 11, 1, 1, dark); break;
+    case 'bushy': D(5, 15, 3, fur); R(6, 13, 2, 2, fur); D(3, 13, 1, '#fff6ea'); break;
+    case 'ringed': D(5, 15, 3, fur); R(4, 12, 1, 7, dark); R(6, 12, 1, 7, dark); R(2, 14, 1, 3, dark); break;
+    case 'thick': R(4, 17, 5, 3, fur); R(1, 19, 5, 3, fur); R(1, 21, 4, 1, dark); break;
+    case 'stub': R(6, 13, 2, 2, fur); R(5, 11, 1, 3, fur); break;
+    case 'puff': D(7, 16, 2, '#ffffff'); break;
+  }
+
+  // legs
+  const legs = [[[9, 20, 3], [13, 20, 3]], [[7, 20, 3], [14, 19, 3]], [[10, 20, 3], [12, 20, 3]], [[8, 19, 2], [14, 18, 2]]][frame];
+  for (const [lx, ly, lh] of legs) {
+    R(lx, ly, 2, lh, dark);
+    R(lx, ly + lh - 1, look.bigFeet ? 4 : 3, 1, dark);
+  }
+
+  // body
+  R(9, 13 + by, 6, 1, fur);
+  R(8, 14 + by, 8, 5 - by, fur);
+  R(9, 19, 6, 1, fur);
+  R(12, 15 + by, 3, 4, belly);
+  if (look.stripes) { R(9, 15, 1, 3, dark); R(11, 14, 1, 2, dark); }
+
+  // head
+  D(13, 8 + by, 5, fur);
+  R(10, 6 + by, 2, 1, look.big ? fur : fur);
+  switch (look.ear) {
+    case 'pointy': R(9, 3, 3, 2, fur); R(10, 1, 1, 2, fur); R(14, 2, 3, 2, fur); R(15, 1, 1, 1, fur); R(15, 3, 1, 1, belly); break;
+    case 'bigpointy': R(9, 2, 3, 3, fur); R(9, 0, 2, 2, fur); R(14, 1, 3, 3, fur); R(15, 0, 1, 1, dark); R(15, 2, 1, 2, belly); break;
+    case 'floppy': R(8, 4, 3, 7, dark); R(9, 10, 2, 1, dark); break;
+    case 'round': D(10, 3 + by, 2, dark); D(15, 3 + by, 2, dark); R(15, 3 + by, 1, 1, belly); break;
+    case 'tall': R(10, 0, 2, 5, fur); R(13, 0, 2, 5, fur); R(13, 1, 1, 3, belly); break;
+    case 'long': R(11, 0, 2, 5, fur); R(14, 0, 2, 4, fur); R(14, 1, 1, 2, '#f2b8c8'); break;
+  }
+  if (look.stripe) R(12, 3 + by, 2, 7, '#f4f4f4');
+  if (look.mask) R(12, 6 + by, 6, 3, dark);
+  if (look.stripes) { R(12, 4, 1, 2, dark); R(14, 4, 1, 2, dark); }
+  switch (look.snout) {
+    case 'short': R(17, 8 + by, 2, 3, belly); R(19, 8 + by, 1, 1, dark); break;
+    case 'long': R(17, 9 + by, 4, 2, belly); R(20, 8 + by, 2, 2, fur); R(21, 8 + by, 1, 1, OUTLINE); break;
+    case 'muzzle': R(17, 8 + by, 3, 4, belly); R(19, 8 + by, 2, 2, OUTLINE); break;
+  }
+  R(10, 10 + by, 3, 1, belly);
+  R(15, 7 + by, 2, 2, '#18121e');
+  R(15, 7 + by, 1, 1, '#ffffff');
+
+  if (gun) {
+    R(13, 15, 4, 2, dark);
+    R(16, 14, 6, 3, '#4a4f5a');
+    R(17, 14, 3, 1, '#8d96a8');
+    R(21, 14, 2, 2, '#2b2e36');
+    R(17, 17, 2, 2, '#3a3e48');
+  } else {
+    R(13, 15, 3, 2, dark);
+  }
+  outline(c, x);
+  return c;
+}
+
+// Human guard. frame 0/1 walk, 2 aim.
+export function drawGuard(frame) {
+  const [c, x] = makeCanvas(24, 24);
+  const { R } = painter(x);
+  const legs = [[[9, 19], [13, 19]], [[8, 19], [14, 19]], [[9, 19], [13, 19]]][frame];
+  for (const [lx, ly] of legs) { R(lx, ly, 2, 4, '#3a4152'); R(lx, 22, 3, 1, '#20232c'); }
+  R(8, 11, 8, 8, '#5d6b82');
+  R(9, 12, 6, 3, '#7f8fa8');
+  R(8, 17, 8, 1, '#2b2e36');
+  R(9, 4, 6, 7, '#e0b088');
+  R(9, 9, 6, 2, '#c99470');
+  R(8, 2, 8, 4, '#4a5568');
+  R(7, 5, 10, 1, '#4a5568');
+  R(12, 6, 4, 2, '#ff4040');
+  R(13, 6, 1, 1, '#ffd0d0');
+  const ay = frame === 2 ? 12 : 13;
+  R(12, ay, 3, 3, '#5d6b82');
+  R(13, ay, 9, 2, '#30343c');
+  R(21, ay - 1, 1, 1, '#30343c');
+  R(15, ay + 2, 2, 2, '#30343c');
+  outline(c, x);
+  return c;
+}
+
+export function drawTurretBase() {
+  const [c, x] = makeCanvas(16, 12);
+  const { R, D } = painter(x);
+  R(1, 6, 14, 6, '#59606e');
+  R(1, 6, 14, 1, '#7c8597');
+  D(8, 6, 4, '#6b7385');
+  R(6, 3, 4, 2, '#8d96a8');
+  R(7, 5, 2, 2, '#ff4040');
+  for (const px of [3, 12]) R(px, 9, 1, 1, '#2b2e36');
+  outline(c, x);
+  return c;
+}
+
+// --------------------------------------------------------------- items
+
+export function drawItems() {
+  const items = {};
+  let [c, x] = makeCanvas(9, 9);
+  let p = painter(x);
+  p.D(4, 4, 3, '#c9ced8');
+  for (const [a, b] of [[4, 0], [0, 4], [8, 4], [4, 8]]) p.R(a, b, 1, 1, '#c9ced8');
+  p.R(3, 3, 3, 3, '#8d96a8');
+  p.R(4, 4, 1, 1, '#2b2e36');
+  p.R(3, 2, 2, 1, '#f2f4f8');
+  outline(c, x);
+  items.scrap = c;
+
+  [c, x] = makeCanvas(9, 8);
+  p = painter(x);
+  p.R(1, 1, 3, 4, '#ff4057'); p.R(5, 1, 3, 4, '#ff4057'); p.R(0, 2, 9, 3, '#ff4057');
+  p.R(2, 5, 5, 1, '#ff4057'); p.R(3, 6, 3, 1, '#ff4057'); p.R(4, 7, 1, 1, '#ff4057');
+  p.R(1, 2, 2, 1, '#ffb3be');
+  items.heart = c;
+  [c, x] = makeCanvas(9, 8);
+  x.globalAlpha = 0.35;
+  x.drawImage(items.heart, 0, 0);
+  items.heartEmpty = c;
+
+  [c, x] = makeCanvas(11, 7);
+  p = painter(x);
+  p.D(2, 3, 2, '#ffd23f'); p.R(4, 2, 6, 2, '#ffd23f'); p.R(8, 4, 1, 2, '#ffd23f'); p.R(6, 4, 1, 2, '#ffd23f');
+  p.R(2, 3, 1, 1, '#7a5a00'); p.R(4, 2, 5, 1, '#fff2a8');
+  outline(c, x);
+  items.key = c;
+
+  for (const open of [0, 1]) {
+    [c, x] = makeCanvas(16, 14);
+    p = painter(x);
+    if (open) { p.R(1, 0, 14, 4, '#7a4520'); p.R(2, 1, 12, 2, '#3a2010'); }
+    else { p.R(1, 2, 14, 4, '#a8642c'); p.R(1, 2, 14, 1, '#d08a48'); }
+    p.R(1, 6, 14, 8, '#8e5226');
+    p.R(1, 9, 14, 1, '#5e3416');
+    p.R(7, open ? 7 : 5, 2, 3, '#ffd23f');
+    p.R(1, 6, 1, 8, '#5e3416'); p.R(14, 6, 1, 8, '#5e3416');
+    outline(c, x);
+    items[open ? 'chestOpen' : 'chest'] = c;
+  }
+
+  [c, x] = makeCanvas(9, 9);
+  p = painter(x);
+  p.R(0, 0, 9, 9, '#ffffff');
+  p.R(1, 1, 7, 7, '#2b2e36');
+  p.R(2, 3, 5, 2, '#c9ced8');
+  p.R(6, 2, 1, 1, '#c9ced8');
+  items.chip = c; // tinted per tier at draw time
+
+  return items;
+}
+
+// Tint a white-on-dark sprite to a colour (used for weapon chips).
+export function tinted(src, color) {
+  const [c, x] = makeCanvas(src.width, src.height);
+  x.drawImage(src, 0, 0);
+  x.globalCompositeOperation = 'multiply';
+  x.fillStyle = color;
+  x.fillRect(0, 0, c.width, c.height);
+  x.globalCompositeOperation = 'destination-in';
+  x.drawImage(src, 0, 0);
+  const [o, ox] = makeCanvas(src.width + 2, src.height + 2);
+  ox.drawImage(c, 1, 1);
+  outline(o, ox);
+  return o;
+}
+
+// ------------------------------------------------------------- level art
+
+// Cheap deterministic noise so tiles have texture without randomness.
+const n2 = (a, b) => ((Math.sin(a * 12.9898 + b * 78.233) * 43758.5453) % 1 + 1) % 1;
+
+export function drawTiles(th) {
+  const tiles = [];
+  const tile = (fn) => {
+    const [c, x] = makeCanvas(16, 16);
+    fn(painter(x).R);
+    tiles.push(c);
+  };
+  // 0 grass top
+  tile((R) => {
+    R(0, 0, 16, 16, th.dirt);
+    for (let i = 0; i < 10; i++) R(Math.floor(n2(i, 1) * 15), 5 + Math.floor(n2(i, 2) * 10), 2, 1, th.dirtDk);
+    R(0, 0, 16, 4, th.grass);
+    R(0, 4, 16, 1, th.grassDk);
+    for (let i = 0; i < 16; i += 2) R(i, 4 + (n2(i, 3) > 0.5 ? 1 : 0), 1, 1, th.grassDk);
+    R(0, 0, 16, 1, th.grass);
+    for (let i = 1; i < 16; i += 5) R(i, 1, 2, 1, th.farHi);
+  });
+  // 1 dirt
+  tile((R) => {
+    R(0, 0, 16, 16, th.dirt);
+    for (let i = 0; i < 12; i++) R(Math.floor(n2(i, 7) * 15), Math.floor(n2(i, 8) * 15), 2, 1, th.dirtDk);
+    R(3, 9, 3, 2, th.brickDk);
+  });
+  // 2 platform plank
+  tile((R) => {
+    R(0, 0, 16, 5, th.plank);
+    R(0, 0, 16, 1, th.farHi);
+    R(0, 4, 16, 1, th.plankDk);
+    R(5, 0, 1, 5, th.plankDk);
+    R(11, 0, 1, 5, th.plankDk);
+    R(2, 5, 2, 3, th.plankDk);
+    R(12, 5, 2, 3, th.plankDk);
+  });
+  // 3 stronghold brick wall
+  tile((R) => {
+    R(0, 0, 16, 16, th.brickDk);
+    for (let row = 0; row < 4; row++) {
+      const off = row % 2 ? 4 : 0;
+      for (let col = -1; col < 2; col++) {
+        const bx = col * 8 + off;
+        R(bx + 1, row * 4 + 1, 7, 3, th.brick);
+        R(bx + 1, row * 4 + 1, 7, 1, th.midHi);
+      }
+    }
+  });
+  // 4 locked gate
+  tile((R) => {
+    R(0, 0, 16, 16, '#1a1220');
+    for (let i = 1; i < 16; i += 4) { R(i, 0, 2, 16, th.metal); R(i, 0, 1, 16, '#c9ced8'); }
+    R(0, 6, 16, 2, th.metalDk);
+    R(6, 9, 4, 4, '#ffb030');
+    R(7, 10, 2, 2, '#1a1220');
+  });
+  // 5 metal block / crate
+  tile((R) => {
+    R(0, 0, 16, 16, th.metalDk);
+    R(1, 1, 14, 14, th.metal);
+    for (let i = 2; i < 14; i++) { R(i, i, 2, 1, th.metalDk); R(15 - i, i, 1, 1, th.metalDk); }
+    for (const [a, b] of [[2, 2], [13, 2], [2, 13], [13, 13]]) R(a, b, 1, 1, '#c9ced8');
+  });
+  return tiles;
+}
+
+// Parallax layers, 480 wide and seamless horizontally.
+export function drawBackdrop(th) {
+  const W = 480, Hh = 272;
+  const [far, fx] = makeCanvas(W, Hh);
+  const TAU = Math.PI * 2;
+  for (let px = 0; px < W; px++) {
+    const h = 150 + 22 * Math.sin((px / W) * TAU * 2) + 10 * Math.sin((px / W) * TAU * 5 + 1) + 4 * Math.sin((px / W) * TAU * 13);
+    fx.fillStyle = th.far;
+    fx.fillRect(px, Math.round(h), 1, Hh);
+    fx.fillStyle = th.farHi;
+    fx.fillRect(px, Math.round(h), 1, 2);
+  }
+  if (th.t < 0.5) {
+    fx.fillStyle = 'rgba(255,255,255,' + (0.85 - th.t) + ')';
+    for (const [cx, cy, w] of [[60, 40, 40], [250, 62, 56], [390, 30, 34]]) {
+      fx.fillRect(cx, cy, w, 6);
+      fx.fillRect(cx + 6, cy - 5, w - 16, 5);
+      fx.fillRect(cx + 12, cy - 9, w - 30, 4);
+    }
+  }
+
+  const [mid, mx] = makeCanvas(W, Hh);
+  const towers = [[20, 34, 95], [120, 22, 130], [200, 40, 80], [300, 26, 115], [400, 36, 100]];
+  const base = 196;
+  mx.fillStyle = th.mid;
+  mx.fillRect(0, base, W, Hh - base);
+  for (let px = 0; px < W; px += 12) mx.fillRect(px, base - 5, 7, 5);
+  for (const [tx, tw, top] of towers) {
+    mx.fillStyle = th.mid;
+    mx.fillRect(tx, top, tw, Hh - top);
+    for (let px = tx; px < tx + tw; px += 8) mx.fillRect(px, top - 5, 5, 5);
+    mx.fillStyle = th.midHi;
+    mx.fillRect(tx, top, 2, Hh - top);
+    mx.fillStyle = th.window;
+    for (let wy = top + 12; wy < base - 8; wy += 22)
+      for (let wx = tx + 6; wx < tx + tw - 6; wx += 12) mx.fillRect(wx, wy, 3, 6);
+  }
+  return { far, mid };
+}
+
+export function makeSkyGradient(ctx, th) {
+  const g = ctx.createLinearGradient(0, 0, 0, 272);
+  g.addColorStop(0, th.skyTop);
+  g.addColorStop(1, th.skyBot);
+  return g;
+}
