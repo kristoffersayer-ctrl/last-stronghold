@@ -2,6 +2,7 @@
 // tabbed side panel (inventory, equipment, skills, settings) and a status box.
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ITEM } from './items.js';
+import { INGREDIENTS, RECIPE } from './arcana.js';
 import { GUNS, GUN, CLASSES, maxAmmo, magSize, dps, extCost } from './loot.js';
 import { phaseName } from './theme.js';
 import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } from './armor.js';
@@ -43,6 +44,10 @@ export class UI {
     this.statusEl = $('status');
     this.gunUrls = {};
     for (const [k, c] of Object.entries(game.sprites.weapons)) this.gunUrls[k] = c.toDataURL();
+    this.ingrUrls = {};
+    for (const [k, c] of Object.entries(game.sprites.ingr)) this.ingrUrls[k] = c.toDataURL();
+    this.brewUrls = {};
+    for (const [k, c] of Object.entries(game.sprites.brew)) this.brewUrls[k] = c.toDataURL();
     this.armorUrls = {};
     for (const set of SET_IDS) for (const slot of SLOTS) this.armorUrls[set + slot] = game.sprites.armor[set][slot].toDataURL();
     this.mapUrl = game.sprites.items.mapIcon.toDataURL();
@@ -93,7 +98,7 @@ export class UI {
     // scrolling over the gun slots cycles through your guns
     let wheelAt = 0;
     this.bodyEl.addEventListener('wheel', (e) => {
-      if (!e.target.closest('.guns') || !game.run || !e.deltaY) return;
+      if (!e.target.closest('.guns') || e.target.closest('.arcs') || !game.run || !e.deltaY) return;
       e.preventDefault();
       if (performance.now() - wheelAt < 120) return; // one switch per notch
       wheelAt = performance.now();
@@ -136,7 +141,9 @@ export class UI {
     b.blur();
     const g = this.g;
     const { act, i } = b.dataset;
-    if (act === 'equip') g.switchGun(GUNS[+i].id);
+    if (act === 'equip' && g.run.slots[+i]) g.switchGun(g.run.slots[+i]);
+    if (act === 'arc') g.useArcana(+i);
+    if (act === 'brew' && !g.dialog && g.run) g.brewMenu();
     if (act === 'wear') g.wearSpare(+i);
     if (act === 'mute') this.muted = toggleMute();
     if (act === 'display' || act === 'options') this.optView = act === 'display' ? 'display' : null;
@@ -196,18 +203,32 @@ export class UI {
       <p>${st ? `Mag ${st.mag}/${magSize(run, g.id)} · Ammo ${run.ammo[g.id] || 0}/${maxAmmo(g.id)}` : `Mag ${g.mag} · Ammo max ${maxAmmo(g.id)}`}</p></div>`;
   }
 
-  // Pack: the eight gun slots. Click a gun or scroll the mouse wheel over them to switch.
+  // Pack: four gun slots (1-4) and four Arcana slots (5-8). Click a gun or
+  // scroll over them to switch; click a potion or food to use it.
   inventory() {
     const g = this.g, run = g.run;
     if (!run) return '<p class="muted">Start a run to collect guns.</p>';
-    const slots = GUNS.map((gun, i) => {
-      const st = run.guns[gun.id];
-      return st
-        ? `<button class="slot${gun.id === run.gun ? ' on' : ''}" data-act="equip" data-i="${i}" style="--c:${gun.color}" title="${esc(gun.name)} (${i + 1})"><img src="${this.gunUrls[gun.id]}" alt=""><small>${i + 1}</small></button>`
-        : `<span class="slot empty" title="Not found yet"><small>${i + 1}</small></span>`;
+    const slots = run.slots.map((id, i) => {
+      const gun = GUN[id], st = id && run.guns[id];
+      const mods = st ? [st.ext && 'extended mag', st.scope && 'scope', st.grip && 'grip'].filter(Boolean).join(', ') : '';
+      return gun
+        ? `<button class="slot${id === run.gun ? ' on' : ''}" data-act="equip" data-i="${i}" style="--c:${gun.color}" title="${esc(gun.name)} (${i + 1})${mods ? ` · ${mods}` : ''}"><img src="${this.gunUrls[id]}" alt=""><small>${i + 1}</small>${mods ? '<b class="cnt">+</b>' : ''}</button>`
+        : `<span class="slot empty" title="Empty gun slot"><small>${i + 1}</small></span>`;
     });
-    return `<div class="grid guns" title="Scroll to switch guns">${slots.join('')}</div>${this.weaponLine(GUN[run.gun])}
-      <p class="label">Supplies</p><div class="spec"><p>Dirt ${run.dirt}/${g.dirtMax} · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Grenades ${UTIL_IDS.map((id) => `${UTILITY[id].short.toLowerCase()} ${run.utility?.[id] || 0}`).join(' · ')} · E throws</p><p>Spare armour ${(run.spareArmor || []).length} · see Gear</p></div>
+    const arc = (run.arcana || []).map((a, i) => {
+      const r = a && RECIPE[a.id];
+      return r
+        ? `<button class="slot aslot" data-act="arc" data-i="${i}" style="--c:${r.color}" title="${esc(r.name)}: ${esc(r.text)} (${i + 5})"><img src="${this.brewUrls[r.id]}" alt=""><small>${i + 5}</small><b class="cnt">${a.n}</b></button>`
+        : `<span class="slot empty" title="Arcana slot: potions and food you brew go here"><small>${i + 5}</small></span>`;
+    });
+    const have = INGREDIENTS.filter((ig) => run.ingr?.[ig.id]);
+    const ingr = have.length
+      ? have.map((ig) => `<span class="ing" title="${esc(ig.name)}"><img src="${this.ingrUrls[ig.id]}" alt="">${run.ingr[ig.id]}</span>`).join('')
+      : '<span class="muted small">Gather herbs, berries and more in the levels</span>';
+    return `<div class="grid guns" title="Scroll to switch guns">${slots.join('')}</div>
+      <div class="grid guns arcs">${arc.join('')}</div>
+      <div class="ingr">${ingr}<button data-act="brew" title="Brew potions and food (Z)">Brew (Z)</button></div>${this.weaponLine(GUN[run.gun])}
+      <p class="label">Supplies</p><div class="spec"><p>Dirt ${run.dirt}/${g.dirtMax} · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Grenades ${UTIL_IDS.map((id) => `${UTILITY[id].short.toLowerCase()} ${run.utility?.[id] || 0}`).join(' · ')} · E throws</p><p>Spare armour ${(run.spareArmor || []).length} · Blueprints ${(run.blueprints || []).length}</p></div>
       <p class="label">Golden chest items</p>${(run.items || []).length
         ? `<div class="chips">${run.items.map((id) => ITEM[id]).filter(Boolean).map((it) => `<span class="chip" style="--c:${it.color}" title="${esc(it.name)}: ${esc(it.text)}">${esc(it.name)}</span>`).join('')}</div>`
         : '<p class="muted">None yet. Each dungeon has one golden chest.</p>'}`;
@@ -289,7 +310,7 @@ export class UI {
 
   settings() {
     const keys = [
-      ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Switch gun', '1-8 or wheel'], ['Reload · Semi/burst', 'R · V'],
+      ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Switch gun · use potion', '1-4 or wheel · 5-8'], ['Brew', 'Z'], ['Reload · Semi/burst', 'R · V'],
       ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Throw · switch grenade', 'E · T'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk (next to a hostage)', 'E'], ['Map · Pause · Mute', 'M · P · N'],
     ];
     if (this.optView === 'display') {

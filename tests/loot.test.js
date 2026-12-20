@@ -41,3 +41,12 @@ test('armour sets add their bonus only when complete', () => {
   assert.equal(mixed.full, null);
   assert.equal(mixed.armor, 1.5);
 });
+
+test('old saves with more than four guns keep four, including the one in hand', async () => {
+  const { fixSlots, GUN_SLOTS } = await import('../src/loot.js');
+  const run = { gun: 'mg', guns: Object.fromEntries(['revolver', 'nine', 'fortyfive', 'hunting', 'arburst', 'mg'].map((id) => [id, { mag: 1 }])) };
+  fixSlots(run);
+  assert.equal(run.slots.length, GUN_SLOTS);
+  assert.ok(run.slots.includes('mg'));
+  assert.equal(Object.keys(run.guns).length, 4);
+});

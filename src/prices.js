@@ -39,3 +39,17 @@ export const RANSOM = {
   base: 30,
   perLevel: 10,
 };
+
+// Gunsmithing at the workbench in each phase's sandbox (Engineering).
+// Guns need a blueprint (rare, from chests and enemies; used up when you
+// build). Guns and attachments are meant to be expensive.
+export const GUNSMITH = {
+  build: { revolver: 90, nine: 80, fortyfive: 100, hunting: 180, arburst: 220, arauto: 300, rockets: 400, mg: 450 },
+  ammo: { pistol: 8, rifle: 15, heavy: 30 }, // one magazine's worth of rounds for a gun
+  frag: 40, // grenades from scrap
+  stun: 35,
+  gas: 50,
+  scope: 120, // +20% damage with that gun
+  grip: 100, // +15% fire rate and steadier aim with that gun
+  // extended magazines cost the same as EXTENDED_MAG above
+};

@@ -10,12 +10,14 @@ import { UTILITY, UTIL_IDS, UTIL_MAX, UTIL_DROP, TICK, rollUtility, blastArea } 
 import { SETS, SLOTS, SET_IDS, SPARE_MAX, SET_EXTRA, pieceName, gearStats, randomPiece } from './armor.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
+  GUN_SLOTS, fixSlots, SCOPE_DAMAGE, GRIP_RATE, GRIP_SPREAD, BLUEPRINT_DROP,
 } from './loot.js';
+import { INGREDIENT, INGREDIENTS, RECIPE, RECIPES, ROOT_FROM_DIRT, CHEST_INGREDIENT, GATHER_XP, STACK, rollIngredient, stash, buffStats, canBrew, needsText } from './arcana.js';
 import {
-  makeCanvas, drawCritter, GEAR_FX, drawHuman, drawArmor, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
+  makeCanvas, drawCritter, drawArcana, GEAR_FX, drawHuman, drawArmor, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
 import { drawText, drawCentered, textWidth } from './font.js';
-import { SHOP, HOSTAGE_TRADE, RANSOM } from './prices.js';
+import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
 import { SKILLS, levelFor, startingXp, effects, XP_RATE } from './skills.js';
@@ -54,6 +56,7 @@ function buildSprites() {
   s.armor = Object.fromEntries(SET_IDS.map((id) => [id, drawArmor(SETS[id])]));
   s.ammo = Object.fromEntries(GUNS.map((g) => [g.id, drawAmmo(g.color)]));
   s.weapons = drawWeapons();
+  Object.assign(s, drawArcana(INGREDIENTS, RECIPES));
   return s;
 }
 
@@ -124,10 +127,15 @@ export class Game {
   }
 
   refreshSkills() {
+    this.run.xp.arcana ??= startingXp(this.animal.skills).arcana; // runs from before Arcana
     this.lv = {};
     for (const s of SKILLS) this.lv[s.id] = levelFor(this.run.xp[s.id]);
     this.fx = effects(this.lv, this.animal);
-    this.items = itemStats(this.run.items);
+    // Items and any potion buffs running right now, as one set of stat changes
+    const it = itemStats(this.run.items), bf = buffStats(this.run.buffs);
+    for (const k of ['speed', 'damage', 'fireRate', 'sight']) it[k] *= bf[k];
+    it.armor += bf.armor;
+    this.items = it;
     this.calcGear();
   }
 
@@ -164,7 +172,7 @@ export class Game {
 
   newRun(animalIdx, practice = false) {
     this.run = {
-      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], utility: { frag: 0, stun: 0, gas: 0 }, util: null, items: [], ...newArsenal(), level: 1, companions: [],
+      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], utility: { frag: 0, stun: 0, gas: 0 }, util: null, items: [], ...newArsenal(), ingr: {}, arcana: [null, null, null, null], blueprints: [], buffs: [], level: 1, companions: [],
       seed: (Math.random() * 1e9) >>> 0, score: 0, phase: 1, cleared: [], at: 'start', inLevel: null,
     };
     this.refreshSkills();
@@ -208,7 +216,8 @@ export class Game {
   }
 
   updateMap(dt) {
-    if (this.dialog) this.updateDialog();
+    if (input.hit('brew') && !this.dialog) this.brewMenu();
+    else if (this.dialog) this.updateDialog();
     this.sandbox.update(dt);
   }
 
@@ -431,6 +440,8 @@ export class Game {
     this.hasCompass = false;
     this.route = [];
     this.tip = null;
+    this.iconPops = [];
+    this.forage = bossRoom ? [] : this.placeForage(lvl);
     this.checkpoint = { ...this.spawn };
     // freed prisoners ride along as icons in the top-left corner, not in the level
     this.followers = [];
@@ -469,6 +480,11 @@ export class Game {
     this.run.utility ??= { frag: 0, stun: 0, gas: 0 };
     this.run.items ??= [];
     this.run.util ??= null;
+    this.run.ingr ??= {};
+    this.run.arcana ??= [null, null, null, null];
+    this.run.blueprints ??= [];
+    this.run.buffs ??= [];
+    fixSlots(this.run);
     delete this.run.weapon;
     delete this.run.inventory;
     this.sel = data.run.animal;
@@ -617,6 +633,7 @@ export class Game {
         if (input.hit('back') && !this.dialog) this.paused = !this.paused;
         if (this.paused && input.hit('fmj')) { this.askExitLevel(); break; } // X while paused: exit level
         if (this.paused) break;
+        if (input.hit('brew') && !this.dialog) { this.brewMenu(); break; }
         if (this.dialog) this.updateDialog();
         else this.updatePlay(dt);
         break;
@@ -712,6 +729,8 @@ export class Game {
 
     this.updateInteractions();
     if (this.state !== 'play' || !this.run) return; // left the level (practice door, boss room...)
+    for (const f of this.forage) if (!f.taken && overlap(p, f)) { f.taken = true; this.gather(f.id, f.x + 4, f.y); }
+    this.updateBuffs(dt);
     this.updateEnemies(dt);
     this.updateFx(dt);
 
@@ -907,7 +926,7 @@ export class Game {
       else run.worn[slot] = v;
       this.armorChanged();
     } else if (slot === 'gun' && GUN[v]) {
-      run.guns[v] ??= { mag: GUN[v].mag, ext: false };
+      if (!run.guns[v]) this.addGun(v);
       run.ammo[v] = maxAmmo(v);
       (run.infinite ??= {})[v] = true;
       this.switchGun(v);
@@ -1364,7 +1383,10 @@ export class Game {
       this.setTile(tx, ty, T.AIR);
       this.burst(tx * TILE + 8, ty * TILE + 8, c === T.CLAY ? this.theme.clay : this.theme.dirt, 8, 70);
       sfx('hit');
-      if (c === T.DIRT) this.pocketDirt(tx * TILE + 8, ty * TILE);
+      if (c === T.DIRT) {
+        this.pocketDirt(tx * TILE + 8, ty * TILE);
+        if (Math.random() < ROOT_FROM_DIRT) this.gather('root', tx * TILE + 8, ty * TILE - 8);
+      }
       if (!wasPlaced) this.addXp('engineering', c === T.CLAY ? 12 : 6);
       if (Math.random() < 0.06) this.spawnPickup({ kind: 'scrap', amount: 1 }, tx * TILE + 8, ty * TILE + 8);
       p.dig = null;
@@ -1378,7 +1400,9 @@ export class Game {
   // Number keys or the mouse wheel switch guns, R reloads, V toggles semi/burst.
   updateGun(dt) {
     const p = this.player, run = this.run, g = this.gun;
-    for (let i = 0; i < GUNS.length; i++) if (input.hit('gun' + (i + 1))) this.switchGun(GUNS[i].id);
+    // 1-4: gun slots; 5-8: Arcana slots (use what's in them)
+    for (let i = 0; i < GUN_SLOTS; i++) if (input.hit('gun' + (i + 1)) && run.slots[i]) this.switchGun(run.slots[i]);
+    for (let i = 0; i < 4; i++) if (input.hit('gun' + (i + 5))) this.useArcana(i);
     if (input.hit('nextGun') || input.hit('prevGun')) this.cycleGun(input.hit('nextGun') ? 1 : -1);
     if (input.hit('mode') && g.fire === 'burst') {
       run.fireMode = run.fireMode === 'burst' ? 'semi' : 'burst';
@@ -1418,9 +1442,9 @@ export class Game {
       return;
     }
     if (!this.shooting || p.shootCd > 0 || p.climb || p.dodgeT > 0) return;
-    if (p.cling && g.cls !== 'pistol') {
-      // on a wall you only have a free paw for a pistol
-      this.warnOnce('wallgun', 'Only pistols can be fired while you hang on a wall.');
+    if (p.cling && g.cls !== 'pistol' && this.animal.wallClimb && this.gear?.full !== 'tactical') {
+      // a climbing raccoon only has a free paw for a pistol (a full Tactical set fixes that)
+      this.warnOnce('wallgun', 'A climbing raccoon can only fire pistols. A full Tactical set lets it use any gun on a wall.');
       return;
     }
     if (state.mag <= 0) {
@@ -1441,7 +1465,8 @@ export class Game {
   // Standard Issue set and any items that speed up or slow down your trigger.
   fireDelay(g) {
     const std = this.gear?.full === 'standard' ? SET_EXTRA.standard.fireRate : 1;
-    return (g.rate * this.animal.rate) / (std * (this.items?.fireRate ?? 1));
+    const grip = this.run?.guns[g.id]?.grip ? GRIP_RATE : 1;
+    return (g.rate * this.animal.rate) / (std * grip * (this.items?.fireRate ?? 1));
   }
 
   startReload() {
@@ -1477,7 +1502,7 @@ export class Game {
   }
 
   cycleGun(d) {
-    const owned = GUNS.filter((g) => this.run.guns[g.id]).map((g) => g.id);
+    const owned = this.run.slots.filter(Boolean);
     const i = owned.indexOf(this.run.gun);
     this.switchGun(owned[(i + d + owned.length) % owned.length]);
   }
@@ -1485,10 +1510,11 @@ export class Game {
   fire() {
     const p = this.player, run = this.run, w = this.gun;
     if (!run.infinite?.[run.gun]) run.guns[run.gun].mag--; // dev-picked guns never run dry
-    const ang = this.aim + rnd(-w.spread, w.spread);
+    const mods = run.guns[run.gun], spread = w.spread * (mods.grip ? GRIP_SPREAD : 1);
+    const ang = this.aim + rnd(-spread, spread);
     this.bullets.push({
       x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed * this.items.bulletSpeed, vy: Math.sin(ang) * w.speed * this.items.bulletSpeed,
-      dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage, pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: w.color,
+      dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage * (mods.scope ? SCOPE_DAMAGE : 1), pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: w.color,
       air: !p.onGround && !p.climb, // jumping or falling: a kill with this shot scores double
     });
     if (p.fmjArmed && !w.splash && run.fmj > 0) {
@@ -1626,6 +1652,8 @@ export class Game {
           if (Math.random() < (c.cache ? 0.5 : 0.25)) this.spawnPickup({ kind: 'armor', ...randomPiece() }, c.x + 7, c.y);
           if (Math.random() < (c.cache ? UTIL_DROP.cache : UTIL_DROP.chest)) this.spawnPickup({ kind: 'util', type: rollUtility() }, c.x + 7, c.y);
           if (this.lvl.puzzle) for (let i = 0; i < 2; i++) this.spawnPickup({ kind: 'fmj', amount: 1 }, c.x + 7, c.y); // puzzle prize
+          if (Math.random() < CHEST_INGREDIENT) this.spawnPickup({ kind: 'ingr', id: rollIngredient(this.run.phase), n: 1 + (Math.random() < 0.4 ? 1 : 0) }, c.x + 7, c.y);
+          if (Math.random() < (c.cache ? BLUEPRINT_DROP.cache : BLUEPRINT_DROP.chest)) this.spawnPickup({ kind: 'blueprint', gun: rollGun({ level: this.run.level, luck: this.luck }) }, c.x + 7, c.y);
         }
       }
     for (const f of this.flags)
@@ -1911,6 +1939,7 @@ export class Game {
       this.spawnPickup({ kind: 'armor', ...randomPiece(set) }, e.x + e.w / 2, e.y);
     }
     if (isGuard && Math.random() < UTIL_DROP.enemy) this.spawnPickup({ kind: 'util', type: rollUtility() }, e.x + e.w / 2, e.y);
+    if (isGuard && Math.random() < BLUEPRINT_DROP.enemy * (e.d.tier + 1)) this.spawnPickup({ kind: 'blueprint', gun: rollGun({ level: this.run.level + e.d.tier, luck: this.luck }) }, e.x + e.w / 2, e.y);
     const h = this.hostage;
     if (isGuard && h && h.quest && h.state === 'caged' && h.quest.got < h.quest.need) {
       h.quest.got++;
@@ -1967,6 +1996,15 @@ export class Game {
         this.popup(`+${n} ${shortName(item.gun)} ammo`, x, y, g.color);
       }
       sfx('pickup');
+    } else if (item.kind === 'ingr') {
+      run.score--; // gather() scores it
+      this.gather(item.id, x, y, item.n);
+    } else if (item.kind === 'blueprint') {
+      const g = GUN[item.gun];
+      run.blueprints.push(g.id);
+      this.popup(`${shortName(g.id)} blueprint`, x, y - 8, '#7fd8ff');
+      this.log(`A blueprint for the ${g.name}! Build it at the workbench in the sandbox (Engineering, ${GUNSMITH.build[g.id]} scrap).`, '#7fd8ff');
+      sfx('rare');
     } else if (item.kind === 'gun') {
       const g = GUN[item.gun];
       this.found++;
@@ -1979,9 +2017,7 @@ export class Game {
         this.log(`Another ${g.name}. You take its rounds${n > 0 ? '' : ' (your ammo is full, so you strip it for scrap)'}.`, g.color);
         sfx('pickup');
       } else {
-        run.guns[g.id] = { mag: g.mag, ext: false };
-        run.ammo[g.id] = Math.min(maxAmmo(g.id), (run.ammo[g.id] || 0) + ammoPack(g.id));
-        const slot = GUNS.indexOf(g) + 1;
+        const slot = this.addGun(g.id, x, y) + 1;
         this.popup(g.name, x, y - 8, g.color);
         this.log(`You found a ${g.name} (${g.mag} rounds). Press ${slot} to use it.`, g.color);
         sfx(g.cls === 'pistol' ? 'pickup' : 'rare');
@@ -1989,6 +2025,222 @@ export class Game {
       }
     }
     this.changed();
+  }
+
+  // ------------------------------------------------------------ arcana
+
+  // Wild ingredients growing on floors around the level.
+  placeForage(lvl) {
+    const out = [], want = Math.round(5 + (lvl.width * lvl.height) / 800);
+    for (let tries = 0; tries < want * 40 && out.length < want; tries++) {
+      const tx = Math.floor(Math.random() * lvl.width), ty = Math.floor(Math.random() * (lvl.height - 1));
+      if (this.tile(tx, ty) !== T.AIR || this.tile(tx, ty - 1) !== T.AIR || !(this.solid(tx, ty + 1) || this.oneWay(tx, ty + 1))) continue;
+      if (out.some((f) => Math.abs(f.tx - tx) < 3 && f.ty === ty)) continue;
+      out.push({ tx, ty, x: tx * TILE + 4, y: ty * TILE + 8, w: 8, h: 8, id: rollIngredient(this.run.phase), taken: false });
+    }
+    return out;
+  }
+
+  // Ingredients just count up; a little icon pops up with how many you got.
+  gather(id, x, y, n = 1) {
+    const run = this.run;
+    if (Math.random() < this.fx.forage) n++;
+    run.ingr[id] = (run.ingr[id] || 0) + n;
+    run.score++;
+    this.addXp('arcana', GATHER_XP * n);
+    this.iconPops.push({ id, n, x, y, t: 1.2 });
+    if (!run.ingrTip && (run.ingrTip = true)) this.log(`${INGREDIENT[id].name}! Ingredients are for brewing potions and food with Arcana: press Z (or the Brew button in the Pack tab).`, INGREDIENT[id].color);
+    sfx('pickup');
+    this.changed();
+  }
+
+  // Z: brew from what you've gathered. Works anywhere (the level pauses while you choose).
+  brewMenu(note) {
+    const run = this.run, lv = this.lv.arcana, a = this.animal;
+    const shown = RECIPES.filter((r) => r.lvl <= lv);
+    const next = RECIPES.find((r) => r.lvl > lv);
+    const opts = shown.map((r) => ({
+      label: `${r.name}: ${needsText(r)}${canBrew(run, r) ? '' : ' (missing some)'}`,
+      fn: () => this.brew(r),
+    }));
+    opts.push({ label: 'Done', fn: () => this.setDialog(null) });
+    const have = INGREDIENTS.filter((i) => run.ingr[i.id]).map((i) => `${run.ingr[i.id]} ${i.name.toLowerCase()}`).join(', ') || 'no ingredients yet';
+    this.setDialog({
+      who: { id: a.id, name: a.name }, title: `Brewing (Arcana ${lv})`,
+      text: note || `You have ${have}.${next ? ` Next recipe at Arcana ${next.lvl}: ${next.name}.` : ''}`,
+      options: opts, sel: Math.min(this.dialog?.sel ?? 0, opts.length - 1),
+    });
+  }
+
+  brew(r) {
+    const run = this.run;
+    if (!canBrew(run, r)) return this.brewMenu(`${r.name} needs ${needsText(r)}.`);
+    const slot = stash(run, r.id);
+    if (slot < 0) return this.brewMenu(`Your Arcana slots are full. Use something first (keys 5-8).`);
+    for (const [id, n] of Object.entries(r.needs)) run.ingr[id] -= n;
+    this.addXp('arcana', r.xp);
+    sfx('rare');
+    this.changed();
+    this.brewMenu(`You made a ${r.name} (${r.text.toLowerCase()}). It's in slot ${slot + 5}.`);
+  }
+
+  // Keys 5-8 (or a click in the Pack tab): eat or drink what's in that Arcana slot.
+  useArcana(i) {
+    const run = this.run, s = run.arcana?.[i];
+    if (!s) return;
+    const r = RECIPE[s.id], p = this.player;
+    if (this.state !== 'play') return this.log(`Save the ${r.name} for a level.`, '#9a93a8');
+    if (r.heal && !r.buff && p.hp >= this.maxHp) return this.popup('Hearts full', p.x + 5, p.y - 12, '#ff6b81');
+    if (--s.n <= 0) run.arcana[i] = null;
+    if (r.heal) p.hp = Math.min(this.maxHp, p.hp + r.heal);
+    if (r.buff) {
+      run.buffs = run.buffs.filter((b) => b.id !== r.id);
+      run.buffs.push({ id: r.id, mods: r.buff, t: r.time * this.fx.brewTime });
+      this.refreshSkills();
+    }
+    this.popup(r.name, p.x + 5, p.y - 14, r.color);
+    this.burst(p.x + 5, p.y + 6, r.color, 10, 60);
+    sfx('pickup');
+    this.changed();
+  }
+
+  updateBuffs(dt) {
+    const run = this.run;
+    if (!run.buffs.length) return;
+    for (const b of run.buffs) b.t -= dt;
+    const done = run.buffs.filter((b) => b.t <= 0);
+    if (!done.length) return;
+    run.buffs = run.buffs.filter((b) => b.t > 0);
+    for (const b of done) this.log(`The ${RECIPE[b.id].name} wears off.`, '#9a93a8');
+    this.refreshSkills();
+    this.changed();
+  }
+
+  // ------------------------------------------------------------ gunsmithing
+  // The workbench in the sandbox (Engineering): build guns from blueprints,
+  // turn scrap into ammo and grenades, fit attachments. Prices: GUNSMITH in src/prices.js.
+
+  benchMenu(note) {
+    const run = this.run, a = this.animal, eng = this.lv.engineering;
+    const opts = [
+      { label: `Build a gun (${run.blueprints.length} blueprint${run.blueprints.length === 1 ? '' : 's'})`, fn: () => this.benchBuild() },
+      { label: 'Ammo from scrap', fn: () => this.benchAmmo() },
+      { label: 'Grenades from scrap', fn: () => this.benchGrenades() },
+      { label: 'Attachments (scope, grip, extended mag)', fn: () => this.benchAttach() },
+      { label: 'Leave', fn: () => this.setDialog(null) },
+    ];
+    this.setDialog({ who: { id: a.id, name: a.name }, title: `Gunsmithing (Engineering ${eng})`, text: note || `You have ${run.scrap} scrap.`, options: opts, sel: 0 });
+  }
+
+  // Engineering needed to build each class of gun.
+  buildLevel(id) {
+    return { pistol: 5, rifle: 15, heavy: 25 }[GUN[id].cls];
+  }
+
+  benchPay(cost, back, fn) {
+    const run = this.run;
+    if (run.scrap < cost) return back(`That costs ${cost} scrap. You have ${run.scrap}.`);
+    run.scrap -= cost;
+    const msg = fn();
+    sfx('pickup');
+    this.changed();
+    back(msg);
+  }
+
+  benchBuild(note) {
+    const run = this.run, eng = run.dev ? 99 : this.lv.engineering; // dev runs skip the level checks
+    const ids = [...new Set(run.blueprints)];
+    const opts = ids.map((id) => {
+      const need = this.buildLevel(id), cost = GUNSMITH.build[id];
+      return {
+        label: `${GUN[id].name}: ${cost} scrap${eng < need ? ` (needs Engineering ${need})` : ''}`,
+        fn: () => {
+          if (eng < need) return this.benchBuild(`You need Engineering ${need} to build a ${GUN[id].cls}.`);
+          this.benchPay(cost, (m) => this.benchBuild(m), () => {
+            run.blueprints.splice(run.blueprints.indexOf(id), 1);
+            if (run.guns[id]) { run.ammo[id] = maxAmmo(id); return `You already carry one, so you strip the new ${GUN[id].name} for a full load of ammo.`; }
+            const slot = this.addGun(id) + 1;
+            this.addXp('engineering', 60 + cost / 2);
+            return `You built a ${GUN[id].name}. It's in gun slot ${slot}.`;
+          });
+        },
+      };
+    });
+    opts.push({ label: 'Back', fn: () => this.benchMenu() });
+    this.setDialog({ ...this.dialog, title: 'Build a gun', text: note || (ids.length ? 'Each blueprint builds one gun. Guns cost a lot of scrap.' : 'No blueprints yet. They are rare finds in chests and on fallen humans.'), options: opts, sel: 0 });
+  }
+
+  benchAmmo(note) {
+    const run = this.run;
+    const opts = run.slots.filter(Boolean).map((id) => {
+      const g = GUN[id], cost = GUNSMITH.ammo[g.cls], n = g.mag;
+      return {
+        label: `${g.mag} ${shortName(id)} rounds: ${cost} scrap (have ${run.ammo[id] || 0}/${maxAmmo(id)})`,
+        fn: () => {
+          if ((run.ammo[id] || 0) >= maxAmmo(id)) return this.benchAmmo(`Your ${shortName(id)} ammo is already full.`);
+          this.benchPay(cost, (m) => this.benchAmmo(m), () => { run.ammo[id] = Math.min(maxAmmo(id), (run.ammo[id] || 0) + n); this.addXp('engineering', 8); return `You press ${n} rounds for the ${shortName(id)}.`; });
+        },
+      };
+    });
+    opts.push({ label: 'Back', fn: () => this.benchMenu() });
+    this.setDialog({ ...this.dialog, title: 'Ammo from scrap', text: note || `You have ${run.scrap} scrap.`, options: opts, sel: 0 });
+  }
+
+  benchGrenades(note) {
+    const run = this.run;
+    const opts = UTIL_IDS.map((id) => ({
+      label: `${UTILITY[id].name}: ${GUNSMITH[id]} scrap (have ${run.utility[id]}/${this.utilMax})`,
+      fn: () => {
+        if (run.utility[id] >= this.utilMax) return this.benchGrenades(`You can't carry more ${UTILITY[id].name.toLowerCase()}s.`);
+        this.benchPay(GUNSMITH[id], (m) => this.benchGrenades(m), () => { this.addGrenade(id); this.addXp('engineering', 15); return `You put together a ${UTILITY[id].name.toLowerCase()}.`; });
+      },
+    }));
+    opts.push({ label: 'Back', fn: () => this.benchMenu() });
+    this.setDialog({ ...this.dialog, title: 'Grenades from scrap', text: note || `You have ${run.scrap} scrap.`, options: opts, sel: 0 });
+  }
+
+  benchAttach(note, id = this.run.gun) {
+    const run = this.run, st = run.guns[id], eng = run.dev ? 99 : this.lv.engineering;
+    const carried = run.slots.filter(Boolean);
+    const fit = (key, cost, need, name, does) => ({
+      label: st[key] ? `${name}: fitted` : `${name} (${does}): ${cost} scrap${eng < need ? ` (needs Engineering ${need})` : ''}`,
+      fn: () => {
+        if (st[key]) return this.benchAttach(`Your ${shortName(id)} already has a ${name.toLowerCase()}.`, id);
+        if (eng < need) return this.benchAttach(`You need Engineering ${need} for a ${name.toLowerCase()}.`, id);
+        this.benchPay(cost, (m) => this.benchAttach(m, id), () => { st[key] = true; this.addXp('engineering', 40); return `You fit ${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name.toLowerCase()} to your ${shortName(id)}.`; });
+      },
+    });
+    const opts = [
+      fit('ext', EXTENDED_MAG[GUN[id].cls], 1, 'Extended magazine', `${GUN[id].ext} rounds`),
+      fit('scope', GUNSMITH.scope, 10, 'Scope', '+20% damage'),
+      fit('grip', GUNSMITH.grip, 8, 'Grip', 'faster, steadier fire'),
+    ];
+    if (carried.length > 1) opts.push({ label: 'Work on another gun', fn: () => this.benchAttach(null, carried[(carried.indexOf(id) + 1) % carried.length]) });
+    opts.push({ label: 'Back', fn: () => this.benchMenu() });
+    this.setDialog({ ...this.dialog, title: `Attachments: ${GUN[id].name}`, text: note || `You have ${run.scrap} scrap.`, options: opts, sel: 0 });
+  }
+
+  // Put a new gun in a free slot. With all four full it takes the place of
+  // the gun in your hand, which drops where you stand (walk off and back to
+  // swap again). Returns the slot index.
+  addGun(id, x = 0, y = 0) {
+    const run = this.run, g = GUN[id];
+    let i = run.slots.indexOf(null);
+    if (i < 0) {
+      i = run.slots.indexOf(run.gun);
+      const old = run.gun;
+      delete run.guns[old];
+      if (this.state === 'play') {
+        this.spawnPickup({ kind: 'gun', gun: old }, x, y);
+        this.pickups[this.pickups.length - 1].dropped = true;
+      }
+      this.log(`Your pack holds ${GUN_SLOTS} guns, so you ${this.state === 'play' ? 'drop' : 'leave behind'} the ${GUN[old].name}.`, '#c9ced8');
+    }
+    run.slots[i] = id;
+    run.guns[id] = { mag: g.mag, ext: false };
+    run.ammo[id] = Math.min(maxAmmo(id), (run.ammo[id] || 0) + ammoPack(id));
+    if (!run.guns[run.gun]) { run.gun = id; this.player && (this.player.reload = null); }
+    return i;
   }
 
   // A piece of armour: wear it if the slot is empty, else keep it as a spare.
@@ -2112,7 +2364,9 @@ export class Game {
       this.moveBody(k, dt);
       if (k.onGround) k.vx *= 0.85;
       k.delay -= dt;
-      if (k.delay <= 0 && this.state === 'play' && overlap(p, k)) {
+      const touching = overlap(p, k);
+      if (k.dropped && !touching) k.dropped = false; // a gun you dropped waits until you step off it
+      if (k.delay <= 0 && this.state === 'play' && touching && !k.dropped) {
         this.pickups.splice(i, 1);
         this.collect(k.item, k.x + 4, k.y);
       }
@@ -2124,6 +2378,8 @@ export class Game {
       q.vy += 300 * dt;
       if ((q.t -= dt) <= 0) this.particles.splice(i, 1);
     }
+    for (const q of this.iconPops) { q.y -= 14 * dt; q.t -= dt; }
+    this.iconPops = this.iconPops.filter((q) => q.t > 0);
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const q = this.popups[i];
       q.y -= 18 * dt;
@@ -2590,6 +2846,11 @@ export class Game {
       this.sprite(c.open ? (gold ? S.items.chestGoldOpen : S.items.chestOpen) : (gold ? S.items.chestGold : S.items.chest), c.x - 1, c.y);
     }
     for (const k of this.keys) if (!k.taken && vis(k)) this.sprite(S.items.key, k.x, k.y + Math.sin(t * 4) * 2);
+    // wild ingredients, with a little glint so they catch the eye
+    for (const f of this.forage) if (!f.taken && vis(f)) {
+      this.sprite(S.ingr[f.id], f.x, f.y);
+      if (Math.floor(t * 2 + f.tx) % 3 === 0) { ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(f.x) + 6, Math.round(f.y) - 1, 1, 1); }
+    }
 
     const h = this.hostage;
     if (h && vis(h)) {
@@ -2648,6 +2909,8 @@ export class Game {
       } else if (it.kind === 'ammo') this.sprite(S.ammo[it.gun], k.x - 1, k.y - 1 + bob);
       else if (it.kind === 'armor') this.sprite(S.armor[it.set][it.slot], k.x - 1, k.y - 1 + bob);
       else if (it.kind === 'util') this.sprite(S.items[it.type + 'Util'], k.x, k.y - 1 + bob);
+      else if (it.kind === 'ingr') this.sprite(S.ingr[it.id], k.x, k.y + bob);
+      else if (it.kind === 'blueprint') this.sprite(S.items.blueprint, k.x - 2, k.y - 1 + bob);
       else if (it.kind === 'item') {
         ctx.globalAlpha = 0.35 + 0.2 * Math.sin(t * 6);
         ctx.fillStyle = '#ffd23f';
@@ -2726,6 +2989,10 @@ export class Game {
       ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
     }
     for (const q of this.popups) drawCentered(ctx, q.text, q.x, q.y, q.color);
+    for (const q of this.iconPops) { // "+1" next to the ingredient's icon
+      this.sprite(S.ingr[q.id], q.x - 9, q.y - 2);
+      drawText(ctx, `+${q.n}`, Math.round(q.x + 1), Math.round(q.y), INGREDIENT[q.id].color);
+    }
     if (input.down('far') && mouse.active && !this.mapView && this.run.dirt > 0) {
       // F (or Shift) held: outline where a far block would land (green ok, red not)
       const tx = Math.floor((mouse.x + camX) / TILE), ty = Math.floor((mouse.y + camY) / TILE);
@@ -2909,7 +3176,12 @@ export class Game {
       drawText(ctx, `${run.utility[run.util]}`, x + 9, 16, u.color);
       x += 20;
     }
-    if (this.keysHeld.size > this.openedGates.size) ctx.drawImage(S.items.key, x, 15);
+    if (this.keysHeld.size > this.openedGates.size) { ctx.drawImage(S.items.key, x, 15); x += 14; }
+    for (const b of run.buffs) { // potions running, with seconds left
+      ctx.drawImage(S.brew[b.id], x, 13);
+      drawText(ctx, `${Math.ceil(b.t)}`, x + 12, 16, RECIPE[b.id].color);
+      x += 26;
+    }
     const c = this.coords();
     const g = this.gun, st = run.guns[run.gun];
     const mode = g.fire === 'burst' ? (run.fireMode === 'burst' ? ' BURST' : ' SEMI') : '';
@@ -3047,6 +3319,10 @@ export class Game {
       run.cleared = { d1: [], pz: ['d1'], d2: ['d1'], sh: ['d1', 'pz', 'd2'], d3: ['d1', 'pz', 'd2', 'sh'] }[id];
       run.at = id;
       run.dev = true;
+      // something to test brewing and gunsmithing with
+      run.scrap = 500;
+      for (const ig of INGREDIENTS) run.ingr[ig.id] = 6;
+      run.blueprints = [rollGun({ level: 6 }), rollGun({ level: 12, minClass: 'rifle' })];
       this.markPhaseStart();
       this.log(`Dev: phase ${dv.phase}, ${nodeTitle(dv.phase, id)}${dv.sandbox ? ' (sandbox)' : ''}.`, '#7fd8ff');
       this.openMap();
@@ -3143,7 +3419,7 @@ export class Game {
       ctx.fillStyle = i < run.phase - 1 ? '#5ad24a' : i === run.phase - 1 ? '#ffd23f' : '#4a2f48';
       ctx.fillRect(W - 6 - (PHASE_COUNT - i) * 8, 13, 6, 5);
     }
-    drawText(ctx, 'WASD to walk. E at a door to go in, or next to someone to talk', 6, HPX - 16, '#c9ced8');
+    drawText(ctx, "WASD to walk, Space to roll. E at a door to go in, or next to someone to talk", 6, HPX - 16, "#c9ced8");
     const goal = run.phase === PHASE_COUNT ? 'The king waits at the end' : `Beat the Gate dungeon and ${ENEMIES[PHASE_BOSS[run.phase - 1]].name}`;
     drawText(ctx, goal, 6, HPX - 8, '#9cf0a0');
     if (this.state === 'shop') {

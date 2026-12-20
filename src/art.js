@@ -374,6 +374,14 @@ export function drawItems() {
     items[open ? 'chestGoldOpen' : 'chestGold'] = c;
   }
 
+  // blueprint: a rolled blue sheet with a white gun outline
+  [c, x] = makeCanvas(12, 10);
+  p = painter(x);
+  p.R(0, 1, 12, 8, '#2a5aa8'); p.R(0, 1, 12, 1, '#4a7ad0'); p.R(0, 1, 2, 8, '#1a3a78');
+  p.R(3, 3, 7, 2, '#d8e8ff'); p.R(4, 5, 2, 2, '#d8e8ff'); p.R(9, 3, 1, 1, '#2a5aa8');
+  outline(c, x);
+  items.blueprint = c;
+
   // Item orb: a glowing golden paw token
   [c, x] = makeCanvas(10, 10);
   p = painter(x);
@@ -655,4 +663,34 @@ export function makeSkyGradient(ctx, th) {
   g.addColorStop(0, th.skyTop);
   g.addColorStop(1, th.skyBot);
   return g;
+}
+
+// Arcana: ingredient icons (8x8) and what you brew (potions are bottles,
+// food is a bowl), tinted by recipe.
+export function drawArcana(ingredients, recipes) {
+  const ingr = {}, brew = {};
+  for (const ig of ingredients) {
+    const [c, x] = makeCanvas(8, 8);
+    const { R, D } = painter(x);
+    const col = ig.color;
+    switch (ig.id) {
+      case 'herb': R(3, 4, 1, 4, '#2f7a2e'); R(1, 2, 3, 2, col); R(4, 1, 3, 2, col); R(2, 5, 2, 1, col); break;
+      case 'berry': R(3, 0, 1, 2, '#2f7a2e'); D(2, 5, 2, col); D(5, 5, 2, col); R(1, 4, 1, 1, '#ffb3be'); break;
+      case 'mushroom': R(3, 4, 2, 4, '#f2e8d8'); R(1, 1, 6, 3, col); R(2, 0, 4, 1, col); R(2, 2, 1, 1, '#ffffff'); R(5, 1, 1, 1, '#ffffff'); break;
+      case 'flower': R(3, 4, 1, 4, '#2f7a2e'); D(3, 2, 2, col); R(3, 2, 1, 1, '#ffd23f'); break;
+      case 'root': R(2, 0, 3, 3, col); R(3, 3, 2, 2, col); R(4, 5, 1, 2, col); R(2, 5, 1, 2, col); R(5, 6, 1, 2, col); R(2, 1, 1, 1, '#8a6030'); break;
+      case 'moss': D(4, 5, 3, '#2a6a4a'); R(1, 3, 2, 2, col); R(4, 2, 2, 2, col); R(5, 5, 2, 2, col); break;
+    }
+    outline(c, x);
+    ingr[ig.id] = c;
+  }
+  for (const r of recipes) {
+    const [c, x] = makeCanvas(10, 10);
+    const { R, D } = painter(x);
+    if (r.kind === 'food') { R(0, 5, 10, 4, '#8a5a30'); R(1, 9, 8, 1, '#6a4020'); R(1, 3, 8, 3, r.color); R(2, 2, 3, 1, r.color); R(2, 3, 2, 1, '#ffffff'); R(3, 0, 1, 2, '#d8d8e0'); R(6, 0, 1, 2, '#d8d8e0'); }
+    else { R(4, 0, 2, 2, '#a8784a'); R(3, 2, 4, 1, '#d8e8f0'); D(5, 6, 3, '#d8e8f0'); D(5, 6, 2, r.color); R(4, 5, 1, 1, '#ffffff'); }
+    outline(c, x);
+    brew[r.id] = c;
+  }
+  return { ingr, brew };
 }

@@ -42,9 +42,32 @@ export function ammoPack(id) {
   return g.cls === 'heavy' ? (id === 'rockets' ? 2 : 50) : g.cls === 'rifle' ? (id === 'hunting' ? 6 : 15) : g.mag;
 }
 
+export const GUN_SLOTS = 4; // guns you can carry at once (keys 1-4)
+
 export function newArsenal() {
-  return { gun: STARTER, guns: { [STARTER]: { mag: GUN[STARTER].mag, ext: false } }, ammo: { [STARTER]: 27 }, fireMode: 'burst' };
+  return { gun: STARTER, guns: { [STARTER]: { mag: GUN[STARTER].mag, ext: false } }, slots: [STARTER, null, null, null], ammo: { [STARTER]: 27 }, fireMode: 'burst' };
 }
+
+// Make sure run.slots matches the guns you carry (older saves had up to 8).
+export function fixSlots(run) {
+  let slots = (run.slots || []).filter((id) => id && run.guns[id]);
+  for (const g of GUNS) if (run.guns[g.id] && !slots.includes(g.id)) slots.push(g.id);
+  if (slots.length > GUN_SLOTS) {
+    const keep = [run.gun, ...slots.filter((id) => id !== run.gun)].slice(0, GUN_SLOTS);
+    for (const id of slots) if (!keep.includes(id)) delete run.guns[id];
+    slots = slots.filter((id) => keep.includes(id));
+  }
+  run.slots = [...slots, ...Array(GUN_SLOTS).fill(null)].slice(0, GUN_SLOTS);
+  if (!run.guns[run.gun]) run.gun = slots[0];
+}
+
+// Gunsmith attachments on a gun: scope = more damage, grip = faster and steadier.
+// Blueprints (for building a gun at the sandbox workbench) are rare finds.
+export const BLUEPRINT_DROP = { enemy: 0.004, chest: 0.04, cache: 0.15 };
+
+export const SCOPE_DAMAGE = 1.2;
+export const GRIP_RATE = 1.15;
+export const GRIP_SPREAD = 0.6;
 
 const rand = Math.random;
 

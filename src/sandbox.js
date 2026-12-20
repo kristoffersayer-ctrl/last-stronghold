@@ -159,6 +159,12 @@ const PROPS = {
   torch: { w: 1, h: 1, cw: 8, ch: 26, ox: 4, oy: -10, art(R) { R(3, 6, 2, 20, '#5a4030'); R(1, 4, 6, 3, '#4a4a50'); } },
   stalagmite: { w: 1, h: 1, cw: 16, ch: 30, ox: 0, oy: -14, art(R, D, P) { for (let i = 0; i < 30; i++) { const h = Math.round(1 + i * 0.24); R(8 - h, i, h * 2, 1, P.s1); R(8 - h, i, Math.max(1, h - 1), 1, P.s2); } } },
   grate: { w: 3, h: 3, cw: 48, ch: 48, ox: 0, oy: 0, art(R, D, P, v, x) { ellipse(x, 24, 24, 23, 20, P.s2); ellipse(x, 24, 25, 18, 15, '#120e0c'); for (let i = 10; i < 40; i += 6) R(i, 12, 2, 26, '#4a4a54'); R(8, 24, 32, 2, '#4a4a54'); } },
+  // crafting stations by the camp
+  workbench: { w: 2, h: 1, cw: 32, ch: 30, ox: 0, oy: -14, art(R) {
+    R(14, 0, 16, 11, '#5a3a20'); R(15, 1, 14, 9, '#7a5030'); R(17, 3, 6, 2, '#a8a8b0'); R(22, 2, 2, 4, '#a8a8b0'); R(26, 2, 2, 7, '#8d96a8'); R(25, 2, 4, 2, '#8d96a8');
+    R(0, 12, 32, 6, '#8a5a30'); R(0, 12, 32, 2, '#a8784a'); R(2, 18, 3, 12, '#5a3a20'); R(27, 18, 3, 12, '#5a3a20'); R(3, 7, 7, 5, '#6a6a74'); R(4, 6, 5, 2, '#8d96a8'); R(12, 10, 8, 2, '#d8dde6');
+  } },
+  cauldron: { w: 1, h: 1, cw: 18, ch: 18, ox: -1, oy: -2, art(R, D) { R(3, 14, 2, 4, '#2a2a30'); R(13, 14, 2, 4, '#2a2a30'); D(9, 10, 7, '#2a2a30'); R(2, 4, 14, 3, '#4a4a54'); R(4, 4, 10, 2, '#5ad2a0'); R(6, 9, 2, 3, '#4a4a54'); } },
   // the stops
   dungeon: { w: 5, h: 3, cw: 80, ch: 62, ox: 0, oy: -14, art(R, D, P) {
     R(0, 0, 80, 16, P.s2); for (let i = 0; i < 80; i += 12) R(i, 0, 8, 4, P.s1);
@@ -307,6 +313,17 @@ export class Sandbox {
         this.light((cx + 0.5) * ST, (cy - 0.5) * ST, 60, 0.18);
         this.emitters.push({ kind: 'fire', x: (cx + 0.5) * ST, y: (cy - 0.6) * ST });
         this.stops[id] = { id, door: { x: (cx + 0.5) * ST, y: (cy + 1) * ST }, spawn: { x: (cx + 0.5) * ST, y: (cy + 1.4) * ST } };
+        // a workbench (gunsmithing) and a cauldron (brewing) at camp
+        this.stations = [];
+        for (const [kind, type, dx] of [['bench', 'workbench', 4], ['cauldron', 'cauldron', -4]]) {
+          const d = PROPS[type];
+          let tx = cx + dx, ty = cy;
+          for (let k = 0; k < 6 && !this.free(tx, ty, d.w, d.h); k++) ty++;
+          this.place(type, tx, ty);
+          this.stations.push({ kind, x: (tx + d.w / 2) * ST, y: (ty + 1) * ST });
+          if (kind === 'cauldron') { this.light((tx + 0.5) * ST, ty * ST + 4, 30, 0.1); this.emitters.push({ kind: 'steam', x: (tx + 0.5) * ST, y: ty * ST + 2 }); }
+          else this.light((tx + 1) * ST, ty * ST, 34, 0.02);
+        }
         this.reserve(cx - 2, cy, 5, 3);
         continue;
       }
@@ -553,7 +570,7 @@ export class Sandbox {
   // Put the player in front of a stop (where they just came out).
   placeAt(id) {
     const s = this.stops[id] || this.stops.start;
-    Object.assign(this.player, { x: s.spawn.x, y: s.spawn.y, moving: false });
+    Object.assign(this.player, { x: s.spawn.x, y: s.spawn.y, moving: false, roll: null });
     if (this.blocked(this.player.x, this.player.y, 5, 3)) { const [x, y] = this.freeNear([Math.floor(s.spawn.x / ST), Math.floor(s.spawn.y / ST)]); this.player.x = x; this.player.y = y; }
     this.notes = [];
   }
@@ -586,13 +603,30 @@ export class Sandbox {
       const dx = (input.down('right') || input.down('aimRight') ? 1 : 0) - (input.down('left') || input.down('aimLeft') ? 1 : 0);
       const dy = (input.down('down') || input.down('aimDown') ? 1 : 0) - (input.down('up') || input.down('aimUp') ? 1 : 0);
       p.moving = !!(dx || dy);
-      if (p.moving) {
+      p.rollCd = (p.rollCd || 0) - dt;
+      // Space rolls the way you're walking (or facing); trees, water, walls
+      // and anything else solid stop it
+      if (input.hit('dodge') && !p.roll && p.rollCd <= 0) {
+        const rx = dx || (dy ? 0 : p.flip ? -1 : 1), ry = dy;
+        const len = Math.hypot(rx, ry);
+        p.roll = { t: 0, len: this.g.animal?.id === 'fox' ? 0.36 : 0.28, dx: rx / len, dy: ry / len };
+        p.rollCd = 0.5;
+        if (rx) p.flip = rx < 0;
+        sfx('jump');
+      }
+      if (p.roll) {
+        p.roll.t += dt;
+        const k = (this.g.animal?.id === 'fox' ? 230 : 200) * dt;
+        const hit = this.move(p, p.roll.dx * k, p.roll.dy * k);
+        if (hit || p.roll.t >= p.roll.len) p.roll = null;
+        if (Math.random() < 0.5) this.parts.push({ x: p.x + (Math.random() - 0.5) * 6, y: p.y - 1, vx: 0, vy: -6, life: 0.3, col: 'rgba(0,0,0,0.18)', s: 2 });
+      } else if (p.moving) {
         const k = (this.playerSpeed * dt) / (dx && dy ? Math.SQRT2 : 1);
         this.move(p, dx * k, dy * k);
         if (dx) p.flip = dx < 0;
         p.anim += dt;
       }
-      if (input.hit('talk') || input.hit('ok') || input.hit('dodge')) this.interact();
+      if (input.hit('talk') || input.hit('ok')) this.interact();
     } else p.moving = false;
 
     this.updateNpcs(dt);
@@ -622,9 +656,16 @@ export class Sandbox {
     return best;
   }
 
+  nearStation() {
+    const p = this.player;
+    return (this.stations || []).find((st) => Math.abs(p.x - st.x) < 20 && p.y > st.y - 6 && p.y < st.y + 18) || null;
+  }
+
   interact() {
     const s = this.nearDoor();
     if (s) return this.tryEnter(s.id);
+    const st = this.nearStation();
+    if (st) return st.kind === 'bench' ? this.g.benchMenu() : this.g.brewMenu();
     const n = this.nearNpc();
     if (n) this.talk(n);
   }
@@ -806,10 +847,11 @@ export class Sandbox {
     for (const e of this.emitters) {
       if (cam && (e.x < cam.x - 40 || e.x > cam.x + cam.w + 40 || e.y < cam.y - 60 || e.y > cam.y + cam.h + 40)) continue;
       e.acc = (e.acc || 0) + dt;
-      const every = e.kind === 'spray' ? 0.03 : e.kind === 'smoke' ? 0.3 : e.kind === 'fire' ? 0.12 : 0.25;
+      const every = e.kind === 'spray' ? 0.03 : e.kind === 'smoke' ? 0.3 : e.kind === 'fire' ? 0.12 : e.kind === 'steam' ? 0.2 : 0.25;
       while (e.acc > every) {
         e.acc -= every;
         if (e.kind === 'spray') this.parts.push({ x: e.x + (rng.next() - 0.5) * 3, y: e.y, vx: (rng.next() - 0.5) * 30, vy: -30 - rng.next() * 20, g: 90, life: 0.8, col: rng.next() < 0.5 ? P.w2 : '#ffffff', s: 1 });
+        else if (e.kind === 'steam') this.parts.push({ x: e.x + (rng.next() - 0.5) * 6, y: e.y, vx: (rng.next() - 0.5) * 4, vy: -10 - rng.next() * 6, life: 1.2, col: rng.next() < 0.5 ? 'rgba(160,255,210,0.5)' : '#5ad2a0', s: 1, grow: 1 });
         else if (e.kind === 'smoke') this.parts.push({ x: e.x + (rng.next() - 0.5) * 4, y: e.y, vx: 6 + rng.next() * 6, vy: -12 - rng.next() * 6, life: 2.4, col: 'rgba(200,200,210,0.5)', s: 3, grow: 2 });
         else {
           this.parts.push({ x: e.x + (rng.next() - 0.5) * 6, y: e.y, vx: (rng.next() - 0.5) * 8, vy: -20 - rng.next() * 20, life: 0.8 + rng.next() * 0.6, col: rng.next() < 0.5 ? '#ffd23f' : '#ff6a1a', s: 1 });
@@ -885,8 +927,9 @@ export class Sandbox {
     }
     for (const nt of this.notes) this.bubble(ctx, nt.text, nt.x + ox, nt.y + oy, nt.color === '#9cf0a0' ? '#1a3a1a' : '#3a1a1a', nt.color);
     if (!g.dialog) {
-      const door = this.nearDoor();
-      const n = door ? null : this.nearNpc();
+      const door = this.nearDoor(), st = door ? null : this.nearStation();
+      const n = door || st ? null : this.nearNpc();
+      if (st) this.bubble(ctx, st.kind === 'bench' ? 'E: GUNSMITHING' : 'E: BREW', st.x + ox, st.y + oy - 34 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
       if (door) {
         const ok = canVisit(door.id, run.cleared);
         if (ok) this.bubble(ctx, `E: GO IN`, door.door.x + ox, door.door.y + oy - 20 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
@@ -976,6 +1019,7 @@ export class Sandbox {
     if (q.type === 'brazier') { R(x + 4, y - 4 - fl(8), 8, 6, '#ff6a1a'); R(x + 5, y - 7 - fl(10), 6, 5, '#ffd23f'); }
     if (q.type === 'torch') { R(x + 5, y - 13 - fl(8), 6, 5, '#ff6a1a'); R(x + 6, y - 15 - fl(10), 4, 4, '#ffd23f'); }
     if (q.type === 'lamp') R(x + 5, y - 18, 6, 4, fl(2) ? '#ffe080' : '#fff2b0');
+    if (q.type === 'cauldron') { R(x + 4 + fl(3) * 4, y + 1, 2, 2, '#9cf0c8'); R(x + 9 - fl(5) * 3, y + 2, 1, 1, '#ffffff'); R(x + 3, y + 12, 9, 2, fl(9) ? '#ff6a1a' : '#ffd23f'); }
     if (q.type === 'flag') { const wv = Math.sin(t * 6 + q.tx); for (let i = 0; i < 12; i++) R(x + 9 + i, y - 24 + Math.round(Math.sin(t * 6 + i * 0.5) * 1.5), 1, 8, i < 6 ? '#d0503a' : '#f2e2bc'); void wv; }
     if (q.type === 'fountain' || q.type === 'bigfountain') { const w = this.P.w2; R(x + d.w * 8 - 10 + fl(4) * 2, y + d.h * 8 + 4, 3, 1, w); R(x + d.w * 8 + 6 - fl(3) * 3, y + d.h * 8 + 10, 4, 1, w); }
     if (q.stop) this.drawStopLive(R, q, ox, oy);
@@ -1043,6 +1087,18 @@ export class Sandbox {
     const img = p.moving ? fr[1 + (Math.floor(p.anim * 9) % 2)] : fr[0];
     R(p.x - 7, p.y - 1, 14, 3, 'rgba(0,0,0,0.28)');
     const x = Math.round(p.x - 12 + ox), y = Math.round(p.y - 23 + oy);
+    if (p.roll) {
+      // curl up and tumble, like the roll in the levels
+      const cx = p.x + ox, cy = p.y - 7 + oy, dir = p.roll.dx < 0 || (!p.roll.dx && p.flip) ? -1 : 1;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((p.roll.t / p.roll.len) * Math.PI * 2 * dir);
+      ctx.scale(0.7, 0.7);
+      ctx.translate(-cx, -(cy - 4));
+      g.sprite(fr[3], x, y, p.flip);
+      ctx.restore();
+      return;
+    }
     g.sprite(img, x, y, p.flip);
     g.drawGearFx?.(x, y, p.flip);
   }
