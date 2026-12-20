@@ -20,7 +20,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Switch gun | 1 to 8, or the mouse wheel |
 | Reload | R (also reloads by itself when the magazine runs dry) |
 | Semi / burst (assault rifle) | V |
-| Climb ladders | W / S |
+| Climb ladders | W / S, with A / D to shuffle sideways; slide off a side to hop onto a ledge |
 | Drop through a ledge | Double-tap S and hold |
 | Place dirt | Right click where you point (or B in front of you), up to 4 tiles away |
 | Load an FMJ round | X (the next shot goes through dirt and clay) |

@@ -547,8 +547,10 @@ export class Game {
     // ladders
     const onLadder = this.tile(ptx, midTy) === T.LADDER;
     const ladderBelow = this.tile(ptx, footTy) === T.LADDER;
-    if (!p.climb && ((onLadder && upHeld) || (ladderBelow && downHeld && p.onGround))) {
+    p.ladderCd = (p.ladderCd || 0) - dt;
+    if (!p.climb && p.ladderCd <= 0 && ((onLadder && upHeld) || (ladderBelow && downHeld && p.onGround))) {
       p.climb = true;
+      p.ladX = ptx;
       p.x = ptx * TILE + 3;
       p.vx = 0;
     }
@@ -594,11 +596,23 @@ export class Game {
     } else if (!wantDuck && p.duck && p.dodgeT <= 0) this.unduck();
 
     if (p.climb) {
+      // climb with W/S and shuffle sideways with A/D; slide off either side
+      // and you hop up a little, which makes it easy to step onto a ledge
       p.vy = ((downHeld ? 1 : 0) - (upHeld ? 1 : 0)) * 80;
-      p.vx = 0;
-      const stillOn = onLadder || ladderBelow || this.tile(ptx, Math.floor((p.y + p.h - 1) / TILE)) === T.LADDER;
+      p.vx = dir * 60;
+      if (dir) p.face = dir;
+      const lx = p.ladX ?? ptx, cxp = p.x + p.w / 2;
+      const offSide = cxp < lx * TILE - 1 ? -1 : cxp > lx * TILE + TILE + 1 ? 1 : 0;
+      const lt = (y) => this.tile(lx, Math.floor(y / TILE)) === T.LADDER;
+      const stillOn = lt(p.y + p.h / 2) || lt(p.y + p.h + 1) || lt(p.y + p.h - 1);
       const hop = input.hit('jump') || input.hit('dodge');
-      if (dir || hop || !stillOn) {
+      if (offSide && !hop) {
+        p.climb = false;
+        p.vy = -190;
+        p.vx = offSide * 90;
+        p.ladderCd = 0.3;
+        sfx('jump');
+      } else if (hop || !stillOn) {
         p.climb = false;
         if (hop) { p.vy = -jump * 0.8; sfx('jump'); }
         // stepping off the top rung: stand on it
