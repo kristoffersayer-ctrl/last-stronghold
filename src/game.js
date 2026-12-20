@@ -1383,11 +1383,21 @@ export class Game {
       if (!dead && b.friendly) {
         for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
           for (const e of [...list])
-            if (!dead && !b.hit.has(e) && b.x > e.x - 2 && b.x < e.x + e.w + 2 && b.y > e.y - 2 && b.y < e.y + e.h + 2) {
+            // humans' heads poke a few pixels above their hitbox, so the hit area starts higher
+            if (!dead && !b.hit.has(e) && b.x > e.x - 2 && b.x < e.x + e.w + 2 && b.y > e.y - (isGuard ? 4 : 2) && b.y < e.y + e.h + 2) {
               b.hit.add(e);
               if (b.splash) dead = true;
               else {
-                this.damage(e, b.dmg, isGuard, Math.sign(b.vx), b.air);
+                let dmg = b.dmg;
+                if (isGuard) {
+                  // hit zones: head (top quarter) x2, body x1, legs (bottom 30%) x0.6
+                  const top = e.y - 4, f = (b.y - top) / (e.y + e.h + 2 - top);
+                  if (f < 0.28) {
+                    dmg *= 2;
+                    this.popup('Headshot!', e.x + e.w / 2, e.y - 14, '#ff6b5a');
+                  } else if (f >= 0.7) dmg *= 0.6;
+                }
+                this.damage(e, dmg, isGuard, Math.sign(b.vx), b.air);
                 if (!b.pierce) dead = true;
               }
             }
