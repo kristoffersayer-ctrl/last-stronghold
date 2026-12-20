@@ -12,6 +12,7 @@ import {
   makeCanvas, drawCritter, drawHuman, drawArmor, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
 import { drawText, drawCentered, textWidth } from './font.js';
+import { SHOP, HOSTAGE_TRADE, RANSOM } from './prices.js';
 import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
 import { SKILLS, levelFor, startingXp, effects, XP_RATE } from './skills.js';
@@ -271,12 +272,12 @@ export class Game {
     };
     const pack = ammoPack(g.id);
     const opts = [
-      { label: 'A gun (12 scrap)', fn: buy(12, () => { const id = rollGun({ level: run.level + 1, luck: this.luck }); this.collect({ kind: 'gun', gun: id }, 0, 0); run.score--; return `One ${GUN[id].name}, as promised.`; }) },
-      { label: `${pack} ${shortName(g.id)} rounds (4 scrap)`, fn: buy(4, () => { this.collect({ kind: 'ammo', gun: g.id, amount: pack }, 0, 0); run.score--; return 'Counted them myself.'; }) },
-      { label: `FMJ round (8 scrap), you have ${run.fmj}`, fn: buy(8, () => { run.fmj++; return 'Full metal jacket. Goes through dirt and clay. Press X to load it.'; }) },
-      { label: `Fill dirt pouch (3 scrap), ${run.dirt}/10`, fn: buy(3, () => { run.dirt = 10; return 'Good packing dirt. Right click to place it.'; }) },
-      { label: 'Armour piece (15 scrap)', fn: buy(15, () => { const a = randomPiece(); this.takeArmor(a.set, a.slot); return `A ${pieceName(a.set, a.slot)}. Fits you well.`; }) },
-      { label: `Extra life (30 scrap), you have ${run.lives}`, fn: buy(30, () => { run.lives++; return 'A lucky charm. Do not waste it.'; }) },
+      { label: `A gun (${SHOP.gun} scrap)`, fn: buy(SHOP.gun, () => { const id = rollGun({ level: run.level + 1, luck: this.luck }); this.collect({ kind: 'gun', gun: id }, 0, 0); run.score--; return `One ${GUN[id].name}, as promised.`; }) },
+      { label: `${pack} ${shortName(g.id)} rounds (${SHOP.ammo} scrap)`, fn: buy(SHOP.ammo, () => { this.collect({ kind: 'ammo', gun: g.id, amount: pack }, 0, 0); run.score--; return 'Counted them myself.'; }) },
+      { label: `FMJ round (${SHOP.fmj} scrap), you have ${run.fmj}`, fn: buy(SHOP.fmj, () => { run.fmj++; return 'Full metal jacket. Goes through dirt and clay. Press X to load it.'; }) },
+      { label: `Fill dirt pouch (${SHOP.dirt} scrap), ${run.dirt}/10`, fn: buy(SHOP.dirt, () => { run.dirt = 10; return 'Good packing dirt. Right click to place it.'; }) },
+      { label: `Armour piece (${SHOP.armor} scrap)`, fn: buy(SHOP.armor, () => { const a = randomPiece(); this.takeArmor(a.set, a.slot); return `A ${pieceName(a.set, a.slot)}. Fits you well.`; }) },
+      { label: `Extra life (${SHOP.life} scrap), you have ${run.lives}`, fn: buy(SHOP.life, () => { run.lives++; return 'A lucky charm. Do not waste it.'; }) },
     ];
     if (!st.ext) opts.push({ label: `Extended mag for ${shortName(g.id)} (${extCost(g.id)} scrap)`, fn: buy(extCost(g.id), () => { run.scrap += extCost(g.id); this.buyExtMag(g.id); return `Your ${g.name} holds ${g.ext} now.`; }) });
     opts.push({ label: 'Leave', fn: () => { this.setDialog(null); this.state = 'map'; } });
@@ -1623,7 +1624,7 @@ export class Game {
 
   // Scrap to buy a hostage out instead of doing their job; rises with depth.
   ransom() {
-    return 30 + 10 * this.run.level;
+    return RANSOM.base + RANSOM.perLevel * this.run.level;
   }
 
   freeHostage() {
@@ -1644,10 +1645,10 @@ export class Game {
     const h = this.hostage, run = this.run, g = this.gun, st = run.guns[run.gun];
     const opts = [];
     opts.push({
-      label: 'A gun (12 scrap)',
+      label: `A gun (${HOSTAGE_TRADE.gun} scrap)`,
       fn: () => {
-        if (run.scrap < 12) return this.tradeMenu('You need 12 scrap. The guards carry plenty of it.');
-        run.scrap -= 12;
+        if (run.scrap < HOSTAGE_TRADE.gun) return this.tradeMenu(`You need ${HOSTAGE_TRADE.gun} scrap. The guards carry plenty of it.`);
+        run.scrap -= HOSTAGE_TRADE.gun;
         this.changed();
         this.spawnPickup({ kind: 'gun', gun: rollGun({ level: run.level + 1, luck: this.luck }) }, h.x + 12, h.y);
         this.tradeMenu('A fair trade. I hid that from the guards for years.');
@@ -1655,20 +1656,20 @@ export class Game {
     });
     const pack = ammoPack(g.id);
     opts.push({
-      label: `${pack} ${shortName(g.id)} rounds (4 scrap)`,
+      label: `${pack} ${shortName(g.id)} rounds (${HOSTAGE_TRADE.ammo} scrap)`,
       fn: () => {
         if ((run.ammo[g.id] || 0) >= maxAmmo(g.id)) return this.tradeMenu(`You can't carry more ${shortName(g.id)} ammo. ${CLASSES[g.cls].label} ammo tops out at ${maxAmmo(g.id)}.`);
-        if (run.scrap < 4) return this.tradeMenu('You need 4 scrap.');
-        run.scrap -= 4;
+        if (run.scrap < HOSTAGE_TRADE.ammo) return this.tradeMenu(`You need ${HOSTAGE_TRADE.ammo} scrap.`);
+        run.scrap -= HOSTAGE_TRADE.ammo;
         this.collect({ kind: 'ammo', gun: g.id, amount: pack }, this.player.x + 5, this.player.y);
         this.tradeMenu('Counted them myself.');
       },
     });
     opts.push({
-      label: `FMJ round (8 scrap), you have ${run.fmj}`,
+      label: `FMJ round (${HOSTAGE_TRADE.fmj} scrap), you have ${run.fmj}`,
       fn: () => {
-        if (run.scrap < 8) return this.tradeMenu('You need 8 scrap for an FMJ round.');
-        run.scrap -= 8;
+        if (run.scrap < HOSTAGE_TRADE.fmj) return this.tradeMenu(`You need ${HOSTAGE_TRADE.fmj} scrap for an FMJ round.`);
+        run.scrap -= HOSTAGE_TRADE.fmj;
         run.fmj++;
         this.changed();
         this.tradeMenu('Full metal jacket. Goes through dirt and clay like butter. Press X to load it.');

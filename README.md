@@ -57,7 +57,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 
   You start with a 9mm. Guns are hard to come by, and the full-auto ones (AR full-auto, Machine Gun) are the rarest in their class and hit softer per bullet. Enemies, turrets and chests drop guns and ammo boxes; a second copy of a gun you own is stripped for its rounds. Hostages sell ammo and fit extended magazines for scrap. Rockets also blast dirt.
 - **Dirt building.** Digging dirt puts it in a pouch that holds 10. Place it back to climb over obstacles or wall yourself in. Placed dirt has 10 health: bullets (yours and theirs) do 3, a blast within 2 tiles does 10, and one 2 to 3 tiles away does 8. Natural dirt still stops bullets without breaking.
-- **FMJ rounds.** Sold by hostages (8 scrap) or, very rarely, dropped by enemies. Load one with X and your next shot goes straight through dirt and clay.
+- **FMJ rounds.** Sold by hostages and the shop or, very rarely, dropped by enemies. Load one with X and your next shot goes straight through dirt and clay.
 - **Five phases on a world map.** Between levels you walk a Mario-style map and choose your next stop. Each phase has five stops: three dungeons, a puzzle room and a shop. The path forks after the first dungeon (puzzle room or second dungeon); both ways lead to the shop and the Gate dungeon, which opens the next phase. Phases: the Meadow, the Market, the Courtyard, the Castle and the Throne Room, where the Human King is the final boss.
 - **Puzzle rooms** (`src/rooms.js`) need dirt placing: build stairs, bridge a pit, or climb to a key. They pay out a good chest and two FMJ rounds.
 - **Shop.** Barty the Beaver sells guns, ammo, FMJ rounds, a full dirt pouch, extra lives and extended mags.
@@ -90,6 +90,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | `src/art.js` | All sprites, tiles and backdrops, drawn in code |
 | `src/theme.js` | Per-level palette from bright to dark |
 | `src/animals.js` | Playable animals and hostages |
+| `src/prices.js` | **Every scrap price** (shop, hostage trades, extended mags, ransom). Edit the numbers here. |
 | `src/loot.js` | Gun roster, ammo limits, drop odds |
 | `src/font.js` | 3x5 pixel font for the game screen |
 | `src/sfx.js` | Synthesised sound effects |
@@ -101,3 +102,14 @@ npm test
 ```
 
 The tests check that levels can be solved and have exactly one route, that gates need their keys, that the hand-made rooms are present, that the exit's direction varies, that the XP curve matches OSRS, and that the gun roster, ammo limits and drop odds match the design.
+
+## Changing prices
+
+All scrap prices are in [`src/prices.js`](src/prices.js). To change one on GitHub:
+
+1. Open `src/prices.js` in the repo and click the pencil icon (Edit this file).
+2. Change the number after the colon, for example `gun: 12,` to `gun: 20,`. Keep the comma.
+3. Click **Commit changes**.
+
+The game shows the new prices everywhere (menu labels and "you need N scrap" messages). If the GitHub Pages site is on, it updates a minute or two later. `npm test` checks every price is a whole number above zero.
+
