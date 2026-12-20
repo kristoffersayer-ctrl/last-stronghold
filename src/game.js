@@ -716,6 +716,12 @@ export class Game {
       this.ui && (this.ui.mapDirty = true);
     }
     this.cell = cell;
+    // reaching the last room of a route finishes it
+    if (this.route?.length && cell === this.route[this.route.length - 1]) {
+      this.route = [];
+      this.popup('Route done', p.x + 5, p.y - 12, '#ffec8c');
+      this.ui && (this.ui.mapDirty = true);
+    }
 
     this.updateInteractions();
     if (this.state !== 'play' || !this.run) return; // left the level (practice door, boss room...)
@@ -2320,8 +2326,9 @@ export class Game {
     if (this.ui) this.ui.mapDirty = true;
   }
 
-  // Route planning: needs the map and the compass. Right click a room to add it
-  // to the route; right click the last room again to take it off, or the first
+  // Route planning: needs the map and the compass, and only rooms you have
+  // already been in. Right click a room to add it to the route (it clears
+  // itself when you reach its last room); right click the last room again to take it off, or the first
   // room to clear the whole route. The route shows in play and on the minimap.
   markRoute(wx, wy) {
     if (!this.hasMap || !this.hasCompass) {
@@ -2331,6 +2338,12 @@ export class Game {
     const lvl = this.lvl, cx = Math.floor(wx / TILE / CW), cy = Math.floor(wy / TILE / CH);
     if (cx < 0 || cy < 0 || cx >= lvl.cols || cy >= lvl.rows) return;
     const cell = cy * lvl.cols + cx, r = (this.route ??= []), at = r.indexOf(cell);
+    if (!this.visited[cell]) {
+      // only rooms you have been in can go on a route
+      this.popup("Haven't been here", wx, wy, '#ff6b81');
+      sfx('hurt');
+      return;
+    }
     if (at === 0 && r.length > 1) r.length = 0;
     else if (at >= 0 && at === r.length - 1) r.pop();
     else if (at >= 0) r.length = at + 1;
