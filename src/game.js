@@ -358,6 +358,13 @@ export class Game {
       { label: `Armour piece (${SHOP.armor} scrap)`, fn: buy(SHOP.armor, () => { const a = randomPiece(); this.takeArmor(a.set, a.slot); return `A ${pieceName(a.set, a.slot)}. Fits you well.`; }) },
       { label: `Extra life (${SHOP.life} scrap), you have ${run.lives}`, fn: buy(SHOP.life, () => { run.lives++; return 'A lucky charm. Do not waste it.'; }) },
     ];
+    for (const id of UTIL_IDS) {
+      const u = UTILITY[id], have = run.utility[id] || 0;
+      opts.push({
+        label: `${u.name} (${SHOP[id]} scrap), you have ${have}`,
+        fn: have >= UTIL_MAX ? () => this.shopMenu(`You can only carry ${UTIL_MAX} of those.`) : buy(SHOP[id], () => { this.addGrenade(id); return 'Careful with that. Throw it with E.'; }),
+      });
+    }
     if (!st.ext) opts.push({ label: `Extended mag for ${shortName(g.id)} (${extCost(g.id)} scrap)`, fn: buy(extCost(g.id), () => { run.scrap += extCost(g.id); this.buyExtMag(g.id); return `Your ${g.name} holds ${g.ext} now.`; }) });
     opts.push({ label: 'Leave', fn: () => { this.setDialog(null); this.state = 'map'; } });
     this.setDialog({ who: SHOPKEEPER, text: note || `Welcome, friend. You have ${run.scrap} scrap. What do you need?`, speak: !!note, options: opts, sel: 0 });
@@ -748,6 +755,14 @@ export class Game {
   }
 
   // ------------------------------------------------------------ utility
+
+  addGrenade(id) {
+    const run = this.run;
+    run.utility[id] = Math.min(UTIL_MAX, (run.utility[id] || 0) + 1);
+    if (!run.util || !run.utility[run.util]) run.util = id;
+    sfx('pickup');
+    this.changed();
+  }
 
   nextUtility() {
     const run = this.run, have = UTIL_IDS.filter((id) => run.utility[id] > 0);
@@ -2156,6 +2171,19 @@ export class Game {
         run.fmj++;
         this.changed();
         this.tradeMenu('Full metal jacket. Goes through dirt and clay like butter. Press X to load it.');
+      },
+    });
+    opts.push({
+      label: `A grenade, kind unknown (${HOSTAGE_TRADE.grenade} scrap)`,
+      fn: () => {
+        if (run.scrap < HOSTAGE_TRADE.grenade) return this.tradeMenu(`You need ${HOSTAGE_TRADE.grenade} scrap. These are hard to come by.`);
+        const free = UTIL_IDS.filter((id) => (run.utility[id] || 0) < UTIL_MAX);
+        if (!free.length) return this.tradeMenu('Your pockets are full of grenades already.');
+        run.scrap -= HOSTAGE_TRADE.grenade;
+        let id = rollUtility();
+        if (!free.includes(id)) id = free[0];
+        this.addGrenade(id);
+        this.tradeMenu(`A ${UTILITY[id].name.toLowerCase()}. I swiped it off a guard. Throw it with E.`);
       },
     });
     if (!st.ext) {

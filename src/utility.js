@@ -30,7 +30,8 @@ export const UTIL_IDS = Object.keys(UTILITY);
 export const UTIL_MAX = 5; // carried of each kind
 
 // Drop chances and which kind drops.
-export const UTIL_DROP = { enemy: 0.06, chest: 0.25, cache: 0.5 };
+export const UTIL_DROP = { enemy: 0.02, chest: 0.08, cache: 0.2 }; // kept rare on purpose
+// Buying them: SHOP.frag / stun / gas and HOSTAGE_TRADE.grenade in src/prices.js.
 const WEIGHTS = { frag: 5, stun: 3, gas: 2 };
 
 export function rollUtility(r = Math.random) {

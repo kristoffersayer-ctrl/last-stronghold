@@ -13,6 +13,9 @@ export const SHOP = {
   dirt: 3, // fill your dirt pouch to 10
   armor: 15, // a random armour piece
   life: 30, // an extra life
+  frag: 35, // one frag grenade (grenades are meant to be pricey)
+  stun: 30, // one stun grenade
+  gas: 45, // one mustard gas grenade
 };
 
 // Caged hostages, under "Trade"
@@ -20,6 +23,7 @@ export const HOSTAGE_TRADE = {
   gun: 12, // a random gun
   ammo: 4, // one box of ammo for the gun in your hand
   fmj: 8, // one FMJ round
+  grenade: 40, // one grenade of a random kind
 };
 
 // Extended magazines (shop and hostages), by gun class
