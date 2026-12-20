@@ -1,45 +1,63 @@
-// Per-level colour palette. Level 1 is a bright morning outside the walls;
-// each level slides toward dusk, then a burning night deep in the keep.
+// Colour palettes and tile styles for the five phases of the stronghold.
+// It starts bright out in the meadow and gets darker the deeper you go.
 
-const KEYS = [
-  { // bright
-    skyTop: '#4fb7ff', skyBot: '#c4ecff', far: '#8fcfae', farHi: '#b8e6c8', mid: '#6f86b0', midHi: '#8ea3c9',
-    grass: '#5ad24a', grassDk: '#2f9a3a', dirt: '#b9774a', dirtDk: '#8a5233', brick: '#a3abbf', brickDk: '#6c7489',
-    plank: '#c98d4b', plankDk: '#8e5a2a', metal: '#8d96a8', metalDk: '#555d6d', sun: '#fff3a0', window: '#2b3550',
-    back: '#e9d9b4', backDk: '#d3bd92', rock: '#7d6a58', rockDk: '#58493b', rockHi: '#a38c72', clay: '#b5523b', clayDk: '#7e3626',
-    light: 0,
+export const PHASES = [
+  {
+    name: 'The Meadow', sub: 'Pasture, farm and forest', back: 'sky', rock: 'hedge',
+    pal: {
+      skyTop: '#4fb7ff', skyBot: '#c4ecff', far: '#8fcfae', farHi: '#b8e6c8', mid: '#5f9a5a', midHi: '#7fbf6f',
+      grass: '#5ad24a', grassDk: '#2f9a3a', dirt: '#b9774a', dirtDk: '#8a5233', brick: '#c99a5a', brickDk: '#8e6430',
+      plank: '#c98d4b', plankDk: '#8e5a2a', metal: '#8d96a8', metalDk: '#555d6d', sun: '#fff3a0', window: '#2b3550',
+      back: '#bfe6f5', backDk: '#a8d8ec', accent: '#ffffff', rock: '#3f8a3a', rockDk: '#2a6428', rockHi: '#6fc05a',
+      clay: '#b5523b', clayDk: '#7e3626', light: 0,
+    },
   },
-  { // dusk
-    skyTop: '#3b2c6b', skyBot: '#f08a5d', far: '#7a4a7a', farHi: '#9c5f86', mid: '#4a2f52', midHi: '#5f3d66',
-    grass: '#6b8f3a', grassDk: '#4a6129', dirt: '#8a5a3c', dirtDk: '#5e3a26', brick: '#7d6f86', brickDk: '#4f4459',
-    plank: '#9a6a3c', plankDk: '#64401f', metal: '#6f6a80', metalDk: '#403b4e', sun: '#ffab6b', window: '#ffb347',
-    back: '#6e4f6a', backDk: '#5a3f57', rock: '#3f2c40', rockDk: '#291c2b', rockHi: '#5c425a', clay: '#8a3b33', clayDk: '#5a2520',
-    light: 0.35,
+  {
+    name: 'The Market', sub: 'Stalls, crates and awnings', back: 'awning', rock: 'crate',
+    pal: {
+      skyTop: '#5aa8e8', skyBot: '#ffe0b0', far: '#d0a878', farHi: '#e8c898', mid: '#a0704a', midHi: '#c08a5a',
+      grass: '#8ab84a', grassDk: '#5a8a30', dirt: '#a8703f', dirtDk: '#7a4c28', brick: '#c8a06a', brickDk: '#8a6438',
+      plank: '#c98d4b', plankDk: '#8e5a2a', metal: '#8d96a8', metalDk: '#555d6d', sun: '#fff0b0', window: '#3a2a20',
+      back: '#f2e2bc', backDk: '#e2c898', accent: '#d0503a', rock: '#a0703c', rockDk: '#6e4a22', rockHi: '#cc985e',
+      clay: '#b5523b', clayDk: '#7e3626', light: 0.1,
+    },
   },
-  { // night
-    skyTop: '#06050d', skyBot: '#2a0f1f', far: '#1c1426', farHi: '#281b33', mid: '#120c18', midHi: '#1c1324',
-    grass: '#4b4436', grassDk: '#2d281f', dirt: '#3a2a24', dirtDk: '#24180f', brick: '#433d4d', brickDk: '#25212c',
-    plank: '#4e3a2a', plankDk: '#2c1f14', metal: '#3f4150', metalDk: '#22232c', sun: '#e8e0ff', window: '#ff5a2e',
-    back: '#2a1f30', backDk: '#1f1625', rock: '#2e2432', rockDk: '#18111c', rockHi: '#43364a', clay: '#5e2a26', clayDk: '#3a1815',
-    light: 0.8,
+  {
+    name: 'The Courtyard', sub: 'Fountains, hedges and flagstones', back: 'stone', rock: 'stone',
+    pal: {
+      skyTop: '#3b4c8b', skyBot: '#f0a070', far: '#8a7a90', farHi: '#a898a8', mid: '#5a5068', midHi: '#706480',
+      grass: '#4f9a40', grassDk: '#30702a', dirt: '#8a5a3c', dirtDk: '#5e3a26', brick: '#a8a4a0', brickDk: '#6c6864',
+      plank: '#9a6a3c', plankDk: '#64401f', metal: '#7f7a90', metalDk: '#4a4658', sun: '#ffb070', window: '#ffc060',
+      back: '#c8beb0', backDk: '#aea294', accent: '#ffffff', rock: '#7a7a82', rockDk: '#54545c', rockHi: '#a2a2aa',
+      clay: '#8a3b33', clayDk: '#5a2520', light: 0.3,
+    },
+  },
+  {
+    name: 'The Castle', sub: 'Halls, barracks and cell blocks', back: 'brick', rock: 'block',
+    pal: {
+      skyTop: '#141430', skyBot: '#4a2a50', far: '#2a2440', farHi: '#3a3450', mid: '#1e1a2c', midHi: '#2c2640',
+      grass: '#4b5a3a', grassDk: '#2d3a24', dirt: '#5a4030', dirtDk: '#3a2818', brick: '#5a5a74', brickDk: '#383848',
+      plank: '#6e4e30', plankDk: '#40301c', metal: '#5f6170', metalDk: '#32343e', sun: '#e8e0ff', window: '#ff9a3e',
+      back: '#4a4a62', backDk: '#3a3a50', accent: '#ff9a3e', rock: '#3a3a4c', rockDk: '#24242f', rockHi: '#5a5a72',
+      clay: '#6e3028', clayDk: '#4a1c18', light: 0.55,
+    },
+  },
+  {
+    name: 'The Throne Room', sub: 'The last king of men', back: 'drape', rock: 'marble',
+    pal: {
+      skyTop: '#06050d', skyBot: '#2a0f1f', far: '#1c1426', farHi: '#281b33', mid: '#120c18', midHi: '#1c1324',
+      grass: '#4b4436', grassDk: '#2d281f', dirt: '#3a2a24', dirtDk: '#24180f', brick: '#4a3a50', brickDk: '#2a1e30',
+      plank: '#5e4228', plankDk: '#3a2614', metal: '#8a7a40', metalDk: '#4a401c', sun: '#ffd23f', window: '#ffd23f',
+      back: '#5a1a2a', backDk: '#40101c', accent: '#d8b040', rock: '#2a2030', rockDk: '#18111c', rockHi: '#8a7a40',
+      clay: '#5e2a26', clayDk: '#3a1815', light: 0.72,
+    },
   },
 ];
 
-const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const mix = (a, b, t) => {
-  const A = hex(a), B = hex(b);
-  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
-};
+export const phaseName = (phase) => PHASES[phase - 1].name;
 
-export const ZONES = ['Outer Walls', 'Courtyard', 'Barracks', 'Cell Blocks', 'The Keep', 'Deep Keep'];
-export const zoneName = (level) => ZONES[Math.min(level, ZONES.length) - 1];
-
-export function themeFor(level) {
-  const t = Math.min(1, (level - 1) / 5); // fully dark by level 6
-  const seg = t < 0.5 ? 0 : 1;
-  const lt = t < 0.5 ? t / 0.5 : (t - 0.5) / 0.5;
-  const a = KEYS[seg], b = KEYS[seg + 1];
-  const out = { t };
-  for (const k of Object.keys(a)) out[k] = typeof a[k] === 'number' ? a[k] + (b[k] - a[k]) * lt : mix(a[k], b[k], lt);
-  return out;
+// Theme for a phase (1-5); later dungeons in a phase are a little darker.
+export function themeFor(phase, step = 1) {
+  const ph = PHASES[Math.max(0, Math.min(4, phase - 1))];
+  return { ...ph.pal, light: Math.min(0.85, ph.pal.light + 0.04 * (step - 1)), t: (phase - 1) / 4 + 0.03 * (step - 1), backStyle: ph.back, rockStyle: ph.rock };
 }

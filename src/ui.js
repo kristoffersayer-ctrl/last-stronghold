@@ -1,8 +1,8 @@
 // The panels around the game screen: game log / dialogue box (bottom left),
 // tabbed side panel (inventory, equipment, skills, settings) and a status box.
-import { ANIMALS, HOSTAGES } from './animals.js';
+import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { GUNS, GUN, CLASSES, maxAmmo, magSize, dps, extCost } from './loot.js';
-import { zoneName } from './theme.js';
+import { phaseName } from './theme.js';
 import { toggleMute } from './sfx.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
 
@@ -28,7 +28,7 @@ export class UI {
     this.mapCtx = this.map.getContext('2d');
     this.portraits = {};
     for (const a of ANIMALS) this.portraits[a.id] = game.sprites.animals[a.id][0].toDataURL();
-    for (const h of HOSTAGES) this.portraits[h.id] = game.sprites.hostages[h.id][0].toDataURL();
+    for (const h of [...HOSTAGES, SHOPKEEPER]) this.portraits[h.id] = game.sprites.hostages[h.id][0].toDataURL();
 
     for (const b of document.querySelectorAll('[data-tab]'))
       b.addEventListener('click', () => {
@@ -70,7 +70,7 @@ export class UI {
       this.logEl.hidden = false;
       return;
     }
-    const h = this.g.hostage.data;
+    const h = d.who || this.g.hostage.data;
     el.hidden = false;
     this.logEl.hidden = true;
     el.innerHTML = `<img class="portrait flip" src="${this.portraits[h.id]}" alt="">
@@ -189,7 +189,8 @@ export class UI {
     const h = g.hostage;
     const job = h && h.quest && h.state === 'caged' ? `<p>Job: ${h.quest.got}/${h.quest.need} troops</p>` : '';
     return `<img class="portrait" src="${this.portraits[a.id]}" alt="">
-      <div><p class="wname">Level ${run.level} <span class="muted small">${zoneName(run.level)}</span></p>
+      <div><p class="wname">${esc(g.levelLabel || '')} <span class="muted small">${phaseName(run.phase || 1)}</span></p>
+      <p class="small" style="color:#ffd23f">Score ${run.score ?? 0}</p>
       <p><span class="hearts">${'♥'.repeat(Math.floor(hp))}${hp % 1 ? '<span style="opacity:.55">♥</span>' : ''}<span class="muted">${'♥'.repeat(Math.max(0, max - Math.ceil(hp)))}</span></span> · Lives ${run.lives}</p>
       <p>Scrap ${run.scrap}${keys > 0 ? ' · Key ×' + keys : ''}${g.hasMap ? ' · <span style="color:#7fd8ff">Map</span>' : ''}${g.hasCompass ? ' · <span style="color:#ffd23f">Compass</span>' : ''}</p>${job}</div>`;
   }
@@ -197,7 +198,7 @@ export class UI {
   // Minimap of explored rooms. Drawn only when you enter a new room.
   drawMap() {
     const g = this.g, lvl = g.lvl, c = this.mapCtx, cv = this.map;
-    if (!lvl || g.state === 'title' || g.state === 'select') {
+    if (!lvl || ['title', 'select', 'map', 'shop', 'won', 'over'].includes(g.state)) {
       cv.hidden = true;
       return;
     }

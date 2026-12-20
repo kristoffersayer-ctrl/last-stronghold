@@ -38,9 +38,14 @@ export const ENEMIES = {
     cd: 2.6, burst: 1, dmg: 2, shot: 'shell', w: 14, h: 20,
     look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#4f5a32', shirtHi: '#66733f', pants: '#3e4728', hat: 'peaked', hatColor: '#4f5a32', extra: 'medals', gun: 'launcher' },
   },
+  king: {
+    name: 'The Human King', tier: 4, role: 'heavy', hp: 220, speed: 14, chase: 14, range: 400, sight: 4,
+    cd: 1.3, burst: 1, dmg: 1, shot: 'boss', w: 20, h: 34, boss: true, scale: 1.6,
+    look: { big: true, skin: '#f0c8a0', skinDk: '#d0a880', shirt: '#7a1a2a', shirtHi: '#a02a3a', pants: '#3a1020', hat: 'crown', hatColor: '#ffd23f', extra: 'cape', gun: 'launcher' },
+  },
 };
 
-export const ENEMY_IDS = Object.keys(ENEMIES);
+export const ENEMY_IDS = Object.keys(ENEMIES).filter((id) => !ENEMIES[id].boss);
 
 // Which enemy stands in a guard spot. Level 1-2: low tier only. Mid tier
 // joins from level 3, high tier from level 6, and both grow more common.

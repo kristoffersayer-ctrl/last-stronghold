@@ -65,3 +65,9 @@ export const HOSTAGES = [
     ],
   },
 ];
+
+// The trader who runs the shop stop on each phase's map.
+export const SHOPKEEPER = {
+  id: 'shopkeeper', name: 'Barty', kind: 'Beaver',
+  look: { fur: '#8a5a32', dark: '#4a2a14', belly: '#c8a070', ear: 'round', snout: 'muzzle', tail: 'none' },
+};

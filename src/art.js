@@ -163,6 +163,8 @@ export function drawHuman(o, frame) {
   if (o.hat === 'beanie') { R(hl - 1, headTop - 2, hw + 2, 3, o.hatColor); R(hl, headTop - 3, hw, 1, o.hatColor); R(cx, headTop - 4, 2, 1, '#e8f050'); }
   if (o.hat === 'helmet') { R(hl - 1, headTop - 2, hw + 2, 6, o.hatColor); R(hl + 2, headTop + 2, hw - 1, 2, '#8fb8d8'); R(hl + 3, headTop + 2, 2, 1, '#d0e8ff'); }
   if (o.hat === 'hair') { R(hl, headTop - 1, hw, 2, o.hatColor); R(hl, headTop, 1, 3, o.hatColor); R(hl + 2, headTop + 3, hw - 2, 1, '#000000'); }
+  if (o.hat === 'crown') { R(hl, headTop - 3, hw, 3, o.hatColor); for (let i = 0; i < hw; i += 3) R(hl + i, headTop - 5, 1, 2, o.hatColor); R(cx, headTop - 2, 1, 1, '#ff4057'); R(hl, headTop + 5, hw, 2, '#e8e8f0'); }
+  if (o.extra === 'cape') { R(tl - 3, torsoTop, 3, th + 2, '#5a0a1a'); R(tl - 3, torsoTop, 1, th + 2, '#ffd23f'); R(tl, torsoTop, bw, 1, '#f2f4f8'); }
   if (o.hat === 'peaked') { R(hl - 1, headTop - 3, hw + 3, 3, o.hatColor); R(hl - 1, headTop - 1, hw + 3, 1, '#ffd23f'); R(hl + hw, headTop, 3, 1, '#2b2e36'); R(cx, headTop - 2, 2, 1, '#ffd23f'); R(hl + 1, headTop + 5, hw - 1, 1, '#f2f4f8'); }
   // arms and what they carry
   const ay = torsoTop + (frame === 2 ? 1 : 2);
@@ -292,19 +294,47 @@ export function drawTiles(th) {
     fn(painter(x).R);
     tiles[code] = c;
   };
-  // 0 back wall (drawn behind every open tile)
+  // 0 back wall (drawn behind every open tile); its look depends on the phase
   tile(0, (R) => {
     R(0, 0, 16, 16, th.back);
-    R(0, 7, 16, 1, th.backDk);
-    R(0, 15, 16, 1, th.backDk);
-    R(5, 0, 1, 7, th.backDk);
-    R(12, 8, 1, 7, th.backDk);
+    const st = th.backStyle || 'brick';
+    if (st === 'sky') {
+      // open sky over the meadow: a few soft streaks
+      R(2, 4, 6, 1, th.backDk); R(9, 11, 5, 1, th.backDk); R(3, 5, 3, 1, '#d8f0fa');
+    } else if (st === 'awning') {
+      for (let x = 0; x < 16; x += 8) R(x, 0, 4, 16, th.backDk);
+      R(0, 0, 16, 2, th.accent); R(0, 2, 16, 1, th.backDk);
+    } else if (st === 'stone') {
+      R(0, 7, 16, 1, th.backDk); R(0, 15, 16, 1, th.backDk); R(7, 0, 1, 7, th.backDk); R(3, 8, 1, 7, th.backDk); R(12, 8, 1, 7, th.backDk);
+    } else if (st === 'drape') {
+      for (let x = 1; x < 16; x += 5) R(x, 0, 2, 16, th.backDk);
+      R(0, 0, 16, 1, th.accent);
+    } else {
+      R(0, 7, 16, 1, th.backDk); R(0, 15, 16, 1, th.backDk); R(5, 0, 1, 7, th.backDk); R(12, 8, 1, 7, th.backDk);
+    }
   });
-  // 1 rock: solid and undiggable
+  // 1 rock: solid and undiggable; hedges, crates, stone or marble by phase
   tile(1, (R) => {
     R(0, 0, 16, 16, th.rock);
-    for (let i = 0; i < 7; i++) R(Math.floor(n2(i, 4) * 13), Math.floor(n2(i, 5) * 13), 3, 2, th.rockDk);
-    for (let i = 0; i < 4; i++) R(Math.floor(n2(i, 6) * 14), Math.floor(n2(i, 9) * 14), 2, 1, th.rockHi);
+    const st = th.rockStyle || 'stone';
+    if (st === 'hedge') {
+      for (let i = 0; i < 9; i++) R(Math.floor(n2(i, 4) * 13), Math.floor(n2(i, 5) * 13), 3, 3, th.rockDk);
+      for (let i = 0; i < 7; i++) R(Math.floor(n2(i, 6) * 14), Math.floor(n2(i, 9) * 14), 2, 2, th.rockHi);
+    } else if (st === 'crate') {
+      R(0, 0, 16, 1, th.rockHi); R(0, 15, 16, 1, th.rockDk); R(0, 0, 1, 16, th.rockHi); R(15, 0, 1, 16, th.rockDk);
+      R(1, 5, 14, 1, th.rockDk); R(1, 10, 14, 1, th.rockDk);
+      for (let i = 1; i < 15; i++) R(i, i, 1, 1, th.rockDk);
+    } else if (st === 'block') {
+      R(0, 0, 16, 1, th.rockHi); R(0, 7, 16, 1, th.rockDk); R(0, 15, 16, 1, th.rockDk); R(8, 0, 1, 7, th.rockDk); R(3, 8, 1, 7, th.rockDk);
+      R(1, 1, 6, 1, th.rockHi); R(4, 9, 8, 1, th.rockHi);
+    } else if (st === 'marble') {
+      R(0, 0, 16, 1, th.rockHi); R(0, 15, 16, 1, th.rockHi);
+      for (let i = 0; i < 5; i++) R(Math.floor(n2(i, 4) * 12) + 1, Math.floor(n2(i, 5) * 12) + 2, 4, 1, th.rockDk);
+      R(Math.floor(n2(1, 7) * 12), 7, 3, 1, th.rockHi);
+    } else {
+      for (let i = 0; i < 7; i++) R(Math.floor(n2(i, 4) * 13), Math.floor(n2(i, 5) * 13), 3, 2, th.rockDk);
+      for (let i = 0; i < 4; i++) R(Math.floor(n2(i, 6) * 14), Math.floor(n2(i, 9) * 14), 2, 1, th.rockHi);
+    }
   });
   // 2 dirt: diggable by everyone
   const dirt = (R) => {

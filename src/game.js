@@ -1,6 +1,8 @@
 import { generateLevel, T, TILE, CW, CH, isSolid } from './levelgen.js';
-import { themeFor, zoneName } from './theme.js';
-import { ANIMALS, HOSTAGES } from './animals.js';
+import { themeFor, phaseName, PHASES } from './theme.js';
+import { buildPuzzle, buildThrone } from './rooms.js';
+import { NODES, EDGES, neighbours, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
+import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ENEMIES, pickEnemy } from './enemies.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
@@ -28,7 +30,7 @@ const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h 
 function buildSprites() {
   const s = { animals: {}, hostages: {} };
   for (const a of ANIMALS) s.animals[a.id] = [0, 1, 2, 3].map((f) => drawCritter(a.look, f, false));
-  for (const h of HOSTAGES) s.hostages[h.id] = [0, 1, 2, 3].map((f) => drawCritter(h.look, f, false));
+  for (const h of [...HOSTAGES, SHOPKEEPER]) s.hostages[h.id] = [0, 1, 2, 3].map((f) => drawCritter(h.look, f, false));
   s.humans = {};
   for (const [id, e] of Object.entries(ENEMIES)) s.humans[id] = [0, 1, 2].map((f) => drawHuman(e.look, f));
   s.turret = drawTurretBase();
@@ -74,16 +76,17 @@ export class Game {
 
   setDialog(d) {
     this.dialog = d;
-    if (d && d.speak) this.log(`${this.hostage.data.name}: ${d.text}`, '#ffe9a8');
+    if (d && d.speak) this.log(`${(d.who || this.hostage.data).name}: ${d.text}`, '#ffe9a8');
     this.ui?.showDialog(d);
   }
 
   // ------------------------------------------------------------ setup
 
-  setTheme(level) {
-    this.theme = themeFor(level);
+  setTheme(phase, step = 1) {
+    this.theme = themeFor(phase, step);
     this.tiles = drawTiles(this.theme);
-    if (level === 1 && !this.backdrop) {
+    this.mapSky = null;
+    if (!this.backdrop) {
       this.backdrop = drawBackdrop(this.theme); // title screen only
       this.sky = makeSkyGradient(this.ctx, this.theme);
       this.orb = drawOrb(this.theme);
@@ -133,16 +136,160 @@ export class Game {
   newRun(animalIdx) {
     this.run = {
       animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, ...newArsenal(), level: 1, companions: [],
-      seed: (Math.random() * 1e9) >>> 0,
+      seed: (Math.random() * 1e9) >>> 0, score: 0, phase: 1, cleared: [], at: 'start', inLevel: null,
     };
-    this.startLevel(1);
+    this.refreshSkills();
+    this.log('Choose your path on the map. Clear the Gate dungeon to reach the next phase.', '#9cf0a0');
+    this.openMap();
   }
 
-  startLevel(n) {
+  addScore(n, x, y) {
+    this.run.score += n;
+    if (n > 1 && x !== undefined) this.popup(`+${n} score`, x, y - 10, '#ffd23f');
+    this.changed();
+  }
+
+  // ------------------------------------------------------------ world map
+
+  openMap() {
     const run = this.run;
+    this.state = 'map';
+    this.setTheme(run.phase, 1);
+    this.mapMove = null;
+    this.dialog = null;
+    this.ui?.showDialog(null);
+    this.levelLabel = 'World map';
+    this.changed();
+  }
+
+  nodePos(id) {
+    const n = NODES[id];
+    return { x: Math.round(n.x * W), y: Math.round(28 + n.y * (HPX - 60)) };
+  }
+
+  moveOnMap(to) {
+    const run = this.run;
+    if (to === run.at || !canVisit(to, run.cleared)) return false;
+    this.mapMove = { from: run.at, to, t: 0 };
+    sfx('jump');
+    return true;
+  }
+
+  updateMap(dt) {
+    const run = this.run;
+    if (this.mapMove) {
+      this.mapMove.t += dt * 3.5;
+      if (this.mapMove.t >= 1) {
+        run.at = this.mapMove.to;
+        this.mapMove = null;
+        this.changed();
+      }
+      return;
+    }
+    // click a stop to walk there; click where you stand to enter
+    if (input.hit('click')) {
+      for (const id of Object.keys(NODES)) {
+        const q = this.nodePos(id);
+        if (Math.abs(mouse.x - q.x) < 12 && Math.abs(mouse.y - q.y) < 12) {
+          if (id === run.at) this.enterNode(id);
+          else this.moveOnMap(id);
+          return;
+        }
+      }
+      return;
+    }
+    const dx = (input.navRight() ? 1 : 0) - (input.navLeft() ? 1 : 0);
+    const dy = (input.navDown() ? 1 : 0) - (input.navUp() ? 1 : 0);
+    if (dx || dy) {
+      const here = this.nodePos(run.at);
+      let best = null, bestScore = 0.35;
+      for (const id of neighbours(run.at)) {
+        const q = this.nodePos(id), len = Math.hypot(q.x - here.x, q.y - here.y);
+        const score = ((q.x - here.x) * dx + (q.y - here.y) * dy) / (len * Math.hypot(dx, dy));
+        if (score > bestScore && canVisit(id, run.cleared)) { best = id; bestScore = score; }
+      }
+      if (best) this.moveOnMap(best);
+      return;
+    }
+    if (input.hit('ok') || input.hit('talk') || input.hit('jump') || input.hit('dodge')) this.enterNode(run.at);
+  }
+
+  enterNode(id) {
+    const run = this.run, n = NODES[id];
+    if (n.kind === 'start') return;
+    if (n.kind === 'shop') return this.openShop();
+    if (run.cleared.includes(id)) {
+      this.popup('Cleared', this.nodePos(id).x, this.nodePos(id).y - 16, '#9cf0a0');
+      return;
+    }
+    sfx('door');
+    run.inLevel = id;
+    this.startLevel(difficulty(run.phase, id), id);
+  }
+
+  // Called when you walk out of a level's exit.
+  finishNode() {
+    const run = this.run, id = run.inLevel;
+    run.inLevel = null;
+    if (id && !run.cleared.includes(id)) run.cleared.push(id);
+    if (id && NODES[id].gate) {
+      if (run.phase >= PHASE_COUNT) {
+        this.state = 'won';
+        this.timer = 0;
+        this.log(`The last king of men has fallen. Final score: ${run.score}.`, '#ffd23f');
+        this.changed();
+        return;
+      }
+      run.phase++;
+      run.cleared = [];
+      run.at = 'start';
+      this.log(`Phase ${run.phase}: ${phaseName(run.phase)}. ${PHASES[run.phase - 1].sub}.`, '#ffd23f');
+    }
+    this.openMap();
+  }
+
+  // ------------------------------------------------------------ shop
+
+  openShop() {
+    this.state = 'shop';
+    sfx('door');
+    this.shopMenu();
+  }
+
+  shopMenu(note) {
+    const run = this.run, g = this.gun, st = run.guns[run.gun];
+    const buy = (cost, fn) => () => {
+      if (run.scrap < cost) return this.shopMenu(`That costs ${cost} scrap. You have ${run.scrap}.`);
+      run.scrap -= cost;
+      sfx('pickup');
+      const msg = fn();
+      this.changed();
+      this.shopMenu(msg);
+    };
+    const pack = ammoPack(g.id);
+    const opts = [
+      { label: 'A gun (12 scrap)', fn: buy(12, () => { const id = rollGun({ level: run.level + 1, luck: this.luck }); this.collect({ kind: 'gun', gun: id }, 0, 0); run.score--; return `One ${GUN[id].name}, as promised.`; }) },
+      { label: `${pack} ${shortName(g.id)} rounds (4 scrap)`, fn: buy(4, () => { this.collect({ kind: 'ammo', gun: g.id, amount: pack }, 0, 0); run.score--; return 'Counted them myself.'; }) },
+      { label: `FMJ round (8 scrap), you have ${run.fmj}`, fn: buy(8, () => { run.fmj++; return 'Full metal jacket. Goes through dirt and clay. Press X to load it.'; }) },
+      { label: `Fill dirt pouch (3 scrap), ${run.dirt}/10`, fn: buy(3, () => { run.dirt = 10; return 'Good packing dirt. Right click to place it.'; }) },
+      { label: `Extra life (30 scrap), you have ${run.lives}`, fn: buy(30, () => { run.lives++; return 'A lucky charm. Do not waste it.'; }) },
+    ];
+    if (!st.ext) opts.push({ label: `Extended mag for ${shortName(g.id)} (${extCost(g.id)} scrap)`, fn: buy(extCost(g.id), () => { run.scrap += extCost(g.id); this.buyExtMag(g.id); return `Your ${g.name} holds ${g.ext} now.`; }) });
+    opts.push({ label: 'Leave', fn: () => { this.setDialog(null); this.state = 'map'; } });
+    this.setDialog({ who: SHOPKEEPER, text: note || `Welcome, friend. You have ${run.scrap} scrap. What do you need?`, speak: !!note, options: opts, sel: 0 });
+  }
+
+  startLevel(n, id) {
+    const run = this.run;
+    const node = NODES[id] || NODES.d1;
     run.level = n;
-    this.setTheme(n);
-    const lvl = generateLevel((run.seed + n * 7919) >>> 0, n);
+    this.setTheme(run.phase, node.step || 2);
+    const boss = node.gate && run.phase === PHASE_COUNT;
+    const lvl = node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : boss ? buildThrone(n) : generateLevel((run.seed + n * 7919) >>> 0, n);
+    if (boss) this.theme.light = 0.3; // torches are lit for the king
+    this.levelLabel = nodeTitle(run.phase, id);
+    this.door = null;
+    this.boss = null;
     this.lvl = lvl;
     this.grid = lvl.tiles; // Uint8Array, changes as you dig and open gates
     this.worldW = lvl.width * TILE;
@@ -171,6 +318,12 @@ export class Game {
         case 'guard': {
           const type = pickEnemy(n), d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (n - 1));
           this.guards.push({ type, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, hp, maxHp: hp, cd: 0.6 + Math.random(), flash: 0, aim: 0, shots: 0, hop: 0 });
+          break;
+        }
+        case 'king': {
+          const d = ENEMIES.king;
+          this.boss = { type: 'king', d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp: d.hp, maxHp: d.hp, cd: 2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true, pattern: 0 };
+          this.guards.push(this.boss);
           break;
         }
         case 'turret': this.turrets.push({ x: px + 1, y: foot - 12, w: 14, h: 12, hp: 4 + n, cd: 1.5, ang: Math.PI, flash: 0 }); break;
@@ -206,16 +359,18 @@ export class Game {
     this.dialog = null;
     this.paused = false;
     this.state = 'play';
-    this.banner = { text: `Level ${n}`, sub: zoneName(n), t: 2.6 };
-    const size = `${lvl.cols * CW} by ${lvl.rows * CH}`;
-    this.log(`Level ${n}: ${zoneName(n)}. A ${size} maze of stone. The exit could be in any direction.`, '#ffd23f');
-    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Dug dirt goes in your pouch: right click to place it. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
+    this.banner = { text: this.levelLabel, sub: phaseName(run.phase), t: 2.6 };
+    const size = `${lvl.width} by ${lvl.height}`;
+    if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
+    else if (lvl.boss) this.log('The throne room. The Human King rises from his throne. Bring him down!', '#ff6b81');
+    else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
+    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Dug dirt goes in your pouch: right click to place it. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
 
   snapshot() {
-    return this.run && ['play', 'clear', 'dead'].includes(this.state) ? { run: this.run } : {};
+    return this.run && ['play', 'clear', 'dead', 'map', 'shop'].includes(this.state) ? { run: this.run } : {};
   }
 
   restore(data) {
@@ -227,7 +382,12 @@ export class Game {
     delete this.run.weapon;
     delete this.run.inventory;
     this.sel = data.run.animal;
-    this.startLevel(data.run.level);
+    const run = this.run;
+    run.score ??= 0;
+    if (!run.phase) Object.assign(run, { phase: 1, cleared: [], at: 'start', inLevel: null }); // saves from before the map
+    this.refreshSkills();
+    if (run.inLevel) this.startLevel(difficulty(run.phase, run.inLevel), run.inLevel);
+    else this.openMap();
   }
 
   // ------------------------------------------------------------ world
@@ -339,7 +499,18 @@ export class Game {
       case 'clear':
         this.timer += dt;
         this.updateFx(dt);
-        if (this.timer > 0.8 && input.confirm()) this.startLevel(this.run.level + 1);
+        if (this.timer > 0.8 && input.confirm()) this.finishNode();
+        break;
+      case 'map':
+        this.updateMap(dt);
+        break;
+      case 'shop':
+        if (this.dialog) this.updateDialog();
+        else this.state = 'map';
+        break;
+      case 'won':
+        this.timer += dt;
+        if (this.timer > 1.5 && input.confirm()) this.state = 'title';
         break;
       case 'dead':
         this.timer += dt;
@@ -878,6 +1049,7 @@ export class Game {
       if (!k.taken && overlap(p, k)) {
         k.taken = true;
         this.keysHeld.add(k.id);
+        this.run.score++;
         this.popup('Key found!', k.x + 5, k.y - 6, '#ffd23f');
         this.log('You found a gate key. Somewhere an iron gate is waiting for it.', '#ffd23f');
         sfx('rare');
@@ -907,6 +1079,7 @@ export class Game {
         c.open = true;
         sfx('open');
         this.addXp('engineering', 10);
+        if (c.special) this.run.score++;
         if (c.special === 'map') {
           this.hasMap = true;
           this.ui && (this.ui.mapDirty = true);
@@ -924,6 +1097,7 @@ export class Game {
         } else {
           this.log(c.cache ? 'A hidden chest! It holds something good.' : 'You open the chest.');
           for (const item of chestDrops(this.run, this.luck, this.run.level, c.cache)) this.spawnPickup(item, c.x + 7, c.y);
+          if (this.lvl.puzzle) for (let i = 0; i < 2; i++) this.spawnPickup({ kind: 'fmj', amount: 1 }, c.x + 7, c.y); // puzzle prize
         }
       }
     for (const f of this.flags)
@@ -941,7 +1115,7 @@ export class Game {
       this.state = 'clear';
       this.timer = 0;
       sfx('door');
-      this.log(`Level ${this.run.level} cleared. Enemies defeated: ${this.kills}.`, '#ffd23f');
+      this.log(`${this.levelLabel} cleared. Enemies defeated: ${this.kills}. Score: ${this.run.score}.`, '#ffd23f');
     }
   }
 
@@ -949,7 +1123,7 @@ export class Game {
     const p = this.player, lv = this.run.level;
     const near = (e) => Math.abs(e.x - p.x) < W && Math.abs(e.y - p.y) < HPX;
     for (const e of this.guards) {
-      if (!near(e)) continue; // far-away humans sleep
+      if (!near(e) && !e.d.boss && !e.minion) continue; // far-away humans sleep
       const d = e.d;
       e.flash -= dt;
       e.aim -= dt;
@@ -959,7 +1133,7 @@ export class Game {
       const dx = p.x + 5 - ex, dy = p.y + p.h - ey;
       const facing = Math.sign(dx) === e.dir || Math.abs(dx) < 24;
       const sight = (e.alerted ? 190 : this.fx.sight) * d.sight;
-      const sees = Math.abs(dx) < sight && Math.abs(dy) < (d.shot === 'bag' || d.shot === 'shell' ? 90 : 48) && (facing || e.alerted) && this.los(e, p);
+      const sees = d.boss || Math.abs(dx) < sight && Math.abs(dy) < (d.shot === 'bag' || d.shot === 'shell' ? 90 : 48) && (facing || e.alerted) && this.los(e, p);
       if (sees) {
         if (!e.alerted) this.popup('!', ex, e.y - 10, '#ff5a4a');
         e.alerted = true;
@@ -967,7 +1141,7 @@ export class Game {
         // fast ones keep moving to their favourite range; heavy ones plod closer
         const dist = Math.abs(dx);
         const want = dist > d.range ? 1 : d.role === 'fast' && dist < d.range * 0.55 ? -1 : 0;
-        e.vx = want * e.dir * d.chase;
+        e.vx = d.boss ? Math.sin(this.t * 0.7) * d.speed : want * e.dir * d.chase;
         if (want && e.onGround && e.hitWall) e.vx = 0;
         if (d.nimble && e.onGround && e.hop <= 0 && Math.random() < dt * 1.2) { e.vy = -260; e.hop = 1.2; }
         e.cd -= dt;
@@ -979,9 +1153,11 @@ export class Game {
         }
       } else {
         e.cd = Math.max(e.cd, 0.4);
-        e.vx = e.dir * d.speed;
+        // turn at walls and ledges first, then walk the new way (setting the
+        // speed first made them bump the same wall every other frame)
         const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-        if (e.hitWall || (e.onGround && !this.solidAt(ax, e.y + e.h + 2) && !this.oneWay(Math.floor(ax / TILE), Math.floor((e.y + e.h + 2) / TILE)))) e.dir *= -1;
+        if (e.hitWall === e.dir || (e.onGround && !this.solidAt(ax, e.y + e.h + 2) && !this.oneWay(Math.floor(ax / TILE), Math.floor((e.y + e.h + 2) / TILE))) || this.solidAt(ax, e.y + e.h / 2)) e.dir *= -1;
+        e.vx = e.dir * d.speed;
       }
       // don't walk off ledges while chasing either
       if (e.alerted && e.vx && e.onGround) {
@@ -1013,6 +1189,7 @@ export class Game {
   enemyAttack(e, dx, dy) {
     const d = e.d, ex = e.x + e.w / 2, gy = e.y + (e.h > 16 ? 8 : 4);
     e.aim = 0.25;
+    if (d.boss) return this.bossAttack(e, dx, dy);
     if (d.shot === 'bag' || d.shot === 'shell') {
       const t = d.shot === 'shell' ? 1.0 : 0.8, g = 600;
       const vx = Math.max(-220, Math.min(220, dx / t));
@@ -1029,6 +1206,37 @@ export class Game {
       this.bullets.push({ x: ex + e.dir * 11, y: gy, vx: e.dir * Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, friendly: false, t: d.shot === 'pellets' ? 0.7 : 2.2, dmg: d.dmg });
     }
     sfx('enemyShoot');
+  }
+
+  // The king cycles: a fan of bullets, a volley of shells, another fan, then
+  // calls in guards. Below half health he attacks faster with wider fans.
+  bossAttack(e, dx, dy) {
+    const p = this.player, angry = e.hp < e.maxHp / 2;
+    const gx = e.x + e.w / 2 + e.dir * 14, gy = e.y + 10;
+    e.pattern = (e.pattern + 1) % 4;
+    if (e.pattern === 1 || e.pattern === 3) {
+      const n = angry ? 9 : 7, base = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
+      for (let i = 0; i < n; i++) {
+        const a = base + (i - (n - 1) / 2) * 0.13;
+        this.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * 170, vy: Math.sin(a) * 170, friendly: false, t: 2.5, dmg: 0.5 });
+      }
+      sfx('enemyShoot');
+    } else if (e.pattern === 2) {
+      for (const off of angry ? [-60, -20, 20, 60] : [-40, 0, 40]) {
+        const t = 1.1, g = 600, tx = dx + off;
+        this.bullets.push({ x: e.x + e.w / 2, y: e.y, vx: tx / t, vy: Math.max(-460, (dy - 8) / t - 0.5 * g * t), grav: g, friendly: false, t: 3, dmg: 1.5, kind: 'shell', blast: 24 });
+      }
+      sfx('enemyShoot');
+    } else {
+      const minions = this.guards.filter((m) => m.minion).length;
+      for (let i = 0; i < 2 && minions + i < 4; i++) {
+        const type = i ? 'agent' : 'cop', d = ENEMIES[type], hp = d.hp * 2;
+        this.guards.push({ type, d, minion: true, x: e.x - 30 - i * 60, y: e.y - 20, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp, maxHp: hp, cd: 1, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true });
+      }
+      this.popup('Guards!', e.x + e.w / 2, e.y - 14, '#ff6b81');
+      this.log('The king calls for his guards!', '#ff6b81');
+    }
+    e.cd = angry ? 0.9 : 1.4;
   }
 
   damage(e, dmg, isGuard, from = 0) {
@@ -1053,6 +1261,18 @@ export class Game {
     list.splice(list.indexOf(e), 1);
     this.burst(e.x + e.w / 2, e.y + e.h / 2, isGuard ? e.d.look.shirt : '#ffb030', 14, 120);
     this.kills++;
+    this.addScore(e.d?.boss ? 3 : 1, e.x + e.w / 2, e.y);
+    if (e.d?.boss) {
+      // the king falls: open the way out
+      this.door = { x: e.x + e.w / 2 - 8, y: e.y + e.h - 32, w: 16, h: 32 };
+      this.boss = null;
+      this.shake = 0.6;
+      this.burst(e.x + e.w / 2, e.y + e.h / 2, '#ffd23f', 40, 200);
+      this.log('The Human King falls! The stronghold is yours. Walk through the door.', '#ffd23f');
+      for (const m of [...this.guards]) this.guards.splice(this.guards.indexOf(m), 1);
+      this.changed();
+      return;
+    }
     const drops = isGuard
       ? guardDrops(this.run, this.luck, this.run.level, e.d.tier + (e.d.role === 'heavy' ? 1 : 0))
       : turretDrops(this.run, this.luck, this.run.level);
@@ -1072,6 +1292,7 @@ export class Game {
 
   collect(item, x, y) {
     const run = this.run, p = this.player;
+    run.score++;
     if (item.kind === 'scrap') {
       run.scrap += item.amount;
       this.popup(`+${item.amount} scrap`, x, y, '#c9ced8');
@@ -1330,6 +1551,8 @@ export class Game {
     if (this.state === 'title') this.drawTitle();
     else if (this.state === 'select') this.drawSelect();
     else if (this.state === 'over') this.drawOver();
+    else if (this.state === 'won') this.drawWon();
+    else if (this.state === 'map' || this.state === 'shop') this.drawMapScreen();
     else {
       this.drawWorld();
       this.drawHud();
@@ -1472,11 +1695,11 @@ export class Game {
     for (const e of this.guards) {
       if (!vis(e)) continue;
       const fr = e.aim > 0 ? 2 : Math.abs(e.vx) > 1 ? Math.floor(t * 6) % 2 : 0;
-      const img = S.humans[e.type][fr];
+      const img = S.humans[e.type][fr], sc = e.d.scale || 1;
       if (e.flash > 0) ctx.globalAlpha = 0.5;
-      this.sprite(img, e.x + e.w / 2 - img.width / 2, e.y + e.h + 1 - img.height, e.dir < 0);
+      this.sprite(img, e.x + e.w / 2 - (img.width * sc) / 2, e.y + e.h + 1 - img.height * sc, e.dir < 0, sc);
       ctx.globalAlpha = 1;
-      if (e.hp < e.maxHp) {
+      if (e.hp < e.maxHp && !e.d.boss) {
         ctx.fillStyle = '#20121c';
         ctx.fillRect(Math.round(e.x + e.w / 2 - 7), Math.round(e.y - 9), 14, 2);
         ctx.fillStyle = e.d.tier === 3 ? '#ffd23f' : e.d.tier === 2 ? '#4fa3ff' : '#ff5a4a';
@@ -1621,7 +1844,17 @@ export class Game {
       ctx.fillStyle = g.color;
       ctx.fillRect(Math.round(p.x - this.camX) - 3, Math.round(p.y - this.camY) - 8, Math.round(16 * p.reload.t / p.reload.time), 3);
     }
-    const pos = `Level ${run.level}  X ${c.x}  Y ${c.y}`;
+    const pos = `${this.levelLabel}  X ${c.x}  Y ${c.y}`;
+    const sc = `SCORE ${run.score}`;
+    drawText(ctx, sc, W / 2 - textWidth(sc) / 2, 4, '#ffd23f');
+    if (this.boss) {
+      const bw = Math.min(200, W - 120), bx = Math.round(W / 2 - bw / 2);
+      ctx.fillStyle = '#20121c';
+      ctx.fillRect(bx - 1, HPX - 14, bw + 2, 6);
+      ctx.fillStyle = '#ff4057';
+      ctx.fillRect(bx, HPX - 13, Math.ceil((bw * this.boss.hp) / this.boss.maxHp), 4);
+      drawCentered(ctx, 'THE HUMAN KING', W / 2, HPX - 22, '#ffd23f');
+    }
     drawText(ctx, pos, W - 4 - textWidth(pos), 16, '#ffffff');
     if (this.hasCompass && this.door) {
       // compass needle toward the exit
@@ -1652,9 +1885,9 @@ export class Game {
   drawClear() {
     const run = this.run;
     const seen = this.visited.reduce((s, v) => s + v, 0);
-    this.panel(`Level ${run.level} cleared!`, [
+    this.panel(`${this.levelLabel} cleared!`, [
       `Enemies: ${this.kills}   Loot: ${this.found}   Rooms: ${seen}/${this.visited.length}`,
-      `Next: ${zoneName(run.level + 1)}. Bigger, and darker inside.`,
+      `Score: ${run.score}. Back to the map to pick your next stop.`,
       this.timer > 0.8 ? 'Press Enter or click' : '',
     ]);
   }
@@ -1723,12 +1956,125 @@ export class Game {
     drawCentered(ctx, 'Enter, Space or click to start', W / 2, 196, '#ffffff');
   }
 
+  drawWon() {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#1a0a14';
+    ctx.fillRect(0, 0, W, HPX);
+    drawCentered(ctx, 'The stronghold has fallen', W / 2, 50, '#ffd23f', 3);
+    drawCentered(ctx, 'After forty years, the animals rule the world.', W / 2, 86, '#ffffff');
+    drawCentered(ctx, `Final score: ${this.run.score}`, W / 2, 108, '#ffd23f', 2);
+    this.critter(this.sprites.animals[this.animal.id], Math.floor(this.t * 4) % 2 ? 0 : 3, W / 2 - 24, 128, false, this.run.gun, 2);
+    if (this.timer > 1.5) drawCentered(ctx, 'Press Enter or click', W / 2, HPX - 16, '#c9ced8');
+  }
+
+  // The world map: five stops on forking paths, drawn in the phase's colours.
+  drawMapScreen() {
+    const ctx = this.ctx, th = this.theme, run = this.run, t = this.t;
+    if (!this.mapSky || this.mapSky.w !== W) {
+      const g = ctx.createLinearGradient(0, 0, 0, HPX);
+      g.addColorStop(0, th.skyTop);
+      g.addColorStop(1, th.skyBot);
+      this.mapSky = { g, w: W };
+    }
+    ctx.fillStyle = this.mapSky.g;
+    ctx.fillRect(0, 0, W, HPX);
+    // rolling land
+    for (let x = 0; x < W; x += 2) {
+      const h1 = 70 + 10 * Math.sin(x / 40 + run.phase) + 6 * Math.sin(x / 13);
+      ctx.fillStyle = th.far;
+      ctx.fillRect(x, h1, 2, HPX - h1);
+    }
+    ctx.fillStyle = th.mid;
+    ctx.fillRect(0, 96, W, HPX - 96);
+    ctx.fillStyle = th.midHi;
+    ctx.fillRect(0, 96, W, 2);
+    this.drawMapScenery();
+    // paths
+    for (const [a, b] of EDGES) {
+      const A = this.nodePos(a), B = this.nodePos(b);
+      const open = canVisit(a, run.cleared) && canVisit(b, run.cleared);
+      ctx.fillStyle = open ? '#f2e2b0' : 'rgba(242,226,176,0.35)';
+      const n = Math.ceil(Math.hypot(B.x - A.x, B.y - A.y) / 6);
+      for (let i = 1; i < n; i++) ctx.fillRect(Math.round(A.x + ((B.x - A.x) * i) / n) - 1, Math.round(A.y + ((B.y - A.y) * i) / n) - 1, 3, 3);
+    }
+    // stops
+    for (const id of Object.keys(NODES)) {
+      const q = this.nodePos(id), n = NODES[id], ok = canVisit(id, run.cleared), done = run.cleared.includes(id);
+      ctx.globalAlpha = ok ? 1 : 0.45;
+      this.drawMapIcon(n, q.x, q.y, done);
+      ctx.globalAlpha = 1;
+      if (done) { ctx.fillStyle = '#5ad24a'; ctx.fillRect(q.x + 6, q.y - 14, 5, 5); drawText(ctx, '+', q.x + 7, q.y - 14, '#ffffff'); }
+    }
+    // the player
+    let at = this.nodePos(run.at);
+    if (this.mapMove) {
+      const A = this.nodePos(this.mapMove.from), B = this.nodePos(this.mapMove.to), k = this.mapMove.t;
+      at = { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k - Math.sin(k * Math.PI) * 6 };
+    }
+    const fr = this.mapMove ? 1 + (Math.floor(t * 10) % 2) : 0;
+    this.sprite(this.sprites.animals[this.animal.id][fr], Math.round(at.x - 12), Math.round(at.y - 30 + (this.mapMove ? 0 : Math.sin(t * 3))), false);
+    // header and footer
+    ctx.fillStyle = 'rgba(20,12,28,0.6)';
+    ctx.fillRect(0, 0, W, 24);
+    ctx.fillRect(0, HPX - 22, W, 22);
+    drawText(ctx, `PHASE ${run.phase}: ${phaseName(run.phase).toUpperCase()}`, 6, 4, '#ffd23f', 1);
+    drawText(ctx, PHASES[run.phase - 1].sub, 6, 13, '#e8e0d0');
+    const sc = `SCORE ${run.score}`;
+    drawText(ctx, sc, W - 6 - textWidth(sc), 4, '#ffd23f');
+    for (let i = 0; i < PHASE_COUNT; i++) {
+      ctx.fillStyle = i < run.phase - 1 ? '#5ad24a' : i === run.phase - 1 ? '#ffd23f' : '#4a2f48';
+      ctx.fillRect(W - 6 - (PHASE_COUNT - i) * 8, 14, 6, 5);
+    }
+    const here = NODES[run.at];
+    const title = run.at === 'start' ? 'Start' : nodeTitle(run.phase, run.at) + (run.cleared.includes(run.at) && here.kind !== 'shop' ? ' (cleared)' : '');
+    drawText(ctx, title, 6, HPX - 18, '#ffffff');
+    const hint = here.kind === 'start' || (run.cleared.includes(run.at) && here.kind !== 'shop') ? 'WASD or arrows to move' : 'Enter or click to go in';
+    drawText(ctx, hint, 6, HPX - 9, '#c9ced8');
+    const goal = run.phase === PHASE_COUNT ? 'The king waits at the end' : 'Clear the Gate dungeon to move on';
+    drawText(ctx, goal, W - 6 - textWidth(goal), HPX - 9, '#9cf0a0');
+    if (this.state === 'shop') {
+      ctx.fillStyle = 'rgba(20,12,28,0.7)';
+      ctx.fillRect(W / 2 - 70, 40, 140, 100);
+      this.sprite(this.sprites.hostages[SHOPKEEPER.id][Math.floor(t * 2) % 2 ? 0 : 3], W / 2 - 24, 52, false, 2);
+      drawCentered(ctx, `${SHOPKEEPER.name}'s shop`, W / 2, 46, '#ffd23f');
+      drawCentered(ctx, 'Choose in the box below', W / 2, 128, '#c9ced8');
+    }
+  }
+
+  drawMapScenery() {
+    const ctx = this.ctx, th = this.theme, ph = this.run.phase;
+    const R = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, h); };
+    for (let i = 0; i < 9; i++) {
+      const x = ((i * 97 + 31) % 100) / 100 * W, y = 104 + ((i * 53) % 70);
+      if (ph === 1) { R(x, y - 10, 3, 10, th.plankDk); R(x - 5, y - 18, 13, 9, th.grassDk); R(x - 3, y - 21, 9, 4, th.grass); }
+      else if (ph === 2) { R(x - 7, y - 10, 15, 10, th.plank); R(x - 8, y - 14, 17, 4, i % 2 ? th.accent : '#f2e2bc'); }
+      else if (ph === 3) { R(x - 6, y - 4, 13, 4, th.brick); R(x - 1, y - 10, 3, 6, th.brickDk); R(x - 2, y - 12, 5, 2, '#8fd3ff'); }
+      else if (ph === 4) { R(x - 4, y - 18, 9, 18, th.rock); R(x - 5, y - 21, 3, 3, th.rock); R(x + 3, y - 21, 3, 3, th.rock); R(x - 1, y - 12, 2, 3, th.window); }
+      else { R(x - 2, y - 20, 5, 20, th.rockHi); R(x - 4, y - 22, 9, 2, th.accent); R(x - 6, y - 2, 13, 2, th.back); }
+    }
+  }
+
+  drawMapIcon(n, x, y, done) {
+    const ctx = this.ctx, th = this.theme;
+    const R = (a, b, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x + a), Math.round(y + b), w, h); };
+    R(-9, 4, 18, 4, 'rgba(0,0,0,0.25)'); // shadow
+    if (n.kind === 'start') { R(-1, -14, 2, 18, '#e8e0d0'); R(1, -14, 8, 5, '#5ad24a'); }
+    else if (n.kind === 'puzzle') { R(-7, -10, 14, 14, '#1a1220'); R(-6, -9, 12, 12, '#ffd23f'); drawText(this.ctx, '?', x - 1, y - 6, '#8a5a00'); }
+    else if (n.kind === 'shop') { R(-9, -6, 18, 10, '#f2e2bc'); for (let i = -9; i < 9; i += 4) R(i, -11, 2, 5, '#d0503a'); R(-9, -11, 18, 1, '#d0503a'); R(-2, -2, 4, 6, '#6e4a22'); drawText(this.ctx, '$', x - 1, y - 9, '#2a6428'); }
+    else if (n.gate) {
+      const c = this.run.phase === PHASE_COUNT ? '#ffd23f' : th.rockHi;
+      R(-10, -12, 20, 16, '#1a1220'); R(-9, -11, 18, 15, c); R(-9, -14, 4, 3, c); R(-2, -14, 4, 3, c); R(5, -14, 4, 3, c);
+      R(-3, -4, 6, 8, '#1a1220'); R(8, -22, 1, 9, '#e8e0d0'); R(9, -22, 5, 3, done ? '#5ad24a' : '#ff4057');
+    } else { R(-7, -12, 14, 16, '#1a1220'); R(-6, -11, 12, 15, th.rock); R(-6, -11, 12, 2, th.rockHi); R(-2, -4, 4, 8, '#1a1220'); drawText(this.ctx, String(n.step), x - 1, y - 9, '#ffffff'); }
+  }
+
   drawOver() {
     const ctx = this.ctx;
     ctx.fillStyle = '#0b0710';
     ctx.fillRect(0, 0, W, HPX);
     drawCentered(ctx, 'Game over', W / 2, 70, '#ff5a4a', 4);
-    drawCentered(ctx, `You reached level ${this.run.level}: ${zoneName(this.run.level)}`, W / 2, 110, '#ffffff');
+    drawCentered(ctx, `You reached ${this.levelLabel || 'the map'} in ${phaseName(this.run.phase)}`, W / 2, 100, '#ffffff');
+    drawCentered(ctx, `Score: ${this.run.score}`, W / 2, 116, '#ffd23f', 2);
     if (this.timer > 0.8) drawCentered(ctx, 'Press Enter or click', W / 2, 140, '#c9ced8');
   }
 }
