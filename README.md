@@ -22,11 +22,11 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Semi / burst (assault rifle) | V |
 | Climb ladders | W / S, with A / D to shuffle sideways; slide off a side to hop onto a ledge |
 | Drop through a ledge | Double-tap S and hold |
-| Place dirt | Right click where you point (or B in front of you), up to 4 tiles away |
+| Place dirt | Right click: on the tile next to you toward the pointer (8 directions). Hold it to keep placing with no delay, e.g. aim down and jump to build a pillar. Shift + right click places on the tile under the pointer, up to 4 tiles away. B places in front of you |
 | Load an FMJ round | X (the next shot goes through dirt and clay) |
 | Dig | Hold A, D, W or S against dirt (S takes a moment longer, so a quick duck doesn't dig). Also C (hold W or S to dig up or down), or double-tap and hold a direction |
 | Duck | S |
-| Dodge roll | Space (or F / Shift); the fox rolls farther |
+| Dodge roll | Space (or F); the fox rolls farther |
 | Talk | E |
 | Pause | P or Esc (Space also resumes) |
 | Map view (pauses; move the mouse to look around the level) | Tab, or click the minimap |
@@ -59,6 +59,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 - **Dirt building.** Digging dirt puts it in a pouch that holds 10. Place it back to climb over obstacles or wall yourself in. Placed dirt has 10 health: bullets (yours and theirs) do 3, a blast within 2 tiles does 10, and one 2 to 3 tiles away does 8. Natural dirt still stops bullets without breaking.
 - **FMJ rounds.** Sold by hostages and the shop or, very rarely, dropped by enemies. Load one with X and your next shot goes straight through dirt and clay.
 - **Five phases on a world map.** Between levels you walk a Mario-style map and choose your next stop. Each phase has five stops: three dungeons, a puzzle room and a shop. The path forks after the first dungeon (puzzle room or second dungeon); both ways lead to the shop and the Gate dungeon, which opens the next phase. Phases: the Meadow, the Market, the Courtyard, the Castle and the Throne Room, where the Human King is the final boss.
+- **High doorways.** Some doorways between side-by-side rooms are high up the wall, too high to jump. The room you come from has a dirt pile: dig it, then stack three blocks against the wall (or hold right click aiming down and jump) and jump through. Cats (double jump) and raccoons (wall climb) can sometimes skip the building.
 - **Puzzle rooms** (`src/rooms.js`) need dirt placing: build stairs, bridge a pit, or climb to a key. They pay out a good chest and two FMJ rounds.
 - **Shop.** Barty the Beaver sells guns, ammo, FMJ rounds, a full dirt pouch, extra lives and extended mags.
 - **Armour.** The Gear tab is laid out like a body: head, body, legs and boots down the middle, the gun on the left and a spare slot on the right (not used yet). Three sets: Heavy (each piece +0.5 armour; full set +2 armour), Standard Issue (each piece +0.25 armour and damage; full set +1 armour and +1 damage) and Tactical (each piece +0.5 damage; full set +2 damage). Each armour point takes 10% off hits (max 60%); each damage point adds 10%. Heavy enemies drop Heavy pieces, guards drop Standard Issue, fast enemies drop Tactical; chests and the shop give random pieces. Spares wait in the Gear tab (8 max).

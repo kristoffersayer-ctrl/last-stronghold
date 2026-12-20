@@ -5,7 +5,7 @@ const MAP = {
   KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down',
   ArrowLeft: 'aimLeft', ArrowRight: 'aimRight', ArrowUp: 'aimUp', ArrowDown: 'aimDown',
   KeyE: 'talk',
-  Space: 'dodge', KeyF: 'dodge', ShiftLeft: 'dodge', ShiftRight: 'dodge',
+  Space: 'dodge', KeyF: 'dodge', ShiftLeft: 'far', ShiftRight: 'far',
   KeyC: 'dig', KeyQ: 'dig',
   KeyR: 'reload', KeyV: 'mode', KeyB: 'place', KeyX: 'fmj',
   Digit1: 'gun1', Digit2: 'gun2', Digit3: 'gun3', Digit4: 'gun4', Digit5: 'gun5', Digit6: 'gun6', Digit7: 'gun7', Digit8: 'gun8',
@@ -15,7 +15,7 @@ const MAP = {
 const held = new Set();
 const pressed = new Set();
 
-export const mouse = { x: 0, y: 0, down: false, active: false, rightClick: false };
+export const mouse = { x: 0, y: 0, down: false, active: false, right: false };
 
 export const input = {
   down: (a) => held.has(a),
@@ -47,6 +47,7 @@ addEventListener('keyup', (e) => {
 addEventListener('blur', () => {
   held.clear();
   mouse.down = false;
+  mouse.right = false;
 });
 
 // Mouse aiming over the game canvas, in game pixels.
@@ -63,10 +64,10 @@ export function bindMouse(canvas) {
     e.preventDefault();
     at(e);
     if (e.button === 2) {
-      // right click places dirt where you point
-      mouse.rightClick = true;
+      // right click (held) places dirt next to you, toward the pointer
+      mouse.right = true;
       input.press('place');
-      input.release('place');
+      canvas.setPointerCapture?.(e.pointerId);
       return;
     }
     canvas.setPointerCapture?.(e.pointerId);
@@ -74,7 +75,11 @@ export function bindMouse(canvas) {
     input.press('click');
   });
   const up = (e) => {
-    if (e.button === 2) return;
+    if (e.button === 2) {
+      mouse.right = false;
+      input.release('place');
+      return;
+    }
     mouse.down = false;
     input.release('click');
   };

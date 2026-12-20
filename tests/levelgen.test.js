@@ -43,3 +43,14 @@ test('the exit is not always in the same direction', () => {
   }
   assert.ok(dirs.size >= 3);
 });
+
+test('high doorways need stacked dirt: most levels are unsolvable without building, all are with it', () => {
+  let needBuild = 0;
+  for (let s = 1; s <= 12; s++) {
+    const lvl = buildLevel(s * 131 + 1, 1);
+    assert.equal(validate(lvl, { thorough: false }), null, `seed ${s}`);
+    assert.ok(lvl.builds.length % 3 === 0);
+    if (!solve({ ...lvl, builds: [] }).ok) needBuild++;
+  }
+  assert.ok(needBuild >= 8, `only ${needBuild}/12 levels needed building`);
+});

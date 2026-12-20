@@ -179,8 +179,13 @@ export function buildLevel(seed, level) {
   }
 
   // Carve passages.
+  // Some side-by-side doorways sit high up the wall instead of at floor level
+  // ("build walls"): too high to jump, so you stack dirt to climb up to them.
+  // The room you approach from gets a pile of dirt to dig and no ledges.
   const gateCells = [];
   const passages = [];
+  const buildRooms = new Map(); // approach room -> side of the high doorway (1 right, -1 left)
+  const builds = []; // tiles where placed dirt makes a way up (for the solver)
   for (let a = 0; a < adj.length; a++)
     for (const b of adj[a]) {
       if (b < a) continue;
@@ -189,7 +194,19 @@ export function buildLevel(seed, level) {
       const plug = !gate && rng.chance(0.22 + 0.02 * Math.min(level, 8));
       const fill = gate ? T.GATE : plug ? T.DIRT : T.AIR;
       const cells = [];
-      if (b === a + 1) {
+      const near = dist[a] <= dist[b] ? a : b; // the side you come from
+      const farRoom = near === a ? b : a;
+      const high = b === a + 1 && !gate && !plug && !used.has(near) && near !== hostageCell && !buildRooms.has(near)
+        && farRoom !== exit && farRoom !== hostageCell
+        && buildRooms.size < 2 + level && rng.chance(onPath.has(a) && onPath.has(b) ? 0.3 : 0.05);
+      if (high) {
+        const side = near === a ? 1 : -1;
+        buildRooms.set(near, side);
+        for (let y = ay + 1; y <= ay + 3; y++) cells.push([ax + CW, y]);
+        // three stacked blocks against the wall are enough to jump up from
+        const tx = ax + CW - side;
+        for (let y = ay + CH - 3; y < ay + CH; y++) builds.push(y * W + tx);
+      } else if (b === a + 1) {
         for (let y = ay + CH - 3; y < ay + CH; y++) cells.push([ax + CW, y]);
       } else {
         const hy = ay + CH;
@@ -239,6 +256,15 @@ export function buildLevel(seed, level) {
     const floor = y0 + CH - 1; // feet row
     const nearStart = dist[c] <= 1;
     const deadEnd = adj[c].length === 1 && c !== start;
+    const buildSide = buildRooms.get(c);
+    if (buildSide) {
+      // a pile of dirt in the far corner: dig it, then stack it by the wall
+      const fx = buildSide > 0 ? x0 + 1 : x0 + CW - 4;
+      for (let i = 0; i < 3; i++) set(fx + i, floor, T.DIRT);
+      for (let i = buildSide > 0 ? 0 : 1; i < (buildSide > 0 ? 2 : 3); i++) set(fx + i, floor - 1, T.DIRT);
+      if (!nearStart && rng.chance(0.5)) put('guard', x0 + 6, floor);
+      continue;
+    }
     if (!nearStart && rng.chance(0.55 + 0.04 * Math.min(level, 8))) {
       put('guard', x0 + 8, floor);
       if (plain && rng.chance(0.2 + 0.03 * Math.min(level, 10))) put('guard', x0 + 4, floor); // sometimes a pair
@@ -284,7 +310,7 @@ export function buildLevel(seed, level) {
   return {
     seed, level, width: W, height: H, cols: cx, rows: cy, tiles, entities: clean,
     start: { x: sx + 3, y: sy + CH - 1 }, startCell: start, exitCell: exit, hostageCell,
-    gates, gateCells, passages, path, adj,
+    gates, gateCells, passages, path, adj, builds,
   };
 }
 
@@ -359,6 +385,8 @@ export function reach(lvl, open = new Set(), extraSolid = null) {
 // Explore, pick up reachable keys, open their gates, repeat.
 export function solve(lvl, extraSolid = null) {
   const open = new Set();
+  // dirt the player stacks below high doorways counts as solid ground
+  if (lvl.builds && lvl.builds.length) extraSolid = [...lvl.builds, ...(extraSolid || [])];
   const exit = lvl.entities.find((e) => e.type === 'exit');
   const keys = lvl.entities.filter((e) => e.type === 'key');
   const W = lvl.width;
