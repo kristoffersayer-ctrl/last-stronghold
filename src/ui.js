@@ -273,7 +273,22 @@ export class UI {
       mark(lvl.exitCell, '#ffd23f');
       for (const gt of lvl.gates) if (!g.keysHeld.has(gt.id)) mark(gt.keyCell, '#ff9a2e');
     }
-    if (g.cell >= 0) {
+    if (g.hasMap && g.hasCompass && lvl.adj) {
+      // map + compass: a yellow dot on every doorway between two rooms
+      const d = Math.max(2, Math.round(s / 5));
+      c.fillStyle = '#ffd23f';
+      for (let i = 0; i < lvl.adj.length; i++)
+        for (const n of lvl.adj[i]) {
+          if (n < i) continue;
+          const rx = i % cols, ry = Math.floor(i / cols);
+          const x = n === i + 1 ? ox + (rx + 1) * s - 0.5 : ox + rx * s + box / 2;
+          const y = n === i + 1 ? oy + ry * s + box / 2 : oy + (ry + 1) * s - 0.5;
+          if (x < -d || y < -d || x > W + d || y > H + d) continue;
+          c.fillRect(Math.round(x - d / 2), Math.round(y - d / 2), d, d);
+        }
+    }
+    // only the compass tells you which room you're in
+    if (g.cell >= 0 && g.hasCompass) {
       c.fillStyle = '#ff4057';
       c.fillRect(ox + (g.cell % cols) * s, oy + Math.floor(g.cell / cols) * s, box, box);
     }

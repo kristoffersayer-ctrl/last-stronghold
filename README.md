@@ -36,7 +36,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 
 - **Free-roam levels.** Each level is a fortress maze carved out of stone. You start at 0,0 and the exit can be in any direction: up, down, left or right. Levels grow with depth, from 120 by 80 tiles to as much as 2000 by 2000.
 - **One solution.** The rooms are joined as a tree, and stone can't be dug, so exactly one route leads to the exit. A solver (`src/levelgen.js`) checks it in the tests and when smaller levels load.
-- **Map and compass.** Each level hides two special chests. The map shows every room on your minimap. The compass points to the exit and marks where the keys are.
+- **Map and compass.** Each level hides two special chests. The map shows every room on your minimap. The compass points to the exit, marks where the keys are, and shows which room you are in (red). With both, yellow dots mark every doorway between rooms.
 - **Dig and climb.** Dirt plugs block some passages and anyone can dig them. Vertical shafts have ladders. Locked gates need a key that is hidden in a side branch.
 - **Animals.** The cat double-jumps, the dog digs fastest and can break clay, the raccoon climbs walls, the kangaroo jumps highest, and the fox rolls farther and digs. Every ledge is within jumping reach (high ones have a step), and clay caches hold better chests for the diggers.
 - **Five skills, levels 1 to 50, using the Old School RuneScape XP curve. XP comes in slowly (0.4x per action; walking and jumping give little).**
