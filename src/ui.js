@@ -1,7 +1,7 @@
 // The panels around the game screen: game log / dialogue box (bottom left),
 // tabbed side panel (inventory, equipment, skills, settings) and a status box.
 import { ANIMALS, HOSTAGES } from './animals.js';
-import { TIERS, WEAPON_TYPES, INVENTORY_SIZE, salvageValue, dps } from './loot.js';
+import { GUNS, GUN, CLASSES, maxAmmo, magSize, dps, extCost } from './loot.js';
 import { zoneName } from './theme.js';
 import { toggleMute } from './sfx.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
@@ -76,8 +76,7 @@ export class UI {
     const g = this.g;
     const { act, i } = b.dataset;
     if (act === 'pick') this.picked = this.picked === +i ? -1 : +i;
-    if (act === 'equip') { g.equipFromPack(+i); this.picked = -1; }
-    if (act === 'salvage') { g.salvage(+i); this.picked = -1; }
+    if (act === 'equip') g.switchGun(GUNS[+i].id);
     if (act === 'mute') this.muted = toggleMute();
     if (act === 'quit') {
       if (this.confirmQuit) { g.state = 'title'; g.setDialog(null); this.confirmQuit = false; this.log('You retreat to the title screen.'); }
@@ -89,7 +88,9 @@ export class UI {
   // Called every frame; re-renders only when something changed.
   update() {
     const g = this.g;
-    const key = `${g.state}|${g.run ? g.run.level : 0}|${g.player ? g.player.hp : 0}|${g.sel}`;
+    const key = `${g.state}|${g.run ? g.run.level : 0}|${g.player ? g.player.hp : 0}|${g.sel}|${g.player?.reload ? 1 : 0}`;
+    // shots change the ammo counts; refresh the panel a few times a second at most
+    if (g.ammoDirty && (this.frames = (this.frames || 0) + 1) > 20) { g.ammoDirty = false; this.frames = 0; this.dirty = true; }
     if (key !== this.lastKey) { this.lastKey = key; this.dirty = true; this.mapDirty = true; }
     if (this.mapDirty || g.cell !== this.lastCell) {
       this.mapDirty = false;
@@ -103,36 +104,39 @@ export class UI {
     this.statusEl.innerHTML = this.status();
   }
 
-  weaponLine(w) {
-    const t = TIERS[w.tier];
-    return `<p class="wname" style="color:${t.color}">${esc(w.name)}</p>
-      <p class="tier" style="color:${t.color}">${t.name}</p>
-      <p>${WEAPON_TYPES[w.type].label}${w.auto ? ', automatic' : ''}</p>
-      <p>Damage ${w.dmg} · ${(1 / w.rate).toFixed(1)} shots/s · ${dps(w)} per second${w.pierce ? ' · pierces' : ''}${w.splash ? ' · explodes, blasts dirt' : ''}</p>`;
+  weaponLine(g) {
+    const run = this.g.run, st = run.guns[g.id];
+    const fire = g.fire === 'burst' ? 'semi or 3-round burst (V)' : g.fire === 'auto' ? 'full-auto' : 'semi-auto';
+    return `<p class="wname" style="color:${g.color}">${esc(g.name)}</p>
+      <p class="tier">${CLASSES[g.cls].label} (${CLASSES[g.cls].rarity.toLowerCase()}) · ${fire}</p>
+      <p>Damage ${g.dmg} · ${dps(g)} per second${g.pierce ? ' · pierces' : ''}${g.splash ? ' · explodes, blasts dirt' : ''}</p>
+      ${st ? `<p>Magazine ${st.mag}/${magSize(run, g.id)} · carrying ${run.ammo[g.id] || 0}/${maxAmmo(g.id)}</p>` : `<p class="muted">Magazine ${g.mag} · carry up to ${maxAmmo(g.id)}. Not found yet.</p>`}`;
   }
 
   inventory() {
-    const run = this.g.run;
-    if (!run) return '<p class="muted">Start a run to collect loot.</p>';
-    const slots = [];
-    for (let i = 0; i < INVENTORY_SIZE; i++) {
-      const w = run.inventory[i];
-      slots.push(w
-        ? `<button class="slot${i === this.picked ? ' on' : ''}" data-act="pick" data-i="${i}" style="--c:${TIERS[w.tier].color}" title="${esc(TIERS[w.tier].name + ' ' + w.name)}"><img src="${this.gunUrls[w.type]}" alt=""></button>`
-        : '<span class="slot"></span>');
-    }
-    const w = run.inventory[this.picked];
-    const detail = w
-      ? `${this.weaponLine(w)}<div class="row"><button data-act="equip" data-i="${this.picked}">Equip</button><button data-act="salvage" data-i="${this.picked}">Salvage +${salvageValue(w)}</button></div>`
-      : `<p class="muted">${run.inventory.length ? 'Pick an item to equip or salvage it.' : 'Loot you pick up lands here.'}</p>`;
-    return `<div class="grid">${slots.join('')}</div><div class="detail">${detail}</div>`;
+    const g = this.g, run = g.run;
+    if (!run) return '<p class="muted">Start a run to collect guns.</p>';
+    const slots = GUNS.map((gun, i) => {
+      const st = run.guns[gun.id];
+      const on = i === this.picked || (this.picked < 0 && gun.id === run.gun);
+      return st
+        ? `<button class="slot${on ? ' on' : ''}" data-act="pick" data-i="${i}" style="--c:${gun.color}" title="${esc(gun.name)} (${i + 1})"><img src="${this.gunUrls[gun.id]}" alt=""><small>${i + 1}</small></button>`
+        : `<span class="slot empty" title="Not found yet"><small>${i + 1}</small></span>`;
+    });
+    const gun = this.picked >= 0 ? GUNS[this.picked] : GUN[run.gun];
+    const detail = `${this.weaponLine(gun)}${run.guns[gun.id] && gun.id !== run.gun ? `<div class="row"><button data-act="equip" data-i="${GUNS.indexOf(gun)}">Equip (${GUNS.indexOf(gun) + 1})</button></div>` : ''}`;
+    return `<div class="grid">${slots.join('')}</div><div class="detail">${detail}</div>
+      <p class="muted small">Number keys 1 to 8 or the mouse wheel switch guns. R reloads.</p>`;
   }
 
   equipment() {
     const run = this.g.run;
     if (!run) return '<p class="muted">Nothing equipped yet.</p>';
-    const w = run.weapon;
-    return `<p class="label">Weapon</p><div class="equip"><span class="slot" style="--c:${TIERS[w.tier].color}"><img src="${this.gunUrls[w.type]}" alt=""></span><div>${this.weaponLine(w)}</div></div>
+    const gun = GUN[run.gun], st = run.guns[run.gun];
+    const att = Object.keys(run.guns).filter((id) => run.guns[id].ext).map((id) => GUN[id].name);
+    return `<p class="label">Weapon</p><div class="equip"><span class="slot" style="--c:${gun.color}"><img src="${this.gunUrls[gun.id]}" alt=""></span><div>${this.weaponLine(gun)}</div></div>
+      <p class="label">Attachment</p><p>${st.ext ? `Extended magazine (${gun.ext} rounds)` : `<span class="muted">Standard magazine. A hostage can fit an extended one (${gun.mag} to ${gun.ext} rounds) for ${extCost(gun.id)} scrap.</span>`}</p>
+      ${att.length ? `<p class="muted small">Extended mags on: ${esc(att.join(', '))}</p>` : ''}
       <p class="label">Head · Body · Charm</p><p class="muted">Empty. Armour and charms come in a later update.</p>`;
   }
 
@@ -164,6 +168,7 @@ export class UI {
       <table class="keys">
         <tr><td>Move</td><td>A / D</td></tr><tr><td>Jump</td><td>W</td></tr>
         <tr><td>Aim and shoot</td><td>Arrow keys, or mouse (hold button)</td></tr><tr><td>Climb ladder</td><td>W / S</td></tr>
+        <tr><td>Switch gun</td><td>1 to 8, or mouse wheel</td></tr><tr><td>Reload</td><td>R</td></tr><tr><td>Semi / burst</td><td>V</td></tr>
         <tr><td>Dig</td><td>C (+ W or S for up/down)</td></tr><tr><td>Duck</td><td>S</td></tr><tr><td>Dodge roll</td><td>Space (or F / Shift)</td></tr>
         <tr><td>Drop through ledge</td><td>S + W</td></tr><tr><td>Talk</td><td>E</td></tr>
         <tr><td>Pause</td><td>P / Esc</td></tr><tr><td>Mute</td><td>M</td></tr>

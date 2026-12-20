@@ -39,7 +39,10 @@ p{margin:0 0 4px}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
 .slot{aspect-ratio:1;display:grid;place-items:center;background:#22081a;border:1px solid var(--c,#4a1d38);padding:0;min-height:0}
 .slot.on{outline:2px solid var(--gold)}
+.slot{position:relative}
 .slot img{width:60%;image-rendering:pixelated}
+.slot small{position:absolute;left:3px;top:1px;font-size:11px;color:var(--c,#7a5a6a)}
+.slot.empty{opacity:.45}
 .detail{margin-top:10px}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .equip{display:grid;grid-template-columns:48px 1fr;gap:8px;align-items:start}
@@ -91,7 +94,7 @@ td+td{text-align:end;color:var(--gold)}
 </main>
 <div id="touch">
   <div><button data-key="left" aria-label="Left">&lt;</button><button data-key="right" aria-label="Right">&gt;</button></div>
-  <div><button data-key="down" aria-label="Down">Dn</button><button data-key="up" aria-label="Up">Up</button><button data-key="talk" aria-label="Talk">Talk</button><button data-key="dig" aria-label="Dig">Dig</button><button data-key="dodge" aria-label="Dodge">Roll</button><button data-key="shoot" aria-label="Shoot">Fire</button><button data-key="jump" aria-label="Jump">Jump</button><button data-key="ok" aria-label="Start">OK</button></div>
+  <div><button data-key="down" aria-label="Down">Dn</button><button data-key="up" aria-label="Up">Up</button><button data-key="talk" aria-label="Talk">Talk</button><button data-key="dig" aria-label="Dig">Dig</button><button data-key="dodge" aria-label="Dodge">Roll</button><button data-key="shoot" aria-label="Shoot">Fire</button><button data-key="reload" aria-label="Reload">R</button><button data-key="nextGun" aria-label="Next gun">Gun</button><button data-key="jump" aria-label="Jump">Jump</button><button data-key="ok" aria-label="Start">OK</button></div>
 </div>
 <script type="module" src="src/main.js"></script>
 </body>

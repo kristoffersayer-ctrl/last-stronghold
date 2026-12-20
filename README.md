@@ -17,6 +17,9 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Move | A / D |
 | Jump | W |
 | Aim and shoot | Arrow keys (8 directions, hold to fire), or the mouse (gun follows the cursor, hold the button to fire) |
+| Switch gun | 1 to 8, or the mouse wheel |
+| Reload | R (also reloads by itself when the magazine runs dry) |
+| Semi / burst (assault rifle) | V |
 | Climb ladders | W / S |
 | Drop through a ledge | S + W |
 | Dig | C (hold W or S to dig up or down) |
@@ -41,8 +44,16 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
   - Stealth shortens how far guards can see you and adds sneak-attack damage. You train it with sneak attacks.
 
   Each animal starts between 4 and 8 in every skill, with 30 points in total.
-- **Semi-realistic weapons.** Pistol, SMG, assault rifle, rifle and rocket launcher, each in five tiers: Common, Uncommon, Rare, Epic and Legendary. Rockets also blast dirt.
-- **Hostages.** You can talk to them, trade scrap for loot, take a small job, then free and recruit them.
+- **Real guns, no tiers.** Each gun is one model with its own magazine and its own ammo:
+
+  | Class (how often it drops) | Guns (magazine) | Max ammo carried, per gun |
+  | --- | --- | --- |
+  | Pistols (common) | Revolver (6), 9mm (9), .45 (9) | 45 |
+  | Rifles (uncommon) | Hunting Rifle (6), Assault Rifle semi/burst (15), Assault Rifle full-auto (20) | 250 |
+  | Heavy (rare) | Rocket Launcher (3, semi-auto), Machine Gun (100, full-auto) | 1000 |
+
+  You start with a 9mm. Guards, turrets and chests drop guns and ammo boxes; a second copy of a gun you own is stripped for its rounds. Hostages sell ammo and fit extended magazines for scrap. Rockets also blast dirt.
+- **Hostages.** You can talk to them, trade scrap for a gun, ammo or an extended magazine, take a small job, then free and recruit them.
 - **Bright to dark.** Level 1 is sunlit sandstone. By level 6 it is a dim, burning keep.
 - **Layout.** The screen is set out like an old-school online RPG: a game log and dialogue box under the screen, and a side panel with Pack, Gear, Skills and Options. A status box shows a minimap of the rooms you have explored.
 
@@ -57,7 +68,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | `src/art.js` | All sprites, tiles and backdrops, drawn in code |
 | `src/theme.js` | Per-level palette from bright to dark |
 | `src/animals.js` | Playable animals and hostages |
-| `src/loot.js` | Loot tiers, drop tables, weapons |
+| `src/loot.js` | Gun roster, ammo limits, drop odds |
 | `src/font.js` | 3x5 pixel font for the game screen |
 | `src/sfx.js` | Synthesised sound effects |
 
@@ -67,4 +78,4 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 npm test
 ```
 
-The tests check that levels can be solved and have exactly one route, that gates need their keys, that the hand-made rooms are present, that the exit's direction varies, and that the XP curve matches OSRS.
+The tests check that levels can be solved and have exactly one route, that gates need their keys, that the hand-made rooms are present, that the exit's direction varies, that the XP curve matches OSRS, and that the gun roster, ammo limits and drop odds match the design.

@@ -191,18 +191,24 @@ export function drawItems() {
     items[open ? 'chestOpen' : 'chest'] = c;
   }
 
-  [c, x] = makeCanvas(9, 9);
-  p = painter(x);
-  p.R(0, 0, 9, 9, '#ffffff');
-  p.R(1, 1, 7, 7, '#2b2e36');
-  p.R(2, 3, 5, 2, '#c9ced8');
-  p.R(6, 2, 1, 1, '#c9ced8');
-  items.chip = c; // tinted per tier at draw time
 
   return items;
 }
 
-// Tint a white-on-dark sprite to a colour (used for weapon chips).
+// An ammo box with a stripe in the gun's colour.
+export function drawAmmo(color) {
+  const [c, x] = makeCanvas(9, 9);
+  const p = painter(x);
+  p.R(1, 0, 1, 3, '#ffd27a'); p.R(3, 0, 1, 3, '#ffd27a'); p.R(5, 0, 1, 3, '#ffd27a'); p.R(7, 0, 1, 3, '#ffd27a');
+  p.R(1, 0, 1, 1, '#b07a3a'); p.R(3, 0, 1, 1, '#b07a3a'); p.R(5, 0, 1, 1, '#b07a3a'); p.R(7, 0, 1, 1, '#b07a3a');
+  p.R(0, 3, 9, 6, '#4f5a3a');
+  p.R(0, 3, 9, 1, '#6f7a4a');
+  p.R(0, 5, 9, 2, color);
+  outline(c, x);
+  return c;
+}
+
+// Tint a white-on-dark sprite to a colour.
 export function tinted(src, color) {
   const [c, x] = makeCanvas(src.width, src.height);
   x.drawImage(src, 0, 0);
@@ -314,11 +320,14 @@ export function drawTiles(th) {
 // Weapon sprites, facing right; the grip is near the left end.
 export function drawWeapons() {
   const specs = {
-    pistol: [8, 5, (R) => { R(0, 0, 8, 2, '#4a4f5a'); R(1, 0, 6, 1, '#8d96a8'); R(1, 2, 2, 3, '#3a3e48'); }],
-    smg: [11, 6, (R) => { R(0, 0, 10, 3, '#3f444f'); R(1, 0, 7, 1, '#8d96a8'); R(10, 1, 1, 1, '#2b2e36'); R(5, 3, 2, 3, '#2b2e36'); R(1, 3, 2, 2, '#3a3e48'); }],
-    ar: [14, 6, (R) => { R(0, 1, 3, 3, '#5e4430'); R(3, 0, 8, 3, '#3f444f'); R(4, 0, 6, 1, '#8d96a8'); R(11, 1, 3, 1, '#2b2e36'); R(6, 3, 2, 3, '#2b2e36'); R(4, 3, 1, 2, '#3a3e48'); }],
-    rifle: [16, 5, (R) => { R(0, 2, 6, 3, '#8e5226'); R(6, 2, 10, 2, '#3f444f'); R(7, 0, 4, 2, '#2b2e36'); R(8, 0, 2, 1, '#8fd3ff'); R(5, 4, 2, 1, '#3a3e48'); }],
-    rocket: [16, 7, (R) => { R(0, 1, 14, 5, '#5f6f4a'); R(0, 1, 14, 1, '#8a9a6a'); R(14, 0, 2, 7, '#2b2e36'); R(5, 6, 2, 1, '#3a3e48'); R(2, 3, 3, 1, '#ffb030'); }],
+    revolver: [9, 5, (R) => { R(0, 0, 9, 1, '#6a6f7a'); R(2, 0, 3, 3, '#8d96a8'); R(3, 1, 1, 1, '#4a4f5a'); R(0, 1, 2, 1, '#4a4f5a'); R(0, 2, 2, 3, '#7a4a2a'); R(5, 2, 1, 1, '#2b2e36'); }],
+    nine: [8, 5, (R) => { R(0, 0, 8, 2, '#4a4f5a'); R(1, 0, 6, 1, '#8d96a8'); R(1, 2, 2, 3, '#3a3e48'); }],
+    fortyfive: [9, 5, (R) => { R(0, 0, 9, 2, '#5a5f6a'); R(1, 0, 7, 1, '#c8ccd6'); R(1, 2, 2, 3, '#6a4a3a'); R(4, 2, 1, 1, '#2b2e36'); }],
+    hunting: [16, 5, (R) => { R(0, 2, 6, 3, '#8e5226'); R(6, 2, 10, 2, '#3f444f'); R(7, 0, 4, 2, '#2b2e36'); R(8, 0, 2, 1, '#8fd3ff'); R(5, 4, 2, 1, '#3a3e48'); }],
+    arburst: [14, 6, (R) => { R(0, 1, 3, 3, '#5e4430'); R(3, 0, 8, 3, '#3f444f'); R(4, 0, 6, 1, '#8d96a8'); R(11, 1, 3, 1, '#2b2e36'); R(6, 3, 2, 3, '#2b2e36'); R(4, 3, 1, 2, '#3a3e48'); }],
+    arauto: [15, 7, (R) => { R(0, 1, 3, 3, '#2b2e36'); R(3, 0, 9, 3, '#3a4a3a'); R(4, 0, 7, 1, '#7a9a7a'); R(12, 1, 3, 1, '#2b2e36'); R(6, 3, 3, 4, '#2b2e36'); R(4, 3, 1, 2, '#3a3e48'); }],
+    rockets: [16, 7, (R) => { R(0, 1, 14, 5, '#5f6f4a'); R(0, 1, 14, 1, '#8a9a6a'); R(14, 0, 2, 7, '#2b2e36'); R(5, 6, 2, 1, '#3a3e48'); R(2, 3, 3, 1, '#ffb030'); }],
+    mg: [18, 8, (R) => { R(0, 1, 4, 3, '#3a3e48'); R(4, 0, 9, 4, '#3f444f'); R(5, 0, 7, 1, '#8d96a8'); R(13, 1, 5, 2, '#2b2e36'); R(6, 4, 4, 3, '#5f6f4a'); R(6, 4, 4, 1, '#8a9a6a'); R(14, 3, 1, 5, '#2b2e36'); R(12, 7, 4, 1, '#2b2e36'); }],
   };
   const out = {};
   for (const [k, [w, h, fn]] of Object.entries(specs)) {

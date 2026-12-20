@@ -1,11 +1,14 @@
 // Keyboard and mouse state with "just pressed" tracking, plus on-screen touch buttons.
 // WASD moves (W jumps), Space dodges, the arrow keys aim and shoot, and the mouse aims (hold the button to shoot).
+// 1-8 or the mouse wheel switch guns, R reloads, V toggles semi/burst.
 const MAP = {
   KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down',
   ArrowLeft: 'aimLeft', ArrowRight: 'aimRight', ArrowUp: 'aimUp', ArrowDown: 'aimDown',
   KeyE: 'talk',
   Space: 'dodge', KeyF: 'dodge', ShiftLeft: 'dodge', ShiftRight: 'dodge',
   KeyC: 'dig', KeyQ: 'dig',
+  KeyR: 'reload', KeyV: 'mode',
+  Digit1: 'gun1', Digit2: 'gun2', Digit3: 'gun3', Digit4: 'gun4', Digit5: 'gun5', Digit6: 'gun6', Digit7: 'gun7', Digit8: 'gun8',
   Enter: 'ok', Escape: 'back', KeyP: 'pause', KeyM: 'mute',
 };
 
@@ -71,6 +74,15 @@ export function bindMouse(canvas) {
   canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('pointerleave', () => { if (!mouse.down) mouse.active = false; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  let wheelAt = 0;
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (performance.now() - wheelAt < 120 || !e.deltaY) return; // one switch per notch
+    wheelAt = performance.now();
+    const a = e.deltaY > 0 ? 'nextGun' : 'prevGun';
+    input.press(a);
+    input.release(a);
+  }, { passive: false });
 }
 
 // Touch buttons: any element with data-key="action".
