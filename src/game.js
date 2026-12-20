@@ -364,7 +364,9 @@ export class Game {
     this.hasMap = false;
     this.hasCompass = false;
     this.checkpoint = { ...this.spawn };
-    this.followers = run.companions.map((id, i) => ({ id, x: this.spawn.x - 16 * (i + 1), y: this.spawn.y }));
+    // freed prisoners ride along as icons in the top-left corner, not in the level
+    this.followers = [];
+    this.crawlers = [];
     this.embers = Array.from({ length: Math.round(40 * this.theme.t) }, () => ({ x: rnd(0, W), y: rnd(0, HPX), v: rnd(8, 25) }));
     this.camX = this.spawn.x - W / 2;
     this.camY = this.spawn.y - HPX / 2;
@@ -1749,13 +1751,15 @@ export class Game {
     if (h.state !== 'caged') return this.menu(); // only once
     h.state = 'free';
     run.companions.push(d.id);
-    this.followers.push({ id: d.id, x: h.x + 4, y: h.y });
+    // they crawl out of the cage and up to their icon in the corner
+    this.crawlers.push({ id: d.id, x: h.x + 4, y: h.y, t0: performance.now() });
+    this.addScore(3, h.x + 12, h.y);
     this.player.hp = this.maxHp;
     this.changed();
     this.spawnPickup({ kind: 'gun', gun: rollGun({ level: run.level + 2, luck: this.luck, minClass: 'rifle' }) }, h.x + 12, h.y);
     this.burst(h.x + 12, h.y + 10, '#ffd23f', 20, 120);
     sfx('rare');
-    this.say(`${d.name} joins your band! Your luck improves and your hearts are restored.`);
+    this.say(`${d.name} joins your band! +3 score, your luck improves and your hearts are restored.`);
   }
 
   // What a hostage will trade for scrap: a gun, ammo for the gun in hand, or an extended magazine.
@@ -2171,6 +2175,31 @@ export class Game {
     }
   }
 
+  // Freed prisoners: small icons under the top bar. A newly freed one crawls
+  // there from its cage first.
+  drawBand() {
+    const ctx = this.ctx, S = this.sprites, run = this.run, now = performance.now();
+    const slot = (i) => ({ x: 4 + i * 14, y: 28 });
+    const crawling = new Set();
+    this.crawlers = (this.crawlers || []).filter((c) => now - c.t0 < 1500);
+    for (const c of this.crawlers) crawling.add(c.id);
+    run.companions.forEach((id, i) => {
+      if (crawling.has(id)) return;
+      const q = slot(i);
+      ctx.fillStyle = 'rgba(20,12,28,0.55)';
+      ctx.fillRect(q.x - 1, q.y - 1, 14, 14);
+      this.sprite(S.hostages[id][0], q.x, q.y, false, 0.5);
+    });
+    for (const c of this.crawlers) {
+      const k = Math.min(1, (now - c.t0) / 1500), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      const q = slot(run.companions.indexOf(c.id));
+      const sx = c.x - this.camX, sy = c.y - this.camY;
+      const x = sx + (q.x - sx) * e, y = sy + (q.y - sy) * e - Math.abs(Math.sin(k * Math.PI * 7)) * 4 * (1 - k);
+      const fr = 1 + (Math.floor(now / 90) % 2); // scrabbling legs
+      this.sprite(S.hostages[c.id][fr], x, y, q.x < sx, 1 - 0.5 * e);
+    }
+  }
+
   drawHud() {
     const ctx = this.ctx, S = this.sprites, p = this.player, run = this.run;
     ctx.fillStyle = 'rgba(20,12,28,0.55)';
@@ -2179,6 +2208,7 @@ export class Game {
       ctx.drawImage(i + 1 <= p.hp ? S.items.heart : S.items.heartEmpty, 4 + i * 10, 3);
       if (i < p.hp && i + 1 > p.hp) ctx.drawImage(S.items.heart, 0, 0, 5, 8, 4 + i * 10, 3, 5, 8); // half heart
     }
+    this.drawBand();
     let x = 4;
     drawText(ctx, `x${run.lives}`, x, 16, '#ffffff');
     x += 18;

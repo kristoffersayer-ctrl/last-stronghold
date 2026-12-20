@@ -36,8 +36,9 @@ test('map paths fork and unlock in order', () => {
   assert.ok(canVisit('d1', []));
   assert.ok(!canVisit('pz', []));
   assert.ok(canVisit('pz', ['d1']) && canVisit('d2', ['d1']));
-  assert.ok(!canVisit('d3', ['d1']), 'the gate dungeon needs the puzzle room or dungeon 2 first');
-  // the shop never blocks the way: after the puzzle room or dungeon 2 you can walk past it
-  assert.ok(canVisit('sh', ['d1', 'pz']) && canVisit('d3', ['d1', 'pz']) && canVisit('d3', ['d1', 'd2']));
+  // the shop (and the gate dungeon past it) opens only after BOTH the puzzle room and dungeon 2
+  assert.ok(!canVisit('sh', ['d1', 'pz']) && !canVisit('sh', ['d1', 'd2']));
+  assert.ok(!canVisit('d3', ['d1', 'pz']) && !canVisit('d3', ['d1', 'd2']));
+  assert.ok(canVisit('sh', ['d1', 'pz', 'd2']) && canVisit('d3', ['d1', 'pz', 'd2']), 'then you can walk past the shop');
   assert.equal(Object.values(NODES).filter((n) => n.kind === 'dungeon').length, 3);
 });

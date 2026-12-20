@@ -1,8 +1,8 @@
 // The map between levels, like a Super Mario world map. Each of the five
 // phases has five stops: three dungeons, a puzzle room and a shop. Paths
-// fork, so you choose your route: after the first dungeon, go by the puzzle
-// room or by the second dungeon; both lead to the shop and on to the third
-// dungeon, which opens the way to the next phase. You may step onto any stop
+// fork after the first dungeon into the puzzle room and the second dungeon;
+// clear both to open the shop and, past it, the third dungeon, which opens
+// the way to the next phase. You may step onto any stop
 // next to one you have cleared.
 
 // x, y are fractions of the map screen.
@@ -20,10 +20,14 @@ export const PHASE_COUNT = 5;
 export const neighbours = (id) => EDGES.filter((e) => e.includes(id)).map((e) => (e[0] === id ? e[1] : e[0]));
 
 // Cleared stops (and the start) are open; so is any stop next to one.
-// A shop never needs clearing: once you can reach it, you can walk past it.
+// The shop is the exception: it opens only once BOTH the puzzle room and
+// dungeon 2 are cleared, and then you can walk past it without going in.
+const SHOP_NEEDS = ['pz', 'd2'];
 export function canVisit(id, cleared) {
   const passed = (n) => n === 'start' || cleared.includes(n);
-  const done = (n) => passed(n) || (NODES[n].kind === 'shop' && neighbours(n).some(passed));
+  const shopOpen = SHOP_NEEDS.every((n) => cleared.includes(n));
+  if (NODES[id].kind === 'shop') return shopOpen;
+  const done = (n) => (NODES[n].kind === 'shop' ? shopOpen : passed(n));
   return done(id) || neighbours(id).some(done);
 }
 
