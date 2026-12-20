@@ -24,7 +24,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Drop through a ledge | Double-tap S and hold |
 | Place dirt | Right click where you point (or B in front of you), up to 4 tiles away |
 | Load an FMJ round | X (the next shot goes through dirt and clay) |
-| Dig | C (hold W or S to dig up or down), or double-tap and hold A, D, W or S to dig left, right, up or down |
+| Dig | Hold A, D, W or S against dirt (S takes a moment longer, so a quick duck doesn't dig). Also C (hold W or S to dig up or down), or double-tap and hold a direction |
 | Duck | S |
 | Dodge roll | Space (or F / Shift); the fox rolls farther |
 | Talk | E |
@@ -61,7 +61,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 - **Five phases on a world map.** Between levels you walk a Mario-style map and choose your next stop. Each phase has five stops: three dungeons, a puzzle room and a shop. The path forks after the first dungeon (puzzle room or second dungeon); both ways lead to the shop and the Gate dungeon, which opens the next phase. Phases: the Meadow, the Market, the Courtyard, the Castle and the Throne Room, where the Human King is the final boss.
 - **Puzzle rooms** (`src/rooms.js`) need dirt placing: build stairs, bridge a pit, or climb to a key. They pay out a good chest and two FMJ rounds.
 - **Shop.** Barty the Beaver sells guns, ammo, FMJ rounds, a full dirt pouch, extra lives and extended mags.
-- **Armour.** Gear has head, body, legs and feet slots. Three sets: Heavy (each piece +0.5 armour; full set +2 armour), Standard Issue (each piece +0.25 armour and damage; full set +1 armour and +1 damage) and Tactical (each piece +0.5 damage; full set +2 damage). Each armour point takes 10% off hits (max 60%); each damage point adds 10%. Heavy enemies drop Heavy pieces, guards drop Standard Issue, fast enemies drop Tactical; chests and the shop give random pieces. Spares wait in the Gear tab (8 max).
+- **Armour.** The Gear tab is laid out like a body: head, body, legs and boots down the middle, the gun on the left and a spare slot on the right (not used yet). Three sets: Heavy (each piece +0.5 armour; full set +2 armour), Standard Issue (each piece +0.25 armour and damage; full set +1 armour and +1 damage) and Tactical (each piece +0.5 damage; full set +2 damage). Each armour point takes 10% off hits (max 60%); each damage point adds 10%. Heavy enemies drop Heavy pieces, guards drop Standard Issue, fast enemies drop Tactical; chests and the shop give random pieces. Spares wait in the Gear tab (8 max).
 - **Hit zones.** Headshots do double damage, body shots normal damage, and leg shots 60%. Shots straight ahead from standing hit the body; aim with the mouse or shoot mid-jump to land headshots. Explosions ignore zones.
 - **Score.** Every pickup and every kill is 1 point; a boss is 3. A kill with a shot fired while jumping or falling scores double.
 - **Enemies in three tiers.** Fast ones chip away half a heart per hit; heavy ones are slow and hit hard.

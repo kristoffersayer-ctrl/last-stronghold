@@ -45,7 +45,10 @@ p{margin:0 0 4px}
 .slot.empty{opacity:.45}
 .guns .slot{aspect-ratio:auto;height:30px}
 .guns .slot img{width:auto;height:auto;transform:scale(1.6)}
-.armor .slot,.spares .slot{aspect-ratio:auto;height:34px}
+.doll{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(4,38px);grid-template-areas:". head ." "gun body tbd" ". legs ." ". feet .";gap:5px;justify-content:center;padding:6px 0;margin-bottom:6px;background:#1d0616;border:1px solid var(--edge)}
+.doll .slot{aspect-ratio:auto;padding-top:9px}
+.gslot img{width:auto;transform:scale(1.5)}
+.spares .slot{aspect-ratio:auto;height:34px}
 .aslot img{width:auto;transform:scale(2)}
 .aslot small{font-size:10px}
 .spares{grid-template-columns:repeat(8,1fr);gap:3px}
@@ -54,10 +57,8 @@ p{margin:0 0 4px}
 .spec{margin-top:8px;font-size:12px;line-height:1.25}
 .spec p{margin:0 0 2px}
 .spec .gname{font-size:14px;font-weight:600}
-.equip .spec{margin-top:0}
 .detail{margin-top:10px}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.equip{display:grid;grid-template-columns:48px 1fr;gap:8px;align-items:start}
 table{border-collapse:collapse;width:100%;margin-top:6px}
 td{padding:2px 0;border-bottom:1px solid #4a1d38}
 td+td{text-align:end;color:var(--gold)}

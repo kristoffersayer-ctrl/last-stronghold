@@ -25,7 +25,7 @@ const SOLID = [0, 1, 1, 1, 1, 0, 0, 1, 1];
 export const isSolid = (c) => SOLID[c] === 1;
 
 export function levelSize(level) {
-  return { cx: Math.min(166, 10 + 4 * (level - 1)), cy: Math.min(200, 8 + 3 * (level - 1)) };
+  return { cx: Math.min(166, 9 + 3 * (level - 1)), cy: Math.min(200, 7 + Math.floor(2.5 * (level - 1))) };
 }
 
 // Hand-made room interiors (11 x 9, rows 1..9 of a room). Columns 5-6 stay

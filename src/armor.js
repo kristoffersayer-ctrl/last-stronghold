@@ -4,7 +4,7 @@
 //   damage: each point adds 10% to your weapon damage
 
 export const SLOTS = ['head', 'body', 'legs', 'feet'];
-export const SLOT_NAMES = { head: 'Head', body: 'Body', legs: 'Legs', feet: 'Feet' };
+export const SLOT_NAMES = { head: 'Head', body: 'Body', legs: 'Legs', feet: 'Boots' };
 
 export const SETS = {
   heavy: {

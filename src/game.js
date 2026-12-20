@@ -877,11 +877,33 @@ export class Game {
     return base ? base * this.fx.digTime : null;
   }
 
+  // Which way the player is pressing straight into diggable ground, if any.
+  pushingInto(dir, upHeld, downHeld) {
+    const p = this.player;
+    if (p.dodgeT > 0 || this.dialog) return null;
+    const cx = Math.floor((p.x + p.w / 2) / TILE);
+    const diggable = (tx, ty) => !!this.digTime(this.tile(tx, ty));
+    if (dir && !p.climb) {
+      const ex = dir > 0 ? p.x + p.w + 1 : p.x - 1, tx = Math.floor(ex / TILE);
+      for (const y of [p.y + p.h / 2, p.y + p.h - 2]) if (diggable(tx, Math.floor(y / TILE))) return dir > 0 ? 'right' : 'left';
+    }
+    if (upHeld && (p.onGround || p.climb) && diggable(cx, Math.floor((p.y - 4) / TILE))) return 'up';
+    const below = Math.floor((p.y + p.h + 1) / TILE);
+    if (downHeld && (p.onGround || p.climb) && diggable(cx, below) && this.tile(cx, below) !== T.LADDER) return 'down';
+    return null;
+  }
+
   // C digs (W/S for up/down, else ahead). Double-tapping and holding A, D, W or S digs that way.
+  // Holding A, D, W or S against diggable ground digs it too.
   updateDig(dt, dir, upHeld, downHeld) {
     const p = this.player, a = this.animal;
     // on a ladder only up and down make sense
-    const dbl = ['down', 'up', 'left', 'right'].find((k) => p.dbl[k] && (!p.climb || k === 'up' || k === 'down'));
+    let dbl = ['down', 'up', 'left', 'right'].find((k) => p.dbl[k] && (!p.climb || k === 'up' || k === 'down'));
+    // holding a movement key against diggable ground digs it after a moment
+    // (S waits a little longer, so a quick duck on dirt doesn't dig)
+    const against = this.pushingInto(dir, upHeld, downHeld);
+    p.push = against ? { way: against, t: p.push?.way === against ? p.push.t + dt : 0 } : null;
+    if (!dbl && p.push && p.push.t >= (against === 'down' ? 0.35 : 0.15)) dbl = against;
     if (!input.down('dig') && !dbl) {
       p.dig = null;
       return;

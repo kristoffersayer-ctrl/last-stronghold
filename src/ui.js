@@ -170,14 +170,18 @@ export class UI {
     const slots = SLOTS.map((slot) => {
       const set = worn[slot];
       return set
-        ? `<span class="slot aslot" style="--c:${SETS[set].color}" title="${esc(pieceName(set, slot))}"><img src="${this.armorUrls[set + slot]}" alt=""><small>${SLOT_NAMES[slot]}</small></span>`
-        : `<span class="slot aslot empty"><small>${SLOT_NAMES[slot]}</small></span>`;
+        ? `<span class="slot aslot" style="grid-area:${slot};--c:${SETS[set].color}" title="${esc(pieceName(set, slot))}"><img src="${this.armorUrls[set + slot]}" alt=""><small>${SLOT_NAMES[slot]}</small></span>`
+        : `<span class="slot aslot empty" style="grid-area:${slot}"><small>${SLOT_NAMES[slot]}</small></span>`;
     }).join('');
     const spares = (run.spareArmor || []).map((a, i) => `<button class="slot aslot" data-act="wear" data-i="${i}" style="--c:${SETS[a.set].color}" title="Wear ${esc(pieceName(a.set, a.slot))}"><img src="${this.armorUrls[a.set + a.slot]}" alt=""></button>`).join('');
     const bonus = gs.full ? `<span style="color:#ffd23f">${esc(SETS[gs.full].name)} set: ${SETS[gs.full].bonusText}</span>` : '<span class="muted">Wear all four of one set for its bonus.</span>';
-    return `<div class="equip"><span class="slot" style="--c:${gun.color}"><img src="${this.gunUrls[gun.id]}" alt=""></span>${this.weaponLine(gun)}</div>
+    // worn gear laid out like a body: head, body, legs and boots down the middle,
+    // the gun on the left and a spare slot (not used yet) on the right
+    const gunSlot = `<span class="slot gslot" style="grid-area:gun;--c:${gun.color}" title="${esc(gun.name)}"><img src="${this.gunUrls[gun.id]}" alt=""><small>Gun</small></span>`;
+    const spareSlot = '<span class="slot empty" style="grid-area:tbd" title="Not used yet"><small>?</small></span>';
+    return `<div class="doll">${slots}${gunSlot}${spareSlot}</div>
+      ${this.weaponLine(gun)}
       <p class="small">${st.ext ? `Extended magazine (${gun.ext})` : `<span class="muted">Hostages and the shop fit extended mags.</span>`}</p>
-      <p class="label">Armour</p><div class="grid armor">${slots}</div>
       <div class="spec"><p>Armour ${gs.armor} (${Math.round((1 - gs.hurt) * 100)}% less damage taken) · Damage +${Math.round((gs.dmg - 1) * 100)}%</p><p>${bonus}</p></div>
       <p class="label">Spare armour <span class="muted small">${(run.spareArmor || []).length}/${SPARE_MAX} · click to wear</span></p>
       ${spares ? `<div class="grid spares">${spares}</div>` : '<p class="muted small">Enemies and chests drop armour; the shop sells it.</p>'}`;
