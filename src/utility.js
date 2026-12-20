@@ -1,5 +1,5 @@
 // Utility slot: grenades you find and throw (E or G throws, T switches type).
-// A "tick" is one second. Areas are in tiles around the tile where the
+// A "tick" is 0.6 seconds (like Old School RuneScape). Areas are in tiles around the tile where the
 // grenade goes off: rx tiles left and right, ry tiles up and down. The blast
 // spreads only through open tiles, so it never reaches past a room wall.
 // You are not immune: stand in your own blast and it hits you too.
@@ -7,7 +7,7 @@
 // Damage to humans is in the same units as gun damage (a 9mm bullet is 1.2);
 // damage to you is in hearts.
 
-export const TICK = 1; // seconds
+export const TICK = 0.6; // seconds
 
 export const UTILITY = {
   frag: {
