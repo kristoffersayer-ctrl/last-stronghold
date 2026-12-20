@@ -21,8 +21,8 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Reload | R (also reloads by itself when the magazine runs dry) |
 | Semi / burst (assault rifle) | V |
 | Climb ladders | W / S |
-| Drop through a ledge, or dig down | Double-tap S and hold |
-| Dig | C (hold W or S to dig up or down) |
+| Drop through a ledge | Double-tap S and hold |
+| Dig | C (hold W or S to dig up or down), or double-tap and hold A, D, W or S to dig left, right, up or down |
 | Duck | S |
 | Dodge roll | Space (or F / Shift); the fox rolls farther |
 | Talk | E |

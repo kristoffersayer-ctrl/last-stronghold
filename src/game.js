@@ -202,7 +202,7 @@ export class Game {
     this.banner = { text: `Level ${n}`, sub: zoneName(n), t: 2.6 };
     const size = `${lvl.cols * CW} by ${lvl.rows * CH}`;
     this.log(`Level ${n}: ${zoneName(n)}. A ${size} maze of stone. The exit could be in any direction.`, '#ffd23f');
-    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks (double-tap and hold S to drop or dig down), Space dodges, C digs dirt, E talks. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
+    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -372,15 +372,21 @@ export class Game {
       p.x = ptx * TILE + 3;
       p.vx = 0;
     }
-    const jumpHit = input.hit('jump') || (input.hit('up') && !onLadder && !p.climb);
-    const jumpHeld = input.down('jump') || (input.down('up') && !p.climb);
-    // double-tap S and hold: drop through a ledge, or dig straight down
-    if (input.hit('down')) {
-      p.sDouble = this.t - (p.sTap ?? -1) < 0.3;
-      p.sTap = this.t;
+    // double-tap a movement key and hold it: dig that way (S also drops through ledges)
+    p.dbl ??= {};
+    p.tapAt ??= {};
+    for (const k of ['left', 'right', 'up', 'down']) {
+      if (input.hit(k)) {
+        p.dbl[k] = this.t - (p.tapAt[k] ?? -1) < 0.3;
+        p.tapAt[k] = this.t;
+      }
+      if (!input.down(k)) p.dbl[k] = false;
     }
-    if (!downHeld) p.sDouble = false;
-    p.drop = p.onGround && p.sDouble && this.oneWay(ptx, footTy) && !ladderBelow;
+    // with diggable ground overhead, a double-tapped W digs instead of jumping again
+    const digUp = p.dbl.up && !!this.digTime(this.tile(ptx, Math.floor((p.y - 4) / TILE)));
+    const jumpHit = !digUp && (input.hit('jump') || (input.hit('up') && !onLadder && !p.climb));
+    const jumpHeld = !digUp && (input.down('jump') || (input.down('up') && !p.climb));
+    p.drop = p.onGround && p.dbl.down && this.oneWay(ptx, footTy) && !ladderBelow;
 
     // F dodge-rolls: a quick burst you can't be hurt during (the fox rolls farther)
     p.dodgeCd -= dt;
@@ -560,24 +566,33 @@ export class Game {
     if (this.aiming && Math.abs(Math.cos(this.aim)) > 0.01) p.face = Math.cos(this.aim) > 0 ? 1 : -1;
   }
 
+  // Seconds to dig a tile for this animal, or null if it can't.
+  digTime(c) {
+    const a = this.animal;
+    const base = c === T.DIRT ? a.dig.dirt : c === T.CLAY ? (a.dig.clay ?? (this.fx.clay ? 1 : null)) : null;
+    return base ? base * this.fx.digTime : null;
+  }
+
+  // C digs (W/S for up/down, else ahead). Double-tapping and holding A, D, W or S digs that way.
   updateDig(dt, dir, upHeld, downHeld) {
     const p = this.player, a = this.animal;
-    if (!input.down('dig') && !(p.sDouble && downHeld && !p.climb)) {
+    const dbl = p.climb ? null : ['down', 'up', 'left', 'right'].find((k) => p.dbl[k]);
+    if (!input.down('dig') && !dbl) {
       p.dig = null;
       return;
     }
     const cx = Math.floor((p.x + p.w / 2) / TILE);
+    const way = dbl || (downHeld ? 'down' : upHeld ? 'up' : p.face > 0 ? 'right' : 'left');
     let tx, ty;
-    if (downHeld) { tx = cx; ty = Math.floor((p.y + p.h + 1) / TILE); }
-    else if (upHeld) { tx = cx; ty = Math.floor((p.y - 2) / TILE); }
+    if (way === 'down') { tx = cx; ty = Math.floor((p.y + p.h + 1) / TILE); }
+    else if (way === 'up') { tx = cx; ty = Math.floor((p.y - 4) / TILE); }
     else {
-      tx = Math.floor((p.face > 0 ? p.x + p.w + 2 : p.x - 2) / TILE);
+      tx = Math.floor((way === 'right' ? p.x + p.w + 2 : p.x - 2) / TILE);
       ty = Math.floor((p.y + p.h / 2) / TILE);
       if (this.tile(tx, ty) !== T.DIRT && this.tile(tx, ty) !== T.CLAY) ty = Math.floor((p.y + p.h - 2) / TILE);
     }
     const c = this.tile(tx, ty);
-    const base = c === T.DIRT ? a.dig.dirt : c === T.CLAY ? (a.dig.clay ?? (this.fx.clay ? 1 : null)) : null;
-    const time = base && base * this.fx.digTime;
+    const time = this.digTime(c);
     if (!time) {
       p.dig = null;
       if (input.hit('dig')) {
