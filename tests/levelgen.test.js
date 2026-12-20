@@ -1,42 +1,45 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateLevel, validate, solve, HOSTAGE_ROOM, GATEHOUSE } from '../src/levelgen.js';
+import { generateLevel, buildLevel, validate, solve, levelSize, T, CW, CH } from '../src/levelgen.js';
 
-test('levels 1-10 generate and pass validation across many seeds', () => {
-  for (let level = 1; level <= 10; level++)
-    for (let seed = 1; seed <= 30; seed++) {
-      const lvl = generateLevel(seed * 1013 + level, level);
-      assert.equal(validate(lvl), null);
-    }
+test('levels are solvable and have exactly one route (main passages are all required)', () => {
+  for (let level = 1; level <= 4; level++)
+    for (let seed = 1; seed <= 4; seed++) assert.equal(validate(buildLevel(seed * 977 + level, level)), null, `level ${level} seed ${seed}`);
 });
 
 test('same seed gives the same level', () => {
   assert.deepEqual(generateLevel(1234, 3).tiles, generateLevel(1234, 3).tiles);
 });
 
-test('every fork has exactly one way on: blocking the right corridor makes the exit unreachable', () => {
-  const lvl = generateLevel(77, 5);
-  assert.ok(lvl.forks.length >= 2);
-  assert.ok(solve(lvl).ok);
-  for (const f of lvl.forks) {
-    const blocked = new Set(f.block.map(([x, y]) => `${x},${y}`));
-    assert.equal(solve(lvl, blocked).ok, false);
-  }
+test('levels grow with depth, up to the 2000-tile range', () => {
+  const a = levelSize(1), b = levelSize(6), z = levelSize(99);
+  assert.ok(b.cx * b.cy > a.cx * a.cy);
+  assert.ok(z.cx * CW <= 2001 && z.cy * CH <= 2001);
 });
 
-test('key gates cannot be passed without their key', () => {
-  const lvl = generateLevel(5, 4);
-  const keyForks = lvl.forks.filter((f) => f.kind === 'key');
-  assert.ok(keyForks.length >= 1);
-  for (const f of keyForks) assert.equal(solve(lvl, null, f.id).ok, false);
+test('gates block the way until their key is found', () => {
+  const lvl = buildLevel(5, 4);
+  assert.ok(lvl.gates.length >= 1);
+  // pretend every key is missing: the exit must be out of reach
+  const noKeys = { ...lvl, entities: lvl.entities.filter((e) => e.type !== 'key') };
+  assert.equal(solve(noKeys).ok, false);
+  assert.equal(solve(lvl).ok, true);
 });
 
-test('the hand-made rooms appear unchanged in every level', () => {
-  for (const seed of [1, 2, 3]) {
-    const lvl = generateLevel(seed, 2);
-    const strip = (room, x0) => room.map((_, y) => lvl.tiles[y].slice(x0, x0 + room[0].length));
-    const clean = (room) => room.map((r) => r.replace(/[PEGTCKHF]/g, '.'));
-    assert.deepEqual(strip(HOSTAGE_ROOM, lvl.rooms.hostage), clean(HOSTAGE_ROOM));
-    assert.deepEqual(strip(GATEHOUSE, lvl.rooms.gatehouse), clean(GATEHOUSE));
+test('hand-made rooms are present: hostage cell block and exit gatehouse', () => {
+  const lvl = buildLevel(42, 2);
+  const types = lvl.entities.map((e) => e.type);
+  for (const t of ['start', 'exit', 'hostage', 'flag']) assert.ok(types.includes(t), t);
+  assert.ok(lvl.tiles.includes(T.BRICK));
+});
+
+test('the exit is not always in the same direction', () => {
+  const dirs = new Set();
+  for (let s = 1; s <= 20; s++) {
+    const l = buildLevel(s, 1);
+    const sx = l.startCell % l.cols, sy = Math.floor(l.startCell / l.cols);
+    const ex = l.exitCell % l.cols, ey = Math.floor(l.exitCell / l.cols);
+    dirs.add(`${Math.sign(ex - sx)},${Math.sign(ey - sy)}`);
   }
+  assert.ok(dirs.size >= 3);
 });

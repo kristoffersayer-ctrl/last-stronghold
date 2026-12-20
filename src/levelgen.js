@@ -1,380 +1,382 @@
-// Level generator for Last Stronghold.
+// Free-roam level generator for Last Stronghold.
 //
-// A level is a grid of characters, 17 rows tall, built left to right out of
-// segments. Most segments are random; two rooms are hand-made and always the
-// same (the hostage cell block and the gatehouse at the end).
+// A level is a 2D fortress carved out of solid rock. It is laid out as a grid
+// of rooms ("cells", 12x10 tiles each). Rooms are joined by passages that form
+// a spanning tree (a "perfect maze"), so there is exactly one route between
+// any two rooms. Rock can't be dug, so the route from the start (0,0) to the
+// exit is the level's one and only solution, wherever the exit ends up.
 //
-// "One possible solution": every level contains forks where the route splits
-// into an upper and a lower corridor. Only one corridor leads on; the other is
-// a dead end (sometimes holding the key that opens a locked gate on the right
-// corridor). A movement solver checks that the exit is reachable, and that it
-// becomes unreachable if the correct corridor of any fork is blocked or a key
-// is missing. Levels that fail the check are regenerated.
+// Passages can be open, plugged with dirt (dig through), vertical shafts with
+// ladders (climb), or locked gates whose key sits in a side branch. Side rooms
+// hold chests, high ledges (easier for jumpers and climbers) and clay caches
+// (only diggers can break clay). Two rooms are hand-made and never change:
+// the hostage cell block and the exit gatehouse.
 //
-// This file has no Phaser dependency so it can be tested with plain Node.
-//
-// Tiles:     .  empty     #  ground     =  platform     X  stronghold wall
-//            L  locked gate              B  metal block / crate
-// Entities:  P  player start   E  exit door   G  guard   T  turret
-//            C  chest          K  key         H  hostage F  checkpoint flag
+// No browser APIs here, so it can be tested with plain Node.
 
 import { makeRng } from './rng.js';
 
-export const H = 17;
+export const T = { AIR: 0, ROCK: 1, DIRT: 2, CLAY: 3, BRICK: 4, PLAT: 5, LADDER: 6, GATE: 7, BLOCK: 8 };
 export const TILE = 16;
-const SOLID_CHARS = new Set(['#', '=', 'X', 'L', 'B']);
-const ENTITY_CHARS = new Set(['P', 'E', 'G', 'T', 'C', 'K', 'H', 'F']);
+export const CW = 12; // room width in tiles (including one wall)
+export const CH = 10; // room height in tiles (including one wall)
 
-// Movement limits used by the solver. They are deliberately a little more
-// conservative than the real physics of the weakest animal (see animals.js),
-// so anything the solver can do, every animal can do.
-export const MOVE = { maxClimb: 3, maxJumpLevel: 4, maxJumpUp2: 4, maxJumpUp3: 3, maxJumpDown: 5 };
+const SOLID = [0, 1, 1, 1, 1, 0, 0, 1, 1];
+export const isSolid = (c) => SOLID[c] === 1;
 
-// Hand-made rooms. Ground surface is row 14 in both.
-export const HOSTAGE_ROOM = [
-  '........................',
-  '........................',
-  '........................',
-  '..XXXXXXXXXXXXXXXXXXXX..',
-  '..X..................X..',
-  '..X..................X..',
-  '..X..................X..',
-  '..X..................X..',
-  '..X..................X..',
-  '..X.............C....X..',
-  '..X...........=====..X..',
-  '........................',
-  '............BB..........',
-  '....F..H....BB.....G....',
-  '########################',
-  '########################',
-  '########################',
+export function levelSize(level) {
+  return { cx: Math.min(166, 10 + 4 * (level - 1)), cy: Math.min(200, 8 + 3 * (level - 1)) };
+}
+
+// Hand-made room interiors (11 x 9, rows 1..9 of a room). Columns 5-6 stay
+// clear because a ladder shaft may run through them.
+//   . air   = platform   C chest   F checkpoint   H hostage   E exit   G guard   # brick
+const HOSTAGE_ROOM = [
+  '...........',
+  '.#.......#.',
+  '.#.......#.',
+  '.#.......#.',
+  '.C.........',
+  '===........',
+  '...........',
+  '...........',
+  '..F.....H..',
 ];
-
-export const GATEHOUSE = [
-  '................',
-  '................',
-  '.............XXX',
-  '.............XXX',
-  '.............XXX',
-  '.............XXX',
-  '.............XXX',
-  '.............XXX',
-  '.............XXX',
-  '.............XXX',
-  '.............XXX',
-  '.............XXX',
-  '.............XXX',
-  '....BB..G..E.XXX',
-  '################',
-  '################',
-  '################',
+const GATEHOUSE = [
+  '...........',
+  '.#.......#.',
+  '.#.......#.',
+  '.#.......#.',
+  '.#.......#.',
+  '...........',
+  '...........',
+  '...........',
+  '...G....E..',
 ];
+export const FIXED_ROOMS = { HOSTAGE_ROOM, GATEHOUSE };
 
-class Builder {
-  constructor(rng, level) {
-    this.rng = rng;
-    this.level = level;
-    this.w = 900;
-    this.grid = Array.from({ length: H }, () => Array(this.w).fill('.'));
-    this.x = 0;
-    this.g = 14; // current ground surface row
-    this.forks = [];
-    this.gateCells = new Map(); // "x,y" -> fork id
-    this.keyIds = new Map(); // "x,y" -> fork id
-  }
-  set(x, y, c) {
-    if (x >= 0 && x < this.w && y >= 0 && y < H) this.grid[y][x] = c;
-  }
-  col(x, top) {
-    for (let y = top; y < H; y++) this.set(x, y, '#');
-  }
-  flat(n = this.rng.int(4, 7), opts = { enemy: this.rng.chance(0.4) }) {
-    const x0 = this.x;
-    for (let i = 0; i < n; i++) this.col(x0 + i, this.g);
-    const used = new Set();
-    if (opts.enemy && n >= 5) {
-      const gx = x0 + this.rng.int(2, n - 2);
-      this.set(gx, this.g - 1, 'G');
-      used.add(gx);
+function buildMaze(rng, cx, cy) {
+  const N = cx * cy;
+  const adj = Array.from({ length: N }, () => []);
+  const seen = new Uint8Array(N);
+  const start = Math.floor(cy / 2) * cx + Math.floor(cx / 2);
+  const stack = [start];
+  seen[start] = 1;
+  while (stack.length) {
+    // "Growing tree": mostly continue the newest branch (long corridors),
+    // sometimes branch from an older room (side areas and dead ends).
+    const i = rng.chance(0.65) ? stack.length - 1 : rng.int(0, stack.length - 1);
+    const c = stack[i];
+    const x = c % cx, y = Math.floor(c / cx);
+    const nbs = [];
+    if (x > 0 && !seen[c - 1]) nbs.push(c - 1);
+    if (x < cx - 1 && !seen[c + 1]) nbs.push(c + 1);
+    if (y > 0 && !seen[c - cx]) nbs.push(c - cx);
+    if (y < cy - 1 && !seen[c + cx]) nbs.push(c + cx);
+    if (!nbs.length) {
+      stack.splice(i, 1);
+      continue;
     }
-    if (opts.chest && n >= 3) {
-      const cx = x0 + this.rng.int(1, n - 2);
-      if (!used.has(cx)) this.set(cx, this.g - 1, 'C');
-    }
-    this.x += n;
+    const n = rng.pick(nbs);
+    adj[c].push(n);
+    adj[n].push(c);
+    seen[n] = 1;
+    stack.push(n);
   }
-  spacer() {
-    this.flat(this.rng.int(3, 5), {
-      enemy: this.rng.chance(0.3 + 0.05 * this.level),
-      chest: this.rng.chance(0.08),
-    });
-  }
-  pit() {
-    this.x += this.rng.int(2, 3);
-    this.flat(this.rng.int(3, 4));
-  }
-  steps() {
-    const dir = this.g >= 13 ? -1 : this.g <= 10 ? 1 : this.rng.pick([-1, 1]);
-    const count = this.rng.int(2, 3);
-    for (let i = 0; i < count; i++) {
-      this.g = Math.max(10, Math.min(14, this.g + dir * this.rng.int(1, 2)));
-      this.flat(this.rng.int(2, 3));
-    }
-    this.flat(2);
-  }
-  platforms() {
-    const k = this.rng.int(2, 3);
-    let prev = this.g;
-    for (let i = 0; i < k; i++) {
-      this.x += this.rng.int(2, 3);
-      const top = Math.max(this.g - 2, Math.min(this.g + 1, prev + this.rng.int(-1, 1)));
-      for (let j = 0; j < 3; j++) this.set(this.x + j, top, '=');
-      this.x += 3;
-      prev = top;
-    }
-    this.x += 2;
-    this.flat(3);
-  }
-  turret() {
-    this.flat(3);
-    const x = this.x;
-    this.col(x, this.g);
-    this.col(x + 1, this.g);
-    for (const dx of [0, 1]) for (const dy of [1, 2]) this.set(x + dx, this.g - dy, 'B');
-    this.set(x, this.g - 3, 'T');
-    this.x += 2;
-    this.flat(4);
-  }
-  fork(kind) {
-    const id = this.forks.length;
-    const s = this.x;
-    const L = this.rng.int(16, 20);
-    const e = s + L - 1;
-    const g = this.g;
-    const d = g - 5; // divider row between the corridors
-    for (let c = s; c <= e; c++) this.col(c, g);
-    this.set(s + 1, g - 3, '=');
-    this.set(s + 2, g - 3, '=');
-    for (let c = s + 4; c <= e - 1; c++) this.set(c, d, 'X');
-    const upperCorrect = this.rng.chance(0.5);
-    if (upperCorrect) for (let y = d; y <= g - 1; y++) this.set(e, y, 'X');
-    else for (let y = 0; y <= d - 1; y++) this.set(e, y, 'X');
+  return { adj, start };
+}
 
-    // Something waits at the dead end: the key, or a consolation chest.
-    const deadFeet = upperCorrect ? g - 1 : d - 1;
-    const fork = { id, kind, upperCorrect, x0: s, x1: e, divider: d, ground: g, block: [] };
-    if (kind === 'key') {
-      this.set(e - 2, deadFeet, 'K');
-      this.keyIds.set(`${e - 2},${deadFeet}`, id);
-      const gx = e - 4;
-      const [y0, y1] = upperCorrect ? [0, d - 1] : [d + 1, g - 1];
-      fork.gate = { x: gx, y0, y1 };
-      for (let y = y0; y <= y1; y++) {
-        this.set(gx, y, 'L');
-        this.gateCells.set(`${gx},${y}`, id);
+const edgeKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+
+// Distances and parents over the room tree, optionally not crossing some edges.
+function walk(adj, start, blocked = null) {
+  const dist = new Int32Array(adj.length).fill(-1);
+  const parent = new Int32Array(adj.length).fill(-1);
+  dist[start] = 0;
+  const q = [start];
+  for (let h = 0; h < q.length; h++) {
+    const c = q[h];
+    for (const n of adj[c])
+      if (dist[n] < 0 && !(blocked && blocked.has(edgeKey(c, n)))) {
+        dist[n] = dist[c] + 1;
+        parent[n] = c;
+        q.push(n);
       }
-    } else if (this.rng.chance(0.75)) {
-      this.set(e - 2, deadFeet, 'C');
-    }
-    if (this.rng.chance(0.5 + 0.05 * this.level)) this.set(s + 8, g - 1, 'G');
-
-    // Cells that cut off the correct corridor (used by the uniqueness check).
-    const [b0, b1] = upperCorrect ? [0, d - 1] : [d + 1, g - 1];
-    for (let y = b0; y <= b1; y++) fork.block.push([e - 1, y]);
-    this.forks.push(fork);
-    this.x = e + 1;
-    this.flat(this.rng.int(3, 4));
   }
-  rampTo(target) {
-    while (this.g !== target) {
-      const step = Math.min(2, Math.abs(target - this.g)) * Math.sign(target - this.g);
-      this.g += step;
-      this.flat(2);
-    }
-    this.flat(3);
-  }
-  stamp(room) {
-    for (let y = 0; y < H; y++)
-      for (let i = 0; i < room[y].length; i++) if (room[y][i] !== '.') this.set(this.x + i, y, room[y][i]);
-    const x0 = this.x;
-    this.x += room[0].length;
-    this.g = 14;
-    return x0;
-  }
+  return { dist, parent };
 }
 
-function segmentPlan(rng, level) {
-  const n = Math.min(6 + level * 2, 18);
-  const forkCount = Math.min(1 + Math.floor((level - 1) / 2), 3);
-  const keyForks = level >= 4 ? Math.min(2, forkCount) : level >= 2 ? 1 : 0;
-  const weights =
-    level === 1
-      ? { flat: 4, pit: 3, steps: 3, platforms: 1, turret: 0 }
-      : { flat: 3, pit: 3, steps: 3, platforms: 2 + Math.min(level, 4), turret: 1 + Math.min(level, 3) };
-  const names = Object.keys(weights);
-  const plan = [];
-  for (let i = 0; i < n; i++) plan.push(names[rng.weighted(names.map((k) => weights[k]))]);
-  // Spread the forks out over the level (not first, not directly back to back).
-  const slots = [];
-  for (let f = 0; f < forkCount; f++) slots.push(1 + Math.floor(((f + 0.5) * (n - 1)) / forkCount));
-  slots.forEach((slot, f) => (plan[slot] = f < keyForks ? 'fork-key' : 'fork'));
-  return plan;
-}
-
-export function build(seed, level) {
+export function buildLevel(seed, level) {
   const rng = makeRng(seed);
-  const b = new Builder(rng, level);
-  b.flat(7);
-  b.set(2, b.g - 1, 'P');
-  const plan = segmentPlan(rng, level);
-  const hostageAt = Math.floor(plan.length / 2);
-  let hostageX = 0;
-  plan.forEach((seg, i) => {
-    if (i === hostageAt) {
-      b.rampTo(14);
-      hostageX = b.stamp(HOSTAGE_ROOM);
-      b.flat(3);
-    }
-    if (seg === 'fork') b.fork('choice');
-    else if (seg === 'fork-key') b.fork('key');
-    else b[seg]();
-    b.spacer();
-  });
-  b.rampTo(14);
-  b.flat(3);
-  const gateX = b.stamp(GATEHOUSE);
-  const width = b.x;
+  const { cx, cy } = levelSize(level);
+  const W = cx * CW + 1, H = cy * CH + 1;
+  const tiles = new Uint8Array(W * H).fill(T.ROCK);
+  const set = (x, y, v) => { tiles[y * W + x] = v; };
+  const get = (x, y) => tiles[y * W + x];
+  const { adj, start } = buildMaze(rng, cx, cy);
+  const { dist, parent } = walk(adj, start);
 
-  const tiles = [];
-  const entities = [];
-  for (let y = 0; y < H; y++) {
-    let row = '';
-    for (let x = 0; x < width; x++) {
-      const c = b.grid[y][x];
-      if (c === 'G' && x < 18) row += '.'; // keep the start area safe
-      else if (ENTITY_CHARS.has(c)) {
-        const ent = { type: c, x, y };
-        if (c === 'K') ent.id = b.keyIds.get(`${x},${y}`);
-        entities.push(ent);
-        row += '.';
-      } else row += c;
-    }
-    tiles.push(row);
+  // Exit: a random room among the farthest ones, in whatever direction.
+  let maxD = 0;
+  for (let i = 0; i < dist.length; i++) maxD = Math.max(maxD, dist[i]);
+  const far = [];
+  for (let i = 0; i < dist.length; i++) if (dist[i] >= maxD * 0.8) far.push(i);
+  const exit = rng.pick(far);
+  const path = [];
+  for (let c = exit; c !== -1; c = parent[c]) path.unshift(c);
+  const onPath = new Set(path);
+
+  // Locked gates along the main path, each with its key in a side branch.
+  const gateCount = Math.min(1 + Math.floor((level - 1) / 2), 4);
+  const gates = [];
+  const used = new Set([start, exit]);
+  for (let g = 0; g < gateCount; g++) {
+    const j = Math.max(1, Math.floor(((g + 1) * (path.length - 1)) / (gateCount + 1)));
+    if (j >= path.length - 1 || gates.some((x) => x.j >= j)) continue;
+    gates.push({ id: gates.length, a: path[j], b: path[j + 1], j });
   }
-  const gates = b.forks.filter((f) => f.gate).map((f) => ({ id: f.id, ...f.gate }));
+  for (let g = 0; g < gates.length; g++) {
+    const blocked = new Set(gates.slice(g).map((x) => edgeKey(x.a, x.b)));
+    const { dist: d } = walk(adj, start, blocked);
+    let best = -1;
+    for (let i = 0; i < d.length; i++)
+      if (d[i] > 0 && !onPath.has(i) && !used.has(i) && (best < 0 || d[i] > d[best])) best = i;
+    if (best < 0) {
+      gates.splice(g, gates.length - g); // no side branch left: drop this gate and later ones
+      break;
+    }
+    gates[g].keyCell = best;
+    used.add(best);
+  }
+  gates.forEach((g, i) => (g.id = i));
+  const gateEdges = new Map(gates.map((g) => [edgeKey(g.a, g.b), g]));
+
+  // Hostage room: a dead end off the main path, before the first gate if possible.
+  const firstBlock = gates.length ? new Set([edgeKey(gates[0].a, gates[0].b)]) : null;
+  const { dist: early } = walk(adj, start, firstBlock);
+  const leaves = [];
+  for (let i = 0; i < adj.length; i++) if (adj[i].length === 1 && !onPath.has(i) && !used.has(i)) leaves.push(i);
+  const earlyLeaves = leaves.filter((i) => early[i] >= 2);
+  const hostageCell = earlyLeaves.length ? rng.pick(earlyLeaves) : leaves.length ? rng.pick(leaves) : -1;
+  if (hostageCell >= 0) used.add(hostageCell);
+
+  // Carve rooms.
+  for (let c = 0; c < adj.length; c++) {
+    const x0 = (c % cx) * CW, y0 = Math.floor(c / cx) * CH;
+    for (let y = y0 + 1; y < y0 + CH; y++) for (let x = x0 + 1; x < x0 + CW; x++) set(x, y, T.AIR);
+  }
+
+  // Carve passages.
+  const gateCells = [];
+  const passages = [];
+  for (let a = 0; a < adj.length; a++)
+    for (const b of adj[a]) {
+      if (b < a) continue;
+      const ax = (a % cx) * CW, ay = Math.floor(a / cx) * CH;
+      const gate = gateEdges.get(edgeKey(a, b));
+      const plug = !gate && rng.chance(0.22 + 0.02 * Math.min(level, 8));
+      const fill = gate ? T.GATE : plug ? T.DIRT : T.AIR;
+      const cells = [];
+      if (b === a + 1) {
+        for (let y = ay + CH - 3; y < ay + CH; y++) cells.push([ax + CW, y]);
+      } else {
+        const hy = ay + CH;
+        cells.push([ax + 5, hy], [ax + 6, hy]);
+        for (let y = hy + 1; y < hy + CH; y++) set(ax + 5, y, T.LADDER);
+      }
+      for (const [x, y] of cells) {
+        set(x, y, fill === T.AIR && b !== a + 1 && x === ax + 5 ? T.LADDER : fill);
+        if (gate) gateCells.push({ x, y, id: gate.id });
+      }
+      const ia = path.indexOf(a), ib = path.indexOf(b);
+      passages.push({ a, b, cells, main: ia >= 0 && ib >= 0 && Math.abs(ia - ib) === 1 });
+    }
+
+  // Furnish rooms.
+  const entities = [];
+  const put = (type, x, y, extra = {}) => entities.push({ type, x, y, ...extra });
+  const stamp = (c, room) => {
+    const x0 = (c % cx) * CW, y0 = Math.floor(c / cx) * CH;
+    room.forEach((row, r) =>
+      [...row].forEach((ch, i) => {
+        const x = x0 + 1 + i, y = y0 + 1 + r;
+        if (get(x, y) === T.LADDER) return;
+        if (ch === '#') set(x, y, T.BRICK);
+        else if (ch === '=') set(x, y, T.PLAT);
+        else if (ch !== '.') put(ch === 'C' ? 'chest' : ch === 'F' ? 'flag' : ch === 'H' ? 'hostage' : ch === 'E' ? 'exit' : 'guard', x, y);
+      }),
+    );
+  };
+  const sx = (start % cx) * CW, sy = Math.floor(start / cx) * CH;
+  stamp(exit, GATEHOUSE);
+  if (hostageCell >= 0) stamp(hostageCell, HOSTAGE_ROOM);
+  for (const g of gates) {
+    const kx = (g.keyCell % cx) * CW, ky = Math.floor(g.keyCell / cx) * CH;
+    put('key', kx + 9, ky + CH - 1, { id: g.id });
+  }
+
+  const hasSide = (c, dx) => adj[c].includes(c + dx) && Math.floor((c + dx) / cx) === Math.floor(c / cx);
+  for (let c = 0; c < adj.length; c++) {
+    if (c === exit || c === hostageCell) continue;
+    const plain = !used.has(c); // keep key rooms free of clutter
+    const x0 = (c % cx) * CW, y0 = Math.floor(c / cx) * CH;
+    const floor = y0 + CH - 1; // feet row
+    const nearStart = dist[c] <= 1;
+    const deadEnd = adj[c].length === 1 && c !== start;
+    if (!nearStart && rng.chance(0.3 + 0.04 * Math.min(level, 10))) put('guard', x0 + 8, floor);
+    if (plain && !nearStart && level >= 2 && rng.chance(0.08 + 0.03 * Math.min(level, 8))) {
+      set(x0 + 10, floor, T.BLOCK);
+      put('turret', x0 + 10, floor - 1);
+    }
+    // Ledges: a low one anyone can reach, or a high one for jumpers and climbers.
+    if (rng.chance(0.4)) {
+      const high = rng.chance(0.45);
+      const row = high ? y0 + 4 : y0 + 6;
+      const left = rng.chance(0.5);
+      const lx = left ? x0 + 1 : x0 + 8;
+      for (let i = 0; i < 3; i++) if (get(lx + i, row) === T.AIR) set(lx + i, row, T.PLAT);
+      if (rng.chance(high ? 0.8 : 0.35)) put('chest', lx + 1, row - 1, { tier: high ? 2 : 1 });
+    }
+    // A dirt mound to hop over or dig through.
+    if (plain && rng.chance(0.25) && c !== start) {
+      set(x0 + 8, floor, T.DIRT);
+      set(x0 + 9, floor, T.DIRT);
+      if (rng.chance(0.5)) set(x0 + 9, floor - 1, T.DIRT);
+    }
+    // Clay cache: only diggers (dog, fox) can break clay.
+    if (plain && !onPath.has(c) && c !== start && rng.chance(0.15)) {
+      const left = !hasSide(c, -1);
+      const right = !hasSide(c, 1);
+      if (left || right) {
+        const bx = left ? x0 + 1 : x0 + 9;
+        for (let x = bx; x < bx + 3; x++) for (let y = floor - 2; y <= floor; y++) set(x, y, T.CLAY);
+        set(bx + 1, floor, T.AIR);
+        put('chest', bx + 1, floor, { tier: 2, cache: true });
+      }
+    }
+    if (deadEnd && !used.has(c) && rng.chance(0.6)) put('chest', x0 + 3, floor);
+  }
+  // Nothing may sit on a ladder shaft or inside dirt, clay or blocks.
+  const clean = entities.filter((e) => e.cache || (get(e.x, e.y) !== T.LADDER && !isSolid(get(e.x, e.y))));
+  clean.unshift({ type: 'start', x: sx + 3, y: sy + CH - 1 });
+
   return {
-    seed,
-    level,
-    width,
-    height: H,
-    tiles,
-    entities,
-    gates,
-    forks: b.forks,
-    rooms: { hostage: hostageX, gatehouse: gateX },
-    gateCells: b.gateCells,
+    seed, level, width: W, height: H, cols: cx, rows: cy, tiles, entities: clean,
+    start: { x: sx + 3, y: sy + CH - 1 }, startCell: start, exitCell: exit, hostageCell,
+    gates, gateCells, passages, path, adj,
   };
 }
 
 // ---------------------------------------------------------------- solver ----
+// Tile-level reachability for a 2-tile-tall player who can walk, jump 3 tiles
+// up and 4 across, fall, climb ladders and dig dirt (but not clay or rock).
 
-function makeSolid(lvl, open, extra) {
-  const { tiles, width, gateCells } = lvl;
-  return (x, y) => {
-    if (y < 0 || x < 0 || x >= width) return true;
-    if (y >= H) return false;
-    if (extra && extra.has(`${x},${y}`)) return true;
-    const c = tiles[y][x];
-    if (c === 'L') return !open.has(gateCells.get(`${x},${y}`));
-    return SOLID_CHARS.has(c);
+export const MOVE = { maxClimb: 3, maxJumpLevel: 4, maxJumpUp2: 4, maxJumpUp3: 3, maxJumpDown: 5 };
+
+export function reach(lvl, open = new Set(), extraSolid = null) {
+  const { width: W, height: H, tiles } = lvl;
+  const N = W * H;
+  // Per-tile flags: 1 blocked, 2 gives support, 4 ladder.
+  const f = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const c = tiles[i];
+    if (c === T.ROCK || c === T.CLAY || c === T.BRICK || c === T.BLOCK) f[i] = 3;
+    else if (c === T.DIRT || c === T.PLAT) f[i] = 2; // dirt can be dug, so it never blocks
+    else if (c === T.LADDER) f[i] = 6;
+  }
+  for (const g of lvl.gateCells) f[g.y * W + g.x] = open.has(g.id) ? 0 : 3;
+  if (extraSolid) for (const i of extraSolid) f[i] = 3;
+  const B = (x, y) => x < 0 || y < 0 || x >= W || y >= H || (f[y * W + x] & 1) === 1;
+  const ladder = (x, y) => y >= 0 && y < H && (f[y * W + x] & 4) === 4;
+  const stand = (x, r) => {
+    if (B(x, r) || B(x, r - 1)) return false;
+    return r + 1 >= H || (f[(r + 1) * W + x] & 2) === 2 || ladder(x, r);
   };
-}
-
-// Breadth-first search over "standing cells" (x, feet row). The player is
-// treated as 2 tiles tall. Returns the set of reachable "x,y" keys.
-export function reach(lvl, open = new Set(), extra = null) {
-  const solid = makeSolid(lvl, open, extra);
   const clear = (x, y0, y1) => {
-    for (let y = y0; y <= y1; y++) if (solid(x, y)) return false;
+    for (let y = y0; y <= y1; y++) if (B(x, y)) return false;
     return true;
   };
-  const stand = (x, r) => r + 1 < H && !solid(x, r) && !solid(x, r - 1) && solid(x, r + 1);
-  const start = lvl.entities.find((e) => e.type === 'P');
-  const seen = new Set([`${start.x},${start.y}`]);
-  const queue = [[start.x, start.y]];
-  while (queue.length) {
-    const [x, r] = queue.shift();
+  const seen = new Uint8Array(N);
+  const q = new Int32Array(N);
+  let qt = 0;
+  const add = (x, r) => {
+    const k = r * W + x;
+    if (!seen[k]) { seen[k] = 1; q[qt++] = k; }
+  };
+  add(lvl.start.x, lvl.start.y);
+  for (let h = 0; h < qt; h++) {
+    const x = q[h] % W, r = (q[h] - x) / W;
+    if ((ladder(x, r) || ladder(x, r - 1)) && stand(x, r - 1)) add(x, r - 1);
+    if (ladder(x, r + 1) && stand(x, r + 1)) add(x, r + 1);
+    // dig straight down through dirt, or drop down a ladder shaft
+    if (r + 1 < H && (tiles[(r + 1) * W + x] === T.DIRT || ladder(x, r + 1)))
+      for (let y = r + 1; y < H && !B(x, y); y++) if (stand(x, y)) { add(x, y); break; }
     for (let dx = -MOVE.maxJumpDown; dx <= MOVE.maxJumpDown; dx++) {
-      if (dx === 0) continue;
-      const x2 = x + dx;
-      const adx = Math.abs(dx);
-      const step = Math.sign(dx);
-      for (let r2 = r - MOVE.maxClimb; r2 < H - 1; r2++) {
-        if (!stand(x2, r2)) continue;
-        const key = `${x2},${r2}`;
-        if (seen.has(key)) continue;
+      if (!dx) continue;
+      const x2 = x + dx, adx = dx < 0 ? -dx : dx, step = dx < 0 ? -1 : 1;
+      if (x2 < 0 || x2 >= W) continue;
+      const rEnd = Math.min(r + 12, H - 2);
+      for (let r2 = Math.max(1, r - MOVE.maxClimb); r2 <= rEnd; r2++) {
+        if (seen[r2 * W + x2] || !stand(x2, r2)) continue;
         const up = r - r2;
-        let ok = false;
-        if (adx === 1 && up <= 0) {
-          // walk, or walk off a ledge and fall
-          ok = clear(x2, r - 1, r2);
-        } else {
-          const limit = up <= 0 ? (up <= -2 ? MOVE.maxJumpDown : MOVE.maxJumpLevel)
-            : up === 3 ? MOVE.maxJumpUp3 : MOVE.maxJumpUp2;
+        let ok;
+        if (adx === 1 && up <= 0) ok = clear(x2, r - 1, r2);
+        else {
+          const limit = up <= 0 ? (up <= -2 ? MOVE.maxJumpDown : MOVE.maxJumpLevel) : up === 3 ? MOVE.maxJumpUp3 : MOVE.maxJumpUp2;
           if (adx > limit) continue;
           const top = Math.min(r, r2);
           ok = clear(x, top - 2, r) && clear(x2, top - 2, r2);
           for (let c = x + step; ok && c !== x2; c += step) ok = clear(c, top - 2, top);
         }
-        if (ok) {
-          seen.add(key);
-          queue.push([x2, r2]);
-        }
+        if (ok) add(x2, r2);
       }
     }
   }
-  return seen;
+  return { has: (k) => seen[k] === 1 };
 }
 
-// Plays the level the way a player would: explore, pick up any reachable keys,
-// open their gates, repeat. Returns whether the exit can be reached.
-export function solve(lvl, extra = null, skipKey = null) {
+// Explore, pick up reachable keys, open their gates, repeat.
+export function solve(lvl, extraSolid = null) {
   const open = new Set();
-  const exit = lvl.entities.find((e) => e.type === 'E');
+  const exit = lvl.entities.find((e) => e.type === 'exit');
+  const keys = lvl.entities.filter((e) => e.type === 'key');
+  const W = lvl.width;
   for (;;) {
-    const r = reach(lvl, open, extra);
-    if (r.has(`${exit.x},${exit.y}`)) return { ok: true, reach: r, open };
+    const r = reach(lvl, open, extraSolid);
+    if (r.has(exit.y * W + exit.x)) return { ok: true, reach: r, open };
     let progressed = false;
-    for (const k of lvl.entities.filter((e) => e.type === 'K')) {
-      if (k.id === skipKey || open.has(k.id)) continue;
-      if (r.has(`${k.x},${k.y}`)) {
+    for (const k of keys)
+      if (!open.has(k.id) && r.has(k.y * W + k.x)) {
         open.add(k.id);
         progressed = true;
       }
-    }
     if (!progressed) return { ok: false, reach: r, open };
   }
 }
 
-export function validate(lvl) {
+export function validate(lvl, { thorough = true } = {}) {
   const res = solve(lvl);
   if (!res.ok) return 'exit unreachable';
-  const hostage = lvl.entities.find((e) => e.type === 'H');
-  if (!res.reach.has(`${hostage.x},${hostage.y}`)) return 'hostage unreachable';
-  for (const f of lvl.forks) {
-    const blocked = new Set(f.block.map(([x, y]) => `${x},${y}`));
-    if (solve(lvl, blocked).ok) return `fork ${f.id} has a second route`;
-    if (f.kind === 'key' && solve(lvl, null, f.id).ok) return `fork ${f.id} gate can be bypassed`;
+  const W = lvl.width;
+  for (const e of lvl.entities)
+    if ((e.type === 'hostage' || e.type === 'key') && !res.reach.has(e.y * W + e.x)) return `${e.type} unreachable`;
+  if (!thorough) return null;
+  // One solution: cutting any passage of the main route must strand the exit.
+  for (const p of lvl.passages.filter((q) => q.main)) {
+    const cut = new Set(p.cells.map(([x, y]) => y * W + x));
+    if (solve(lvl, cut).ok) return `second route around passage ${p.a}-${p.b}`;
   }
   return null;
 }
 
-export function generateLevel(seed, level) {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const lvl = build((seed + attempt * 7919) >>> 0, level);
-    const problem = validate(lvl);
-    if (!problem) {
+// Levels are correct by construction (rock walls + a room tree); the solver
+// double-checks the smaller ones at load time.
+export function generateLevel(seed, level, { check } = {}) {
+  const { cx, cy } = levelSize(level);
+  const doCheck = check ?? cx * cy <= 600;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const lvl = buildLevel((seed + attempt * 7919) >>> 0, level);
+    if (!doCheck || !validate(lvl, { thorough: false })) {
       lvl.attempts = attempt + 1;
       return lvl;
     }

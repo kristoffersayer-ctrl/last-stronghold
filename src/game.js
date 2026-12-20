@@ -1,31 +1,33 @@
-import { generateLevel, H, TILE } from './levelgen.js';
+import { generateLevel, T, TILE, CW, CH, isSolid } from './levelgen.js';
 import { themeFor, zoneName } from './theme.js';
 import { ANIMALS, HOSTAGES } from './animals.js';
-import { TIERS, starterWeapon, weaponScore, guardDrops, chestDrops, makeWeapon, rollTier, salvageValue, INVENTORY_SIZE } from './loot.js';
 import {
-  makeCanvas, drawCritter, drawGuard, drawTurretBase, drawItems, tinted, drawTiles, drawBackdrop, makeSkyGradient,
+  TIERS, WEAPON_TYPES, starterWeapon, weaponScore, guardDrops, chestDrops, makeWeapon, rollTier, salvageValue, INVENTORY_SIZE,
+} from './loot.js';
+import {
+  makeCanvas, drawCritter, drawGuard, drawTurretBase, drawItems, tinted, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
 import { drawText, drawCentered, textWidth } from './font.js';
 import { input } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
+import { SKILLS, levelFor, startingXp, effects } from './skills.js';
 
 export const W = 480;
 export const HPX = 272;
 const GRAV = 900;
 const MAXFALL = 480;
-const SOLID = { '#': 1, '=': 1, X: 1, L: 1, B: 1 };
-const TILE_INDEX = { '=': 2, X: 3, L: 4, B: 5 };
 const rnd = (a, b) => a + Math.random() * (b - a);
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 function buildSprites() {
   const s = { animals: {}, hostages: {} };
-  for (const a of ANIMALS) s.animals[a.id] = [0, 1, 2, 3].map((f) => drawCritter(a.look, f, true));
+  for (const a of ANIMALS) s.animals[a.id] = [0, 1, 2, 3].map((f) => drawCritter(a.look, f, false));
   for (const h of HOSTAGES) s.hostages[h.id] = [0, 1, 2, 3].map((f) => drawCritter(h.look, f, false));
   s.guard = [0, 1, 2].map(drawGuard);
   s.turret = drawTurretBase();
   s.items = drawItems();
   s.chips = TIERS.map((t) => tinted(s.items.chip, t.color));
+  s.weapons = drawWeapons();
   return s;
 }
 
@@ -36,16 +38,10 @@ function drawOrb(th) {
     for (let dy = -r; dy <= r; dy++)
       for (let dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r) x.fillRect(cx + dx, cy + dy, 1, 1);
   };
-  if (th.t < 0.6) {
-    x.globalAlpha = 0.25;
-    disc(24, 24, 22, th.sun);
-    x.globalAlpha = 1;
-    disc(24, 24, 15, th.sun);
-  } else {
-    disc(24, 24, 13, th.sun);
-    x.globalCompositeOperation = 'destination-out';
-    disc(30, 20, 11, '#000');
-  }
+  x.globalAlpha = 0.25;
+  disc(24, 24, 22, th.sun);
+  x.globalAlpha = 1;
+  disc(24, 24, 15, th.sun);
   return c;
 }
 
@@ -80,13 +76,47 @@ export class Game {
   setTheme(level) {
     this.theme = themeFor(level);
     this.tiles = drawTiles(this.theme);
-    this.backdrop = drawBackdrop(this.theme);
-    this.sky = makeSkyGradient(this.ctx, this.theme);
-    this.orb = drawOrb(this.theme);
+    if (level === 1 && !this.backdrop) {
+      this.backdrop = drawBackdrop(this.theme); // title screen only
+      this.sky = makeSkyGradient(this.ctx, this.theme);
+      this.orb = drawOrb(this.theme);
+      this.titleTiles = this.tiles;
+    }
   }
 
   get animal() {
     return ANIMALS[this.run.animal];
+  }
+
+  get maxHp() {
+    return this.fx.hearts;
+  }
+
+  refreshSkills() {
+    this.lv = {};
+    for (const s of SKILLS) this.lv[s.id] = levelFor(this.run.xp[s.id]);
+    this.fx = effects(this.lv, this.animal);
+  }
+
+  addXp(id, amount) {
+    if (!this.run || amount <= 0) return;
+    const before = this.lv[id];
+    this.run.xp[id] += amount;
+    const after = levelFor(this.run.xp[id]);
+    if (after === before) {
+      if (this.ui && this.ui.tab === 'skills') this.ui.dirty = true;
+      return;
+    }
+    const hearts = this.fx.hearts;
+    this.refreshSkills();
+    const s = SKILLS.find((k) => k.id === id);
+    this.log(`Congratulations, you just advanced a ${s.name} level. Your ${s.name} level is now ${after}.`, s.color);
+    if (this.player) {
+      this.popup(`${s.name} ${after}!`, this.player.x + 5, this.player.y - 14, s.color);
+      if (this.fx.hearts > hearts) this.player.hp += this.fx.hearts - hearts;
+    }
+    sfx('rare');
+    this.changed();
   }
 
   get luck() {
@@ -95,7 +125,7 @@ export class Game {
 
   newRun(animalIdx) {
     this.run = {
-      animal: animalIdx, lives: 3, scrap: 0, weapon: starterWeapon(), inventory: [], level: 1, companions: [],
+      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, weapon: starterWeapon(), inventory: [], level: 1, companions: [],
       seed: (Math.random() * 1e9) >>> 0,
     };
     this.startLevel(1);
@@ -107,8 +137,10 @@ export class Game {
     this.setTheme(n);
     const lvl = generateLevel((run.seed + n * 7919) >>> 0, n);
     this.lvl = lvl;
-    this.grid = lvl.tiles.map((r) => r.split(''));
+    this.grid = lvl.tiles; // Uint8Array, changes as you dig and open gates
     this.worldW = lvl.width * TILE;
+    this.worldH = lvl.height * TILE;
+    this.visited = new Uint8Array(lvl.cols * lvl.rows);
     this.guards = [];
     this.turrets = [];
     this.chests = [];
@@ -122,17 +154,19 @@ export class Game {
     this.openedGates = new Set();
     this.kills = 0;
     this.found = 0;
+    this.hostage = null;
+    this.warned = {};
     for (const e of lvl.entities) {
       const px = e.x * TILE, foot = (e.y + 1) * TILE;
       switch (e.type) {
-        case 'P': this.spawn = { x: px + 3, y: foot - 14 }; break;
-        case 'G': this.guards.push({ x: px + 3, y: foot - 16, w: 10, h: 16, vx: 0, vy: 0, dir: -1, hp: 2.5 + n * 0.5, cd: 0.6, flash: 0, aim: 0 }); break;
-        case 'T': this.turrets.push({ x: px + 1, y: foot - 12, w: 14, h: 12, hp: 4 + n, cd: 1.5, ang: Math.PI, flash: 0 }); break;
-        case 'C': this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false }); break;
-        case 'K': this.keys.push({ x: px + 3, y: foot - 10, w: 11, h: 7, id: e.id, taken: false }); break;
-        case 'F': this.flags.push({ x: px + 4, y: foot - 20, w: 8, h: 20, up: false }); break;
-        case 'E': this.door = { x: px, y: foot - 32, w: 16, h: 32 }; break;
-        case 'H': {
+        case 'start': this.spawn = { x: px + 3, y: foot - 14 }; break;
+        case 'guard': this.guards.push({ x: px + 3, y: foot - 16, w: 10, h: 16, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, hp: 2.5 + n * 0.5, cd: 0.6, flash: 0, aim: 0 }); break;
+        case 'turret': this.turrets.push({ x: px + 1, y: foot - 12, w: 14, h: 12, hp: 4 + n, cd: 1.5, ang: Math.PI, flash: 0 }); break;
+        case 'chest': this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false, tier: e.tier ?? 1 }); break;
+        case 'key': this.keys.push({ x: px + 3, y: foot - 10, w: 11, h: 7, id: e.id, taken: false }); break;
+        case 'flag': this.flags.push({ x: px + 4, y: foot - 20, w: 8, h: 20, up: false }); break;
+        case 'exit': this.door = { x: px, y: foot - 32, w: 16, h: 32 }; break;
+        case 'hostage': {
           const data = HOSTAGES[(n - 1) % HOSTAGES.length];
           const freed = run.companions.includes(data.id);
           this.hostage = { x: px - 4, y: foot - 22, w: 24, h: 22, data, state: freed ? 'gone' : 'caged', quest: null, talk: 0 };
@@ -140,22 +174,26 @@ export class Game {
         }
       }
     }
+    this.origin = { x: lvl.start.x, y: lvl.start.y };
     this.questNeed = Math.min(3, this.guards.length);
-    const a = this.animal;
+    this.refreshSkills();
     this.player = {
-      x: this.spawn.x, y: this.spawn.y, w: 10, h: 14, vx: 0, vy: 0, face: 1, onGround: false,
-      hp: a.hp, inv: 0, coyote: 0, jumpBuf: 0, airJumps: 0, dashT: 0, dashCd: 0, shootCd: 0,
+      x: this.spawn.x, y: this.spawn.y, w: 10, h: 14, vx: 0, vy: 0, face: 1, onGround: false, walked: 0,
+      hp: this.maxHp, inv: 0, coyote: 0, jumpBuf: 0, airJumps: 0, dashT: 0, dashCd: 0, shootCd: 0, climb: false, dig: null,
     };
     this.checkpoint = { ...this.spawn };
     this.followers = run.companions.map((id, i) => ({ id, x: this.spawn.x - 16 * (i + 1), y: this.spawn.y }));
     this.embers = Array.from({ length: Math.round(40 * this.theme.t) }, () => ({ x: rnd(0, W), y: rnd(0, HPX), v: rnd(8, 25) }));
-    this.cam = 0;
+    this.camX = this.spawn.x - W / 2;
+    this.camY = this.spawn.y - HPX / 2;
     this.shake = 0;
     this.dialog = null;
     this.paused = false;
     this.state = 'play';
     this.banner = { text: `Level ${n}`, sub: zoneName(n), t: 2.6 };
-    this.log(`Level ${n}: ${zoneName(n)}. ${n === 1 ? 'The outer walls are breached. Find the exit.' : 'It grows darker.'}`, '#ffd23f');
+    const size = `${lvl.cols * CW} by ${lvl.rows * CH}`;
+    this.log(`Level ${n}: ${zoneName(n)}. A ${size} maze of stone. The exit could be in any direction.`, '#ffd23f');
+    if (n === 1) this.log('Tip: C digs through dirt. Up and Down climb ladders. One route leads to the exit.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -166,21 +204,36 @@ export class Game {
 
   restore(data) {
     this.run = { inventory: [], ...data.run };
+    if (!this.run.xp) this.run.xp = startingXp(ANIMALS[this.run.animal].skills);
+    if (!this.run.weapon.type) this.run.weapon = starterWeapon();
+    this.run.inventory = this.run.inventory.filter((w) => w.type);
     this.sel = data.run.animal;
     this.startLevel(data.run.level);
   }
 
   // ------------------------------------------------------------ world
 
+  tile(tx, ty) {
+    if (tx < 0 || ty < 0 || tx >= this.lvl.width || ty >= this.lvl.height) return T.ROCK;
+    return this.grid[ty * this.lvl.width + tx];
+  }
+
+  setTile(tx, ty, v) {
+    this.grid[ty * this.lvl.width + tx] = v;
+  }
+
   solid(tx, ty) {
-    if (ty < 0) return true;
-    if (ty >= H) return false;
-    if (tx < 0 || tx >= this.lvl.width) return true;
-    return !!SOLID[this.grid[ty][tx]];
+    return isSolid(this.tile(tx, ty));
   }
 
   solidAt(px, py) {
     return this.solid(Math.floor(px / TILE), Math.floor(py / TILE));
+  }
+
+  // Platforms and the top rung of a ladder hold you up but let you pass from below.
+  oneWay(tx, ty) {
+    const c = this.tile(tx, ty);
+    return c === T.PLAT || (c === T.LADDER && this.tile(tx, ty - 1) !== T.LADDER);
   }
 
   moveBody(b, dt) {
@@ -196,13 +249,16 @@ export class Game {
       for (let ty = y0; ty <= y1; ty++)
         if (this.solid(tx, ty)) { b.x = (tx + 1) * TILE; b.vx = 0; b.hitWall = -1; break; }
     }
+    const prevBottom = b.y + b.h;
     b.y += b.vy * dt;
     b.onGround = false;
     const x0 = Math.floor(b.x / TILE), x1 = Math.floor((b.x + b.w - 0.01) / TILE);
     if (b.vy > 0) {
       const ty = Math.floor((b.y + b.h) / TILE);
-      for (let tx = x0; tx <= x1; tx++)
-        if (this.solid(tx, ty)) { b.y = ty * TILE - b.h; b.vy = 0; b.onGround = true; break; }
+      for (let tx = x0; tx <= x1; tx++) {
+        const hold = this.solid(tx, ty) || (!b.climb && !b.drop && this.oneWay(tx, ty) && prevBottom <= ty * TILE + 0.5);
+        if (hold) { b.y = ty * TILE - b.h; b.vy = 0; b.onGround = true; break; }
+      }
     } else if (b.vy < 0) {
       const ty = Math.floor(b.y / TILE);
       for (let tx = x0; tx <= x1; tx++)
@@ -227,6 +283,18 @@ export class Game {
     }
   }
 
+  warnOnce(key, text) {
+    if (this.warned[key]) return;
+    this.warned[key] = true;
+    this.log(text, '#c9ced8');
+  }
+
+  // Tile position relative to where the level started; up is positive y.
+  coords() {
+    const p = this.player;
+    return { x: Math.floor((p.x + 5) / TILE) - this.origin.x, y: this.origin.y - Math.floor((p.y + p.h - 1) / TILE) };
+  }
+
   // ------------------------------------------------------------ update
 
   update(dt) {
@@ -235,11 +303,11 @@ export class Game {
     switch (this.state) {
       case 'title':
         this.titleScroll += dt * 20;
-        if (input.confirm() || input.hit('ok')) { this.state = 'select'; sfx('select'); }
+        if (input.confirm()) { this.state = 'select'; sfx('select'); }
         break;
       case 'select':
-        if (input.hit('left')) { this.sel = (this.sel + ANIMALS.length - 1) % ANIMALS.length; sfx('select'); }
-        if (input.hit('right')) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); }
+        if (input.hit('left')) { this.sel = (this.sel + ANIMALS.length - 1) % ANIMALS.length; sfx('select'); this.changed(); }
+        if (input.hit('right')) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); this.changed(); }
         if (input.confirm()) { sfx('door'); this.newRun(this.sel); }
         if (input.hit('back')) this.state = 'title';
         break;
@@ -258,8 +326,10 @@ export class Game {
         this.timer += dt;
         this.updateFx(dt);
         if (this.timer > 1.8) {
-          if (this.run.lives > 0) this.startLevel(this.run.level);
-          else { this.state = 'over'; this.timer = 0; }
+          if (this.run.lives > 0) {
+            this.state = 'play';
+            this.respawn();
+          } else { this.state = 'over'; this.timer = 0; }
         }
         break;
       case 'over':
@@ -269,58 +339,139 @@ export class Game {
     }
   }
 
-  updatePlay(dt) {
-    const p = this.player, a = this.animal;
-    const dir = (input.down('right') ? 1 : 0) - (input.down('left') ? 1 : 0);
+  respawn() {
+    const p = this.player;
+    Object.assign(p, { x: this.checkpoint.x, y: this.checkpoint.y, vx: 0, vy: 0, hp: this.maxHp, inv: 1.5, climb: false, dig: null });
+    this.changed();
+  }
 
-    if (a.id === 'fox' && input.hit('dash') && p.dashCd <= 0) {
+  updatePlay(dt) {
+    const p = this.player, a = this.animal, fx = this.fx;
+    const speed = a.speed * fx.move, jump = a.jump * (1 + (fx.move - 1) * 0.5);
+    const dir = (input.down('right') ? 1 : 0) - (input.down('left') ? 1 : 0);
+    const upHeld = input.down('up'), downHeld = input.down('down');
+    const ptx = Math.floor((p.x + p.w / 2) / TILE);
+    const midTy = Math.floor((p.y + p.h / 2) / TILE);
+    const footTy = Math.floor((p.y + p.h + 1) / TILE);
+
+    // ladders
+    const onLadder = this.tile(ptx, midTy) === T.LADDER;
+    const ladderBelow = this.tile(ptx, footTy) === T.LADDER;
+    if (!p.climb && ((onLadder && upHeld) || (ladderBelow && downHeld && p.onGround))) {
+      p.climb = true;
+      p.x = ptx * TILE + 3;
+      p.vx = 0;
+    }
+    p.drop = p.onGround && downHeld && input.hit('jump') && this.oneWay(ptx, footTy) && !ladderBelow;
+
+    if (a.id === 'fox' && input.hit('dash') && p.dashCd <= 0 && !p.climb) {
       p.dashT = 0.14;
       p.dashCd = 0.8;
       sfx('jump');
     }
     p.dashCd -= dt;
-    if (p.dashT > 0) {
-      p.dashT -= dt;
-      p.vx = p.face * 360;
-      p.vy = 0;
-      if (Math.random() < 0.6) this.particles.push({ x: p.x + 5, y: p.y + rnd(2, 12), vx: 0, vy: 0, t: 0.25, color: a.look.fur });
-    } else {
-      p.vx += (dir * a.speed - p.vx) * Math.min(1, dt * 18);
-      if (dir) p.face = dir;
-    }
 
-    p.jumpBuf = input.hit('jump') ? 0.12 : p.jumpBuf - dt;
-    p.coyote = p.onGround ? 0.09 : p.coyote - dt;
-    if (p.onGround) p.airJumps = a.id === 'cat' ? 1 : 0;
-    if (p.jumpBuf > 0) {
-      if (p.coyote > 0) {
-        p.vy = -a.jump;
-        p.coyote = 0;
-        p.jumpBuf = 0;
-        sfx('jump');
-      } else if (p.airJumps > 0 && input.hit('jump')) {
-        p.vy = -a.jump * 0.9;
-        p.airJumps--;
-        p.jumpBuf = 0;
-        sfx('jump');
-        this.burst(p.x + 5, p.y + 14, '#ffffff', 5, 40);
+    if (p.climb) {
+      p.vy = ((downHeld ? 1 : 0) - (upHeld ? 1 : 0)) * 80;
+      p.vx = 0;
+      const stillOn = onLadder || ladderBelow || this.tile(ptx, Math.floor((p.y + p.h - 1) / TILE)) === T.LADDER;
+      if (dir || input.hit('jump') || !stillOn) {
+        p.climb = false;
+        if (input.hit('jump')) { p.vy = -jump * 0.8; sfx('jump'); }
+        // stepping off the top rung: stand on it
+        const ft = Math.floor((p.y + p.h - 1) / TILE);
+        if (!input.hit('jump') && this.tile(ptx, ft) === T.LADDER && this.tile(ptx, ft - 1) !== T.LADDER && upHeld) {
+          p.y = ft * TILE - p.h;
+          p.vy = 0;
+        }
+      }
+      if (p.climb) {
+        const y0 = p.y;
+        this.moveBody(p, dt);
+        p.onGround = false;
+        p.walked += Math.abs(p.y - y0) * 4; // a rung climbed is worth four steps
       }
     }
-    if (!input.down('jump') && p.vy < -140) p.vy = -140;
-    if (p.dashT <= 0) p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
-    this.moveBody(p, dt);
+
+    if (!p.climb) {
+      if (p.dashT > 0) {
+        p.dashT -= dt;
+        p.vx = p.face * 360;
+        p.vy = 0;
+        if (Math.random() < 0.6) this.particles.push({ x: p.x + 5, y: p.y + rnd(2, 12), vx: 0, vy: 0, t: 0.25, color: a.look.fur });
+      } else {
+        p.vx += (dir * speed - p.vx) * Math.min(1, dt * 18);
+        if (dir) p.face = dir;
+      }
+
+      p.jumpBuf = input.hit('jump') && !p.drop ? 0.12 : p.jumpBuf - dt;
+      p.coyote = p.onGround ? 0.09 : p.coyote - dt;
+      if (p.onGround) p.airJumps = a.id === 'cat' ? 1 : 0;
+
+      // raccoon: cling to and climb walls
+      const wallSide = dir && this.solidAt(dir > 0 ? p.x + p.w + 1 : p.x - 1, p.y + p.h / 2);
+      p.cling = !!(a.wallClimb && wallSide && !p.onGround);
+      if (a.wallClimb && wallSide && upHeld) {
+        p.vy = -80;
+        p.walked += 80 * dt * 6;
+        p.cling = true;
+      } else if (p.cling && p.vy > 25) p.vy = 25;
+      if (p.wasCling && !p.cling && upHeld && p.vy < 0) p.vy = -200; // pull up over the edge
+      p.wasCling = p.cling;
+
+      if (p.jumpBuf > 0) {
+        if (p.coyote > 0) {
+          p.vy = -jump;
+          p.coyote = 0;
+          p.jumpBuf = 0;
+          sfx('jump');
+          this.addXp('agility', 2);
+        } else if (p.cling && input.hit('jump')) {
+          p.vy = -jump * 0.85;
+          this.addXp('agility', 3);
+          p.vx = -dir * 160;
+          p.jumpBuf = 0;
+          sfx('jump');
+        } else if (p.airJumps > 0 && input.hit('jump')) {
+          p.vy = -jump * 0.9;
+          p.airJumps--;
+          this.addXp('agility', 3);
+          p.jumpBuf = 0;
+          sfx('jump');
+          this.burst(p.x + 5, p.y + 14, '#ffffff', 5, 40);
+        }
+      }
+      if (!input.down('jump') && p.vy < -140 && !p.cling) p.vy = -140;
+      if (p.dashT <= 0 && !(p.cling && upHeld)) p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
+      if (p.drop) p.y += 2;
+      const x0 = p.x;
+      this.moveBody(p, dt);
+      p.walked += Math.abs(p.x - x0);
+    }
+
+    if (p.walked >= TILE * 4) {
+      this.addXp('agility', 1);
+      p.walked -= TILE * 4;
+    }
+    this.updateDig(dt, dir, upHeld, downHeld);
 
     p.shootCd -= dt;
-    if (input.down('shoot') && p.shootCd <= 0) this.fire();
+    const w = this.run.weapon;
+    if ((w.auto ? input.down('shoot') : input.hit('shoot')) && p.shootCd <= 0 && !p.climb) this.fire();
     p.inv -= dt;
 
-    if (p.y > H * TILE + 40) this.hurt(1, true);
+    // map exploration
+    const cell = Math.floor((p.y + 7) / TILE / CH) * this.lvl.cols + Math.floor((p.x + 5) / TILE / CW);
+    if (cell >= 0 && cell < this.visited.length && !this.visited[cell]) {
+      this.visited[cell] = 1;
+      this.ui && (this.ui.mapDirty = true);
+    }
+    this.cell = cell;
 
     this.updateInteractions();
     this.updateEnemies(dt);
     this.updateFx(dt);
 
-    // companions trail behind
     this.followers.forEach((f, i) => {
       const tx = p.x - p.face * 16 * (i + 1), ty = p.y - 10;
       f.vx = (tx - f.x) * 5;
@@ -329,46 +480,106 @@ export class Game {
       f.face = p.face;
     });
 
-    const target = p.x + p.w / 2 - W / 2 + p.face * 30;
-    this.cam += (target - this.cam) * Math.min(1, dt * 6);
-    this.cam = Math.max(0, Math.min(this.worldW - W, this.cam));
+    const tx = p.x + p.w / 2 - W / 2 + p.face * 30;
+    const ty = p.y + p.h / 2 - HPX / 2 + (downHeld && p.onGround ? 50 : 0);
+    this.camX += (tx - this.camX) * Math.min(1, dt * 6);
+    this.camY += (ty - this.camY) * Math.min(1, dt * 6);
+    this.camX = Math.max(0, Math.min(this.worldW - W, this.camX));
+    this.camY = Math.max(0, Math.min(this.worldH - HPX, this.camY));
     if (this.banner) this.banner.t -= dt;
+  }
+
+  updateDig(dt, dir, upHeld, downHeld) {
+    const p = this.player, a = this.animal;
+    if (!input.down('dig')) {
+      p.dig = null;
+      return;
+    }
+    const cx = Math.floor((p.x + p.w / 2) / TILE);
+    let tx, ty;
+    if (downHeld) { tx = cx; ty = Math.floor((p.y + p.h + 1) / TILE); }
+    else if (upHeld) { tx = cx; ty = Math.floor((p.y - 2) / TILE); }
+    else {
+      tx = Math.floor((p.face > 0 ? p.x + p.w + 2 : p.x - 2) / TILE);
+      ty = Math.floor((p.y + p.h / 2) / TILE);
+      if (this.tile(tx, ty) !== T.DIRT && this.tile(tx, ty) !== T.CLAY) ty = Math.floor((p.y + p.h - 2) / TILE);
+    }
+    const c = this.tile(tx, ty);
+    const base = c === T.DIRT ? a.dig.dirt : c === T.CLAY ? (a.dig.clay ?? (this.fx.clay ? 1 : null)) : null;
+    const time = base && base * this.fx.digTime;
+    if (!time) {
+      p.dig = null;
+      if (input.hit('dig')) {
+        if (c === T.CLAY) this.warnOnce('clay', 'This clay is too hard for you. Dogs and foxes can dig it, and so can anyone with Engineering 10.');
+        else if (c === T.ROCK || c === T.BRICK) this.warnOnce('rock', 'Solid stone. Nobody can dig through that.');
+        else if (c === T.GATE) this.warnOnce('gate', 'An iron gate. You need its key.');
+      }
+      return;
+    }
+    if (!p.dig || p.dig.tx !== tx || p.dig.ty !== ty) p.dig = { tx, ty, t: 0, time };
+    p.dig.t += dt;
+    if (Math.random() < 0.3) this.particles.push({ x: tx * TILE + rnd(2, 14), y: ty * TILE + rnd(2, 14), vx: rnd(-40, 40), vy: rnd(-80, -20), t: 0.3, color: c === T.CLAY ? this.theme.clay : this.theme.dirt });
+    if (p.dig.t >= time) {
+      this.setTile(tx, ty, T.AIR);
+      this.burst(tx * TILE + 8, ty * TILE + 8, c === T.CLAY ? this.theme.clay : this.theme.dirt, 8, 70);
+      sfx('hit');
+      this.addXp('engineering', c === T.CLAY ? 12 : 6);
+      if (Math.random() < 0.06) this.spawnPickup({ kind: 'scrap', amount: 1 }, tx * TILE + 8, ty * TILE + 8);
+      p.dig = null;
+    }
   }
 
   fire() {
     const p = this.player, w = this.run.weapon;
     p.shootCd = w.rate * this.animal.rate;
-    for (let i = 0; i < w.shots; i++) {
-      const ang = (i - (w.shots - 1) / 2) * 0.12;
-      this.bullets.push({
-        x: p.x + p.w / 2 + p.face * 10, y: p.y + 5, vx: Math.cos(ang) * w.speed * p.face, vy: Math.sin(ang) * w.speed,
-        dmg: w.dmg, pierce: w.pierce, friendly: true, t: 0.9, hit: new Set(), color: TIERS[w.tier].color,
-      });
-    }
-    sfx('shoot');
+    const ang = rnd(-w.spread, w.spread);
+    this.bullets.push({
+      x: p.x + p.w / 2 + p.face * 12, y: p.y + 6, vx: Math.cos(ang) * w.speed * p.face, vy: Math.sin(ang) * w.speed,
+      dmg: w.dmg * this.fx.damage, pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: TIERS[w.tier].color,
+    });
+    if (w.splash) p.vx -= p.face * 60;
+    sfx(w.splash ? 'enemyShoot' : 'shoot');
   }
 
-  hurt(amount, fell = false) {
+  explode(x, y, r, dmg) {
+    this.burst(x, y, '#ffb030', 22, 160);
+    this.burst(x, y, '#ff5a2e', 12, 100);
+    this.shake = 0.25;
+    sfx('hurt');
+    for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
+      for (const e of [...list]) if (Math.hypot(e.x + e.w / 2 - x, e.y + e.h / 2 - y) < r + 8) this.damage(e, dmg, isGuard);
+    // rockets blast dirt (not stone)
+    const t0x = Math.floor((x - r) / TILE), t1x = Math.floor((x + r) / TILE);
+    const t0y = Math.floor((y - r) / TILE), t1y = Math.floor((y + r) / TILE);
+    for (let ty = t0y; ty <= t1y; ty++)
+      for (let tx = t0x; tx <= t1x; tx++)
+        if (this.tile(tx, ty) === T.DIRT && Math.hypot(tx * TILE + 8 - x, ty * TILE + 8 - y) < r + 4) this.setTile(tx, ty, T.AIR);
+  }
+
+  hurt(amount) {
     const p = this.player;
-    if (!fell && p.inv > 0) return;
+    if (p.inv > 0) return;
+    if (Math.random() < this.fx.block) {
+      p.inv = 0.5;
+      this.popup('Blocked', p.x + 5, p.y - 8, '#6fb6ff');
+      this.addXp('defense', 20);
+      sfx('select');
+      return;
+    }
+    this.addXp('defense', 15);
     p.hp -= amount;
     p.inv = 1;
     this.shake = 0.2;
     sfx('hurt');
-    if (fell) {
-      p.x = this.checkpoint.x;
-      p.y = this.checkpoint.y;
-      p.vx = p.vy = 0;
-    } else {
-      p.vy = -160;
-      p.vx = -p.face * 120;
-    }
+    p.vy = -160;
+    p.vx = -p.face * 120;
+    p.climb = false;
     if (p.hp <= 0) {
       this.run.lives -= 1;
       this.burst(p.x + 5, p.y + 7, this.animal.look.fur, 20, 140);
       this.state = 'dead';
       this.timer = 0;
-      this.log(this.run.lives > 0 ? `You were knocked down. ${this.run.lives} lives left.` : 'You have no lives left.', '#ff6b6b');
+      this.log(this.run.lives > 0 ? `You were knocked down. ${this.run.lives} lives left. Back to your last checkpoint.` : 'You have no lives left.', '#ff6b6b');
     }
     this.changed();
   }
@@ -380,38 +591,43 @@ export class Game {
         k.taken = true;
         this.keysHeld.add(k.id);
         this.popup('Key found!', k.x + 5, k.y - 6, '#ffd23f');
-        this.log('You found a gate key. Somewhere a locked gate is waiting.', '#ffd23f');
-        this.changed();
+        this.log('You found a gate key. Somewhere an iron gate is waiting for it.', '#ffd23f');
         sfx('rare');
+        this.changed();
       }
-    for (const g of this.lvl.gates) {
+    const W2 = this.lvl.width;
+    for (const g of this.lvl.gateCells) {
       if (!this.keysHeld.has(g.id) || this.openedGates.has(g.id)) continue;
-      const gx = g.x * TILE + 8;
-      if (Math.abs(p.x + p.w / 2 - gx) < 20 && p.y + p.h > g.y0 * TILE && p.y < (g.y1 + 1) * TILE) {
+      const gx = g.x * TILE + 8, gy = g.y * TILE + 8;
+      if (Math.abs(p.x + 5 - gx) < 20 && Math.abs(p.y + 7 - gy) < 22) {
         this.openedGates.add(g.id);
-        for (let y = g.y0; y <= g.y1; y++) {
-          this.grid[y][g.x] = '.';
-          this.burst(gx, y * TILE + 8, '#ffb030', 3, 60);
-        }
+        this.addXp('engineering', 40);
+        for (const c of this.lvl.gateCells)
+          if (c.id === g.id) {
+            const below = this.grid[(c.y + 1) * W2 + c.x];
+            this.setTile(c.x, c.y, below === T.LADDER && c.x % CW === 5 ? T.LADDER : T.AIR);
+            this.burst(c.x * TILE + 8, c.y * TILE + 8, '#ffb030', 3, 60);
+          }
         this.popup('Gate unlocked', gx, p.y - 8, '#ffd23f');
         this.log('The key turns. The gate grinds open.', '#ffd23f');
-        this.changed();
         sfx('open');
+        this.changed();
       }
     }
     for (const c of this.chests)
       if (!c.open && overlap(p, c)) {
         c.open = true;
         sfx('open');
-        this.log('You open the chest.');
-        for (const item of chestDrops(this.luck, this.run.level)) this.spawnPickup(item, c.x + 7, c.y);
+        this.addXp('engineering', 10);
+        this.log(c.tier >= 2 ? 'A hidden chest! It holds something good.' : 'You open the chest.');
+        for (const item of chestDrops(this.luck, this.run.level, c.tier)) this.spawnPickup(item, c.x + 7, c.y);
       }
     for (const f of this.flags)
       if (!f.up && overlap(p, f)) {
         f.up = true;
         this.checkpoint = { x: f.x, y: f.y + 6 };
         this.popup('Checkpoint', f.x + 4, f.y - 6, '#9cf0a0');
-        this.log('Checkpoint reached. If you fall, you will return here.', '#9cf0a0');
+        this.log('Checkpoint reached. If you are knocked down, you will return here.', '#9cf0a0');
         sfx('pickup');
       }
     const h = this.hostage;
@@ -427,12 +643,17 @@ export class Game {
 
   updateEnemies(dt) {
     const p = this.player, lv = this.run.level;
+    const near = (e) => Math.abs(e.x - p.x) < W && Math.abs(e.y - p.y) < HPX;
     for (const e of this.guards) {
+      if (!near(e)) continue; // far-away guards sleep
       e.flash -= dt;
       e.aim -= dt;
       e.vy = Math.min(MAXFALL, e.vy + GRAV * dt);
       const dx = p.x - e.x, dy = p.y + p.h - (e.y + e.h);
-      if (Math.abs(dx) < 170 && Math.abs(dy) < 40 && this.los(e, p)) {
+      const facing = Math.sign(dx) === e.dir || Math.abs(dx) < 24;
+      if (Math.abs(dx) < (e.alerted ? 170 : this.fx.sight) && Math.abs(dy) < 40 && (facing || e.alerted) && this.los(e, p)) {
+        if (!e.alerted) this.popup('!', e.x + 5, e.y - 10, '#ff5a4a');
+        e.alerted = true;
         e.dir = Math.sign(dx) || 1;
         e.vx = 0;
         e.cd -= dt;
@@ -446,12 +667,13 @@ export class Game {
         e.cd = Math.max(e.cd, 0.4);
         e.vx = e.dir * 30;
         const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-        if (e.hitWall || (e.onGround && !this.solidAt(ax, e.y + e.h + 2))) e.dir *= -1;
+        if (e.hitWall || (e.onGround && !this.solidAt(ax, e.y + e.h + 2) && !this.oneWay(Math.floor(ax / TILE), Math.floor((e.y + e.h + 2) / TILE)))) e.dir *= -1;
       }
       this.moveBody(e, dt);
       if (overlap(p, e)) this.hurt(1);
     }
     for (const e of this.turrets) {
+      if (!near(e)) continue;
       e.flash -= dt;
       const cx = p.x + 5 - (e.x + 7), cy = p.y + 7 - (e.y + 3);
       if (Math.hypot(cx, cy) < 210 && this.los(e, p)) {
@@ -469,6 +691,14 @@ export class Game {
   }
 
   damage(e, dmg, isGuard) {
+    if (e.hp <= 0) return;
+    if (isGuard && !e.alerted) {
+      dmg *= this.fx.sneak;
+      this.addXp('stealth', 8);
+      this.popup('Sneak attack', e.x + 5, e.y - 10, '#c46bff');
+    }
+    if (isGuard) e.alerted = true;
+    this.addXp('attack', Math.min(dmg, e.hp) * 4);
     e.hp -= dmg;
     e.flash = 0.08;
     sfx('hit');
@@ -498,17 +728,16 @@ export class Game {
     const run = this.run, p = this.player;
     if (item.kind === 'scrap') {
       run.scrap += item.amount;
-      this.changed();
       this.popup(`+${item.amount} scrap`, x, y, '#c9ced8');
       sfx('pickup');
     } else if (item.kind === 'heart') {
-      p.hp = Math.min(this.animal.hp, p.hp + 1);
+      p.hp = Math.min(this.maxHp, p.hp + 1);
       this.popup('+1 heart', x, y, '#ff6b81');
       sfx('pickup');
     } else {
       const w = item.weapon, tier = TIERS[w.tier];
       this.found++;
-      this.popup(`${tier.name}: ${w.name}`, x, y - 8, tier.color);
+      this.popup(`${tier.name} ${w.name}`, x, y - 8, tier.color);
       if (weaponScore(w) > weaponScore(run.weapon)) {
         this.stash(run.weapon);
         run.weapon = w;
@@ -568,21 +797,26 @@ export class Game {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.t -= dt;
+      if (b.splash && Math.random() < 0.5) this.particles.push({ x: b.x - Math.sign(b.vx) * 4, y: b.y, vx: 0, vy: -10, t: 0.3, color: '#9a93a8' });
       let dead = b.t <= 0 || this.solidAt(b.x, b.y);
       if (!dead && b.friendly) {
         for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
           for (const e of [...list])
-            if (!b.hit.has(e) && b.x > e.x - 2 && b.x < e.x + e.w + 2 && b.y > e.y - 2 && b.y < e.y + e.h + 2) {
+            if (!dead && !b.hit.has(e) && b.x > e.x - 2 && b.x < e.x + e.w + 2 && b.y > e.y - 2 && b.y < e.y + e.h + 2) {
               b.hit.add(e);
-              this.damage(e, b.dmg, isGuard);
-              if (!b.pierce) dead = true;
+              if (b.splash) dead = true;
+              else {
+                this.damage(e, b.dmg, isGuard);
+                if (!b.pierce) dead = true;
+              }
             }
       } else if (!dead && this.state === 'play' && b.x > p.x && b.x < p.x + p.w && b.y > p.y && b.y < p.y + p.h) {
         this.hurt(1);
         dead = true;
       }
       if (dead) {
-        if (b.t > 0) this.burst(b.x, b.y, b.friendly ? b.color : '#ff5a4a', 3, 50);
+        if (b.splash) this.explode(b.x, b.y, b.splash, b.dmg);
+        else if (b.t > 0) this.burst(b.x, b.y, b.friendly ? b.color : '#ff5a4a', 3, 50);
         this.bullets.splice(i, 1);
       }
     }
@@ -592,8 +826,7 @@ export class Game {
       this.moveBody(k, dt);
       if (k.onGround) k.vx *= 0.85;
       k.delay -= dt;
-      if (k.y > H * TILE + 20) this.pickups.splice(i, 1);
-      else if (k.delay <= 0 && this.state === 'play' && overlap(p, k)) {
+      if (k.delay <= 0 && this.state === 'play' && overlap(p, k)) {
         this.pickups.splice(i, 1);
         this.collect(k.item, k.x + 4, k.y);
       }
@@ -647,8 +880,9 @@ export class Game {
         label: 'Ask for a job',
         fn: () => {
           h.quest = { need: this.questNeed, got: 0 };
+          this.changed();
           this.say(this.questNeed
-            ? `Take down ${this.questNeed} guards in this level. Come back and I will give you my best find, and you can bust me out.`
+            ? `Take down ${this.questNeed} guards anywhere in this level. Come back and I will give you my best find, and you can bust me out.`
             : 'The guards fled already. Just get me out of here!');
         },
       });
@@ -661,7 +895,7 @@ export class Game {
           h.state = 'free';
           run.companions.push(d.id);
           this.followers.push({ id: d.id, x: h.x + 4, y: h.y });
-          this.player.hp = this.animal.hp;
+          this.player.hp = this.maxHp;
           this.changed();
           this.spawnPickup({ kind: 'weapon', weapon: makeWeapon(rollTier({ luck: this.luck, level: run.level, minTier: 2 })) }, h.x + 12, h.y);
           this.burst(h.x + 12, h.y + 10, '#ffd23f', 20, 120);
@@ -707,22 +941,6 @@ export class Game {
     ctx.restore();
   }
 
-  drawBackground(scroll) {
-    const ctx = this.ctx, th = this.theme;
-    ctx.fillStyle = this.sky;
-    ctx.fillRect(0, 0, W, HPX);
-    ctx.drawImage(this.orb, 360, 24);
-    const far = -Math.round((scroll * 0.15) % W), mid = -Math.round((scroll * 0.4) % W);
-    ctx.drawImage(this.backdrop.far, far, 0);
-    ctx.drawImage(this.backdrop.far, far + W, 0);
-    ctx.drawImage(this.backdrop.mid, mid, 0);
-    ctx.drawImage(this.backdrop.mid, mid + W, 0);
-    if (th.t > 0.25 && this.embers) {
-      ctx.fillStyle = '#ff8a3d';
-      for (const e of this.embers) ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1);
-    }
-  }
-
   sprite(img, x, y, flip = false, scale = 1) {
     const ctx = this.ctx;
     x = Math.round(x);
@@ -735,32 +953,48 @@ export class Game {
     ctx.restore();
   }
 
+  // An animal with its current weapon in its paws.
+  critter(frames, frame, x, y, flip, weapon, scale = 1) {
+    this.sprite(frames[frame], x, y, flip, scale);
+    if (!weapon) return;
+    const img = this.sprites.weapons[weapon.type];
+    const bob = frame === 1 || frame === 2 ? 1 : 0;
+    const gx = flip ? x + (24 - 13 - img.width) * scale : x + 13 * scale;
+    this.sprite(img, gx, y + (13 + bob) * scale, flip, scale);
+  }
+
   drawWorld() {
-    const ctx = this.ctx, S = this.sprites, p = this.player, t = this.t;
-    let cam = Math.round(this.cam);
+    const ctx = this.ctx, S = this.sprites, p = this.player, t = this.t, lvl = this.lvl;
+    const camX = Math.round(this.camX), camY = Math.round(this.camY);
     const sx = this.shake > 0 ? Math.round(rnd(-2, 2)) : 0;
-    this.drawBackground(cam);
+    ctx.fillStyle = this.theme.rockDk;
+    ctx.fillRect(0, 0, W, HPX);
     ctx.save();
-    ctx.translate(-cam + sx, 0);
+    ctx.translate(-camX + sx, -camY);
 
-    // back wall of the hand-made cell block
-    const hx = this.lvl.rooms.hostage * TILE;
-    ctx.fillStyle = this.theme.brickDk;
-    ctx.fillRect(hx + 3 * TILE, 4 * TILE, 18 * TILE, 10 * TILE);
-    ctx.fillStyle = this.theme.window;
-    for (let i = 0; i < 4; i++) ctx.fillRect(hx + (5 + i * 4) * TILE, 6 * TILE, 8, 14);
-
-    const c0 = Math.max(0, Math.floor(cam / TILE)), c1 = Math.min(this.lvl.width - 1, c0 + W / TILE + 1);
-    for (let y = 0; y < H; y++)
+    const c0 = Math.max(0, Math.floor(camX / TILE)), c1 = Math.min(lvl.width - 1, c0 + W / TILE + 1);
+    const r0 = Math.max(0, Math.floor(camY / TILE)), r1 = Math.min(lvl.height - 1, r0 + Math.ceil(HPX / TILE) + 1);
+    const tiles = this.tiles, grid = this.grid, LW = lvl.width;
+    for (let y = r0; y <= r1; y++)
       for (let x = c0; x <= c1; x++) {
-        const ch = this.grid[y][x];
-        if (!SOLID[ch]) continue;
-        const idx = ch === '#' ? (y > 0 && this.grid[y - 1][x] === '#' ? 1 : 0) : TILE_INDEX[ch];
-        ctx.drawImage(this.tiles[idx], x * TILE, y * TILE);
+        let c = grid[y * LW + x];
+        const px = x * TILE, py = y * TILE;
+        if (c === T.AIR || c === T.PLAT || c === T.LADDER) ctx.drawImage(tiles[0], px, py);
+        if (c === T.AIR) continue;
+        if (c === T.DIRT && y > 0 && grid[(y - 1) * LW + x] === T.AIR) c = 9;
+        ctx.drawImage(tiles[c], px, py);
       }
+    if (p.dig) {
+      const k = Math.min(1, p.dig.t / p.dig.time);
+      ctx.fillStyle = 'rgba(20,12,28,0.6)';
+      const bx = p.dig.tx * TILE, by = p.dig.ty * TILE;
+      ctx.fillRect(bx + 7, by + 2, 1, Math.round(12 * k));
+      ctx.fillRect(bx + 3, by + 8, Math.round(10 * k), 1);
+      ctx.fillRect(bx + 10, by + 4, 1, Math.round(6 * k));
+    }
 
-    const vis = (o) => o.x + 40 > cam && o.x - 40 < cam + W;
-    if (this.door) {
+    const vis = (o) => o.x + 40 > camX && o.x - 40 < camX + W && o.y + 40 > camY && o.y - 40 < camY + HPX;
+    if (this.door && vis(this.door)) {
       const d = this.door;
       ctx.fillStyle = '#1a1220';
       ctx.fillRect(d.x - 2, d.y - 2, 20, 34);
@@ -771,23 +1005,22 @@ export class Game {
       drawText(ctx, 'EXIT', d.x - 1, d.y - 10, '#ffd23f');
     }
     for (const f of this.flags) {
+      if (!vis(f)) continue;
       ctx.fillStyle = '#c9ced8';
       ctx.fillRect(f.x, f.y, 1, 20);
       ctx.fillStyle = f.up ? '#5fd35f' : '#8a5a5a';
-      const fy = f.up ? f.y : f.y + 12;
-      ctx.fillRect(f.x + 1, fy, 7, 5);
+      ctx.fillRect(f.x + 1, f.up ? f.y : f.y + 12, 7, 5);
     }
     for (const c of this.chests) if (vis(c)) this.sprite(c.open ? S.items.chestOpen : S.items.chest, c.x - 1, c.y);
-    for (const k of this.keys) if (!k.taken) this.sprite(S.items.key, k.x, k.y + Math.sin(t * 4) * 2);
+    for (const k of this.keys) if (!k.taken && vis(k)) this.sprite(S.items.key, k.x, k.y + Math.sin(t * 4) * 2);
 
     const h = this.hostage;
     if (h && vis(h)) {
-      if (h.state === 'caged') this.sprite(S.hostages[h.data.id][0], h.x, h.y - 2 + (Math.sin(t * 2) > 0.9 ? -1 : 0), true);
+      if (h.state === 'caged') this.sprite(S.hostages[h.data.id][0], h.x, h.y - 2, true);
       ctx.fillStyle = this.theme.metal;
       ctx.fillRect(h.x - 2, h.y - 4, 28, 2);
       ctx.fillRect(h.x - 2, h.y + 20, 28, 2);
-      const bars = h.state === 'caged' ? [0, 6, 12, 18, 24] : [0, 24];
-      for (const bx of bars) ctx.fillRect(h.x - 2 + bx, h.y - 4, 2, 26);
+      for (const bx of h.state === 'caged' ? [0, 6, 12, 18, 24] : [0, 24]) ctx.fillRect(h.x - 2 + bx, h.y - 4, 2, 26);
       if (this.nearHostage) drawText(ctx, 'UP: TALK', h.x - 4, h.y - 14, '#ffffff');
       else if (h.state === 'caged' && !h.quest) drawText(ctx, '!', h.x + 11, h.y - 12 + Math.sin(t * 5) * 2, '#ffd23f');
     }
@@ -811,29 +1044,39 @@ export class Game {
       ctx.globalAlpha = 1;
     }
     for (const k of this.pickups) {
+      if (!vis(k)) continue;
       const it = k.item, bob = k.onGround ? Math.sin(t * 5 + k.x) : 0;
-      const img = it.kind === 'scrap' ? S.items.scrap : it.kind === 'heart' ? S.items.heart : S.chips[it.weapon.tier];
-      if (it.kind === 'weapon' && it.weapon.tier >= 2) {
-        ctx.fillStyle = TIERS[it.weapon.tier].color;
-        ctx.globalAlpha = 0.3 + 0.2 * Math.sin(t * 6);
-        ctx.fillRect(k.x - 3, k.y - 3 + bob, 14, 14);
+      if (it.kind === 'weapon') {
+        const tier = it.weapon.tier;
+        ctx.fillStyle = TIERS[tier].color;
+        ctx.globalAlpha = 0.25 + 0.15 * Math.sin(t * 6) + tier * 0.05;
+        ctx.fillRect(k.x - 5, k.y - 2 + bob, 18, 12);
         ctx.globalAlpha = 1;
-      }
-      this.sprite(img, k.x - 1, k.y - 1 + bob);
+        const img = S.weapons[it.weapon.type];
+        this.sprite(img, k.x + 4 - img.width / 2, k.y + 1 + bob);
+      } else this.sprite(it.kind === 'scrap' ? S.items.scrap : S.items.heart, k.x - 1, k.y - 1 + bob);
     }
     this.followers.forEach((f, i) => {
       const fr = Math.abs(f.vx) > 10 ? 1 + (Math.floor(t * 8 + i) % 2) : 0;
       this.sprite(S.hostages[f.id][fr], f.x + 5 - 12, f.y + Math.sin(t * 3 + i) * 2, f.face < 0);
     });
     if (this.state !== 'dead' && !(p.inv > 0 && Math.floor(t * 20) % 2)) {
-      const fr = !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
-      this.sprite(S.animals[this.animal.id][fr], p.x + 5 - 12, p.y + p.h - 24, p.face < 0);
+      const fr = p.climb || p.cling ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
+      this.critter(S.animals[this.animal.id], fr, p.x + 5 - 12, p.y + p.h - 24, p.face < 0, p.climb ? null : this.run.weapon);
     }
     for (const b of this.bullets) {
+      const bx = Math.round(b.x), by = Math.round(b.y);
+      if (b.splash) {
+        ctx.fillStyle = '#5f6f4a';
+        ctx.fillRect(bx - 4, by - 2, 8, 4);
+        ctx.fillStyle = '#ffb030';
+        ctx.fillRect(b.vx > 0 ? bx - 6 : bx + 4, by - 1, 2, 2);
+        continue;
+      }
       ctx.fillStyle = b.friendly ? b.color : '#ff5a4a';
-      ctx.fillRect(Math.round(b.x) - 2, Math.round(b.y) - 1, 4, 2);
+      ctx.fillRect(bx - 2, by - 1, 4, 2);
       ctx.fillStyle = '#fff';
-      ctx.fillRect(Math.round(b.x) - 1, Math.round(b.y) - 1, 2, 1);
+      ctx.fillRect(bx - 1, by - 1, 2, 1);
     }
     for (const q of this.particles) {
       ctx.fillStyle = q.color;
@@ -842,10 +1085,14 @@ export class Game {
     for (const q of this.popups) drawCentered(ctx, q.text, q.x, q.y, q.color);
     ctx.restore();
 
+    if (this.theme.t > 0.25) {
+      ctx.fillStyle = '#ff8a3d';
+      for (const e of this.embers) ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1);
+    }
     // darkness closes in on later levels
     const light = this.theme.light;
     if (light > 0) {
-      const px = p.x + 5 - cam, py = p.y + 7;
+      const px = p.x + 5 - camX, py = p.y + 7 - camY;
       const g = ctx.createRadialGradient(px, py, 30, px, py, 230);
       g.addColorStop(0, 'rgba(8,4,14,0)');
       g.addColorStop(1, `rgba(8,4,14,${light})`);
@@ -858,26 +1105,20 @@ export class Game {
     const ctx = this.ctx, S = this.sprites, p = this.player, run = this.run;
     ctx.fillStyle = 'rgba(20,12,28,0.55)';
     ctx.fillRect(0, 0, W, 16);
-    for (let i = 0; i < this.animal.hp; i++) ctx.drawImage(i < p.hp ? S.items.heart : S.items.heartEmpty, 4 + i * 10, 4);
-    let x = 8 + this.animal.hp * 10;
+    for (let i = 0; i < this.maxHp; i++) ctx.drawImage(i < p.hp ? S.items.heart : S.items.heartEmpty, 4 + i * 10, 4);
+    let x = 8 + this.maxHp * 10;
     drawText(ctx, `x${run.lives}`, x, 6, '#ffffff');
     x += 18;
     ctx.drawImage(S.items.scrap, x, 4);
     drawText(ctx, String(run.scrap), x + 12, 6, '#c9ced8');
     x += 30;
     if (this.keysHeld.size > this.openedGates.size) ctx.drawImage(S.items.key, x, 5);
-    drawCentered(ctx, `Level ${run.level}`, W / 2, 6, '#ffffff');
+    const c = this.coords();
+    drawCentered(ctx, `Level ${run.level}   X ${c.x}  Y ${c.y}`, W / 2, 6, '#ffffff');
     const w = run.weapon;
-    ctx.drawImage(S.chips[w.tier], W - 14 - textWidth(w.name), 3);
     drawText(ctx, w.name, W - 4 - textWidth(w.name), 6, TIERS[w.tier].color);
-    const h = this.hostage;
-    if (h && h.quest && h.state === 'caged') {
-      const done = h.quest.got >= h.quest.need;
-      drawText(ctx, done ? `Job done: return to ${h.data.name}` : `Job: ${h.quest.got}/${h.quest.need} guards`, 4, 20, done ? '#ffd23f' : '#9cf0a0');
-    }
     if (this.banner && this.banner.t > 0) {
-      const a = Math.min(1, this.banner.t);
-      ctx.globalAlpha = a;
+      ctx.globalAlpha = Math.min(1, this.banner.t);
       drawCentered(ctx, this.banner.text, W / 2, 84, '#ffffff', 3);
       drawCentered(ctx, this.banner.sub, W / 2, 108, '#ffd23f', 2);
       ctx.globalAlpha = 1;
@@ -895,43 +1136,47 @@ export class Game {
 
   drawClear() {
     const run = this.run;
+    const seen = this.visited.reduce((s, v) => s + v, 0);
     this.panel(`Level ${run.level} cleared!`, [
-      `Enemies defeated: ${this.kills}    Loot found: ${this.found}    Scrap: ${run.scrap}`,
-      `Next: ${zoneName(run.level + 1)}. It grows darker inside.`,
+      `Enemies defeated: ${this.kills}    Loot found: ${this.found}    Rooms explored: ${seen}/${this.visited.length}`,
+      `Next: ${zoneName(run.level + 1)}. Bigger, and darker inside.`,
       this.timer > 0.8 ? 'Press Enter or Z' : '',
     ]);
   }
 
-  drawGroundStrip() {
+  drawTitleBackdrop() {
+    const ctx = this.ctx;
+    ctx.fillStyle = this.sky;
+    ctx.fillRect(0, 0, W, HPX);
+    ctx.drawImage(this.orb, 360, 24);
+    const far = -Math.round((this.titleScroll * 0.15) % W), mid = -Math.round((this.titleScroll * 0.4) % W);
+    ctx.drawImage(this.backdrop.far, far, 0);
+    ctx.drawImage(this.backdrop.far, far + W, 0);
+    ctx.drawImage(this.backdrop.mid, mid, 0);
+    ctx.drawImage(this.backdrop.mid, mid + W, 0);
     for (let x = 0; x < W; x += TILE) {
-      this.ctx.drawImage(this.tiles[0], x, HPX - 48);
-      this.ctx.drawImage(this.tiles[1], x, HPX - 32);
-      this.ctx.drawImage(this.tiles[1], x, HPX - 16);
+      ctx.drawImage(this.titleTiles[9], x, HPX - 48);
+      ctx.drawImage(this.titleTiles[2], x, HPX - 32);
+      ctx.drawImage(this.titleTiles[2], x, HPX - 16);
     }
   }
 
   drawTitle() {
     const ctx = this.ctx;
-    if (this.theme.t !== 0) this.setTheme(1);
-    this.embers = null;
-    this.drawBackground(this.titleScroll);
-    this.drawGroundStrip();
+    this.drawTitleBackdrop();
     ctx.fillStyle = 'rgba(20,12,28,0.55)';
     ctx.fillRect(0, 40, W, 74);
     drawCentered(ctx, 'Last Stronghold', W / 2, 52, '#ffd23f', 4, '#5a2a10');
     drawCentered(ctx, 'After forty years of war, the animals have', W / 2, 82, '#ffffff');
     drawCentered(ctx, "breached humanity's final fortress.", W / 2, 92, '#ffffff');
-    ANIMALS.forEach((a, i) => {
-      const fr = Math.floor(this.t * 6 + i) % 4 === 0 ? 0 : 0;
-      this.sprite(this.sprites.animals[a.id][fr], 120 + i * 56, HPX - 48 - 24 * 2 + 0, false, 2);
-    });
+    const guns = ['pistol', 'smg', 'ar', 'rifle', 'rocket'];
+    ANIMALS.forEach((a, i) => this.critter(this.sprites.animals[a.id], 0, 120 + i * 56, HPX - 96, false, { type: guns[i] }, 2));
     if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or Z', W / 2, 130, '#ffffff', 2);
   }
 
   drawSelect() {
     const ctx = this.ctx;
-    this.drawBackground(this.titleScroll);
-    this.drawGroundStrip();
+    this.drawTitleBackdrop();
     ctx.fillStyle = 'rgba(20,12,28,0.7)';
     ctx.fillRect(0, 0, W, HPX);
     drawCentered(ctx, 'Choose your animal', W / 2, 14, '#ffd23f', 2);
@@ -943,22 +1188,22 @@ export class Game {
         ctx.fillRect(cx - 30, 40, 60, 2);
         ctx.fillRect(cx - 30, 98, 60, 2);
       }
-      this.sprite(this.sprites.animals[a.id][fr], cx - 24, 46, false, 2);
+      this.critter(this.sprites.animals[a.id], fr, cx - 24, 46, false, { type: 'pistol' }, 2);
       drawCentered(ctx, a.name, cx, 104, on ? '#ffd23f' : '#9a93a8');
     });
     const a = ANIMALS[this.sel];
-    drawCentered(ctx, a.name, W / 2, 124, '#ffffff', 2);
-    drawCentered(ctx, a.ability, W / 2, 142, '#9cf0a0');
-    const stats = [['Hearts', a.hp / 6], ['Speed', a.speed / 125], ['Jump', a.jump / 400], ['Luck', (a.luck + 1) / 3]];
-    stats.forEach(([n, v], i) => {
-      const y = 160 + i * 12;
-      drawText(ctx, n, 150, y, '#c9ced8');
+    drawCentered(ctx, a.name, W / 2, 122, '#ffffff', 2);
+    drawCentered(ctx, a.ability, W / 2, 140, '#9cf0a0');
+    SKILLS.forEach((s, i) => {
+      const y = 156 + i * 11, v = a.skills[s.id];
+      drawText(ctx, s.name, 130, y, '#c9ced8');
+      drawText(ctx, String(v), 200, y, s.color);
       ctx.fillStyle = '#3a3346';
-      ctx.fillRect(200, y, 130, 5);
-      ctx.fillStyle = '#ffd23f';
-      ctx.fillRect(200, y, Math.round(130 * Math.min(1, v)), 5);
+      ctx.fillRect(214, y, 130, 5);
+      ctx.fillStyle = s.color;
+      ctx.fillRect(214, y, 13 * v, 5);
     });
-    drawCentered(ctx, 'Left/Right choose    Enter or Z start', W / 2, 218, '#ffffff');
+    drawCentered(ctx, 'Left/Right choose    Enter or Z start', W / 2, 222, '#ffffff');
   }
 
   drawOver() {
@@ -970,3 +1215,5 @@ export class Game {
     if (this.timer > 0.8) drawCentered(ctx, 'Press Enter or Z', W / 2, 160, '#c9ced8');
   }
 }
+
+export { WEAPON_TYPES };

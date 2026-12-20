@@ -222,41 +222,49 @@ export function tinted(src, color) {
 // Cheap deterministic noise so tiles have texture without randomness.
 const n2 = (a, b) => ((Math.sin(a * 12.9898 + b * 78.233) * 43758.5453) % 1 + 1) % 1;
 
+// Tile art, indexed by tile code from levelgen.T, plus 9 = dirt with a mossy top.
 export function drawTiles(th) {
   const tiles = [];
-  const tile = (fn) => {
+  const tile = (code, fn) => {
     const [c, x] = makeCanvas(16, 16);
     fn(painter(x).R);
-    tiles.push(c);
+    tiles[code] = c;
   };
-  // 0 grass top
-  tile((R) => {
-    R(0, 0, 16, 16, th.dirt);
-    for (let i = 0; i < 10; i++) R(Math.floor(n2(i, 1) * 15), 5 + Math.floor(n2(i, 2) * 10), 2, 1, th.dirtDk);
-    R(0, 0, 16, 4, th.grass);
-    R(0, 4, 16, 1, th.grassDk);
-    for (let i = 0; i < 16; i += 2) R(i, 4 + (n2(i, 3) > 0.5 ? 1 : 0), 1, 1, th.grassDk);
-    R(0, 0, 16, 1, th.grass);
-    for (let i = 1; i < 16; i += 5) R(i, 1, 2, 1, th.farHi);
+  // 0 back wall (drawn behind every open tile)
+  tile(0, (R) => {
+    R(0, 0, 16, 16, th.back);
+    R(0, 7, 16, 1, th.backDk);
+    R(0, 15, 16, 1, th.backDk);
+    R(5, 0, 1, 7, th.backDk);
+    R(12, 8, 1, 7, th.backDk);
   });
-  // 1 dirt
-  tile((R) => {
+  // 1 rock: solid and undiggable
+  tile(1, (R) => {
+    R(0, 0, 16, 16, th.rock);
+    for (let i = 0; i < 7; i++) R(Math.floor(n2(i, 4) * 13), Math.floor(n2(i, 5) * 13), 3, 2, th.rockDk);
+    for (let i = 0; i < 4; i++) R(Math.floor(n2(i, 6) * 14), Math.floor(n2(i, 9) * 14), 2, 1, th.rockHi);
+  });
+  // 2 dirt: diggable by everyone
+  const dirt = (R) => {
     R(0, 0, 16, 16, th.dirt);
     for (let i = 0; i < 12; i++) R(Math.floor(n2(i, 7) * 15), Math.floor(n2(i, 8) * 15), 2, 1, th.dirtDk);
-    R(3, 9, 3, 2, th.brickDk);
+    R(3, 9, 2, 2, th.dirtDk);
+  };
+  tile(2, dirt);
+  tile(9, (R) => {
+    dirt(R);
+    R(0, 0, 16, 3, th.grass);
+    R(0, 3, 16, 1, th.grassDk);
+    for (let i = 0; i < 16; i += 3) R(i, 3, 1, 2, th.grass);
   });
-  // 2 platform plank
-  tile((R) => {
-    R(0, 0, 16, 5, th.plank);
-    R(0, 0, 16, 1, th.farHi);
-    R(0, 4, 16, 1, th.plankDk);
-    R(5, 0, 1, 5, th.plankDk);
-    R(11, 0, 1, 5, th.plankDk);
-    R(2, 5, 2, 3, th.plankDk);
-    R(12, 5, 2, 3, th.plankDk);
+  // 3 clay: only strong diggers
+  tile(3, (R) => {
+    R(0, 0, 16, 16, th.clay);
+    for (let y = 2; y < 16; y += 5) R(0, y, 16, 1, th.clayDk);
+    for (let i = 0; i < 5; i++) R(Math.floor(n2(i, 11) * 14), Math.floor(n2(i, 12) * 14), 2, 2, th.clayDk);
   });
-  // 3 stronghold brick wall
-  tile((R) => {
+  // 4 brick: hand-made rooms
+  tile(4, (R) => {
     R(0, 0, 16, 16, th.brickDk);
     for (let row = 0; row < 4; row++) {
       const off = row % 2 ? 4 : 0;
@@ -267,22 +275,61 @@ export function drawTiles(th) {
       }
     }
   });
-  // 4 locked gate
-  tile((R) => {
+  // 5 one-way platform
+  tile(5, (R) => {
+    R(0, 0, 16, 5, th.plank);
+    R(0, 0, 16, 1, th.farHi);
+    R(0, 4, 16, 1, th.plankDk);
+    R(5, 0, 1, 5, th.plankDk);
+    R(11, 0, 1, 5, th.plankDk);
+    R(2, 5, 2, 3, th.plankDk);
+    R(12, 5, 2, 3, th.plankDk);
+  });
+  // 6 ladder
+  tile(6, (R) => {
+    R(2, 0, 2, 16, th.plank);
+    R(12, 0, 2, 16, th.plank);
+    R(2, 0, 1, 16, th.plankDk);
+    R(12, 0, 1, 16, th.plankDk);
+    for (let y = 2; y < 16; y += 5) R(4, y, 8, 2, th.plank);
+  });
+  // 7 locked gate
+  tile(7, (R) => {
     R(0, 0, 16, 16, '#1a1220');
     for (let i = 1; i < 16; i += 4) { R(i, 0, 2, 16, th.metal); R(i, 0, 1, 16, '#c9ced8'); }
     R(0, 6, 16, 2, th.metalDk);
     R(6, 9, 4, 4, '#ffb030');
     R(7, 10, 2, 2, '#1a1220');
   });
-  // 5 metal block / crate
-  tile((R) => {
+  // 8 metal block
+  tile(8, (R) => {
     R(0, 0, 16, 16, th.metalDk);
     R(1, 1, 14, 14, th.metal);
     for (let i = 2; i < 14; i++) { R(i, i, 2, 1, th.metalDk); R(15 - i, i, 1, 1, th.metalDk); }
     for (const [a, b] of [[2, 2], [13, 2], [2, 13], [13, 13]]) R(a, b, 1, 1, '#c9ced8');
   });
   return tiles;
+}
+
+// Weapon sprites, facing right; the grip is near the left end.
+export function drawWeapons() {
+  const specs = {
+    pistol: [8, 5, (R) => { R(0, 0, 8, 2, '#4a4f5a'); R(1, 0, 6, 1, '#8d96a8'); R(1, 2, 2, 3, '#3a3e48'); }],
+    smg: [11, 6, (R) => { R(0, 0, 10, 3, '#3f444f'); R(1, 0, 7, 1, '#8d96a8'); R(10, 1, 1, 1, '#2b2e36'); R(5, 3, 2, 3, '#2b2e36'); R(1, 3, 2, 2, '#3a3e48'); }],
+    ar: [14, 6, (R) => { R(0, 1, 3, 3, '#5e4430'); R(3, 0, 8, 3, '#3f444f'); R(4, 0, 6, 1, '#8d96a8'); R(11, 1, 3, 1, '#2b2e36'); R(6, 3, 2, 3, '#2b2e36'); R(4, 3, 1, 2, '#3a3e48'); }],
+    rifle: [16, 5, (R) => { R(0, 2, 6, 3, '#8e5226'); R(6, 2, 10, 2, '#3f444f'); R(7, 0, 4, 2, '#2b2e36'); R(8, 0, 2, 1, '#8fd3ff'); R(5, 4, 2, 1, '#3a3e48'); }],
+    rocket: [16, 7, (R) => { R(0, 1, 14, 5, '#5f6f4a'); R(0, 1, 14, 1, '#8a9a6a'); R(14, 0, 2, 7, '#2b2e36'); R(5, 6, 2, 1, '#3a3e48'); R(2, 3, 3, 1, '#ffb030'); }],
+  };
+  const out = {};
+  for (const [k, [w, h, fn]] of Object.entries(specs)) {
+    const [c, x] = makeCanvas(w + 2, h + 2);
+    x.translate(1, 1);
+    fn(painter(x).R);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    outline(c, x);
+    out[k] = c;
+  }
+  return out;
 }
 
 // Parallax layers, 480 wide and seamless horizontally.

@@ -6,6 +6,7 @@ const MAP = {
   ArrowDown: 'down', KeyS: 'down',
   KeyZ: 'jump', Space: 'jump', KeyK: 'jump',
   KeyX: 'shoot', KeyJ: 'shoot',
+  KeyC: 'dig', KeyQ: 'dig',
   ShiftLeft: 'dash', ShiftRight: 'dash', KeyL: 'dash',
   Enter: 'ok', Escape: 'back', KeyP: 'pause', KeyM: 'mute',
 };

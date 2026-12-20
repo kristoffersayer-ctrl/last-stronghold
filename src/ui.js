@@ -1,9 +1,10 @@
 // The panels around the game screen: game log / dialogue box (bottom left),
 // tabbed side panel (inventory, equipment, skills, settings) and a status box.
 import { ANIMALS, HOSTAGES } from './animals.js';
-import { TIERS, INVENTORY_SIZE, salvageValue } from './loot.js';
+import { TIERS, WEAPON_TYPES, INVENTORY_SIZE, salvageValue, dps } from './loot.js';
 import { zoneName } from './theme.js';
 import { toggleMute } from './sfx.js';
+import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -21,7 +22,10 @@ export class UI {
     this.dialogEl = $('dialog');
     this.bodyEl = $('tab-body');
     this.statusEl = $('status');
-    this.chipUrls = game.sprites.chips.map((c) => c.toDataURL());
+    this.gunUrls = {};
+    for (const [k, c] of Object.entries(game.sprites.weapons)) this.gunUrls[k] = c.toDataURL();
+    this.map = $('minimap');
+    this.mapCtx = this.map.getContext('2d');
     this.portraits = {};
     for (const a of ANIMALS) this.portraits[a.id] = game.sprites.animals[a.id][0].toDataURL();
     for (const h of HOSTAGES) this.portraits[h.id] = game.sprites.hostages[h.id][0].toDataURL();
@@ -85,8 +89,13 @@ export class UI {
   // Called every frame; re-renders only when something changed.
   update() {
     const g = this.g;
-    const key = `${g.state}|${g.run ? g.run.level : 0}|${g.player ? g.player.hp : 0}`;
-    if (key !== this.lastKey) { this.lastKey = key; this.dirty = true; }
+    const key = `${g.state}|${g.run ? g.run.level : 0}|${g.player ? g.player.hp : 0}|${g.sel}`;
+    if (key !== this.lastKey) { this.lastKey = key; this.dirty = true; this.mapDirty = true; }
+    if (this.mapDirty || g.cell !== this.lastCell) {
+      this.mapDirty = false;
+      this.lastCell = g.cell;
+      this.drawMap();
+    }
     if (!this.dirty) return;
     this.dirty = false;
     for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === this.tab);
@@ -98,7 +107,8 @@ export class UI {
     const t = TIERS[w.tier];
     return `<p class="wname" style="color:${t.color}">${esc(w.name)}</p>
       <p class="tier" style="color:${t.color}">${t.name}</p>
-      <p>Damage ${w.dmg} · ${w.shots} shot${w.shots > 1 ? 's' : ''} · ${(1 / w.rate).toFixed(1)}/s${w.pierce ? ' · pierces' : ''}</p>`;
+      <p>${WEAPON_TYPES[w.type].label}${w.auto ? ', automatic' : ''}</p>
+      <p>Damage ${w.dmg} · ${(1 / w.rate).toFixed(1)} shots/s · ${dps(w)} per second${w.pierce ? ' · pierces' : ''}${w.splash ? ' · explodes, blasts dirt' : ''}</p>`;
   }
 
   inventory() {
@@ -108,7 +118,7 @@ export class UI {
     for (let i = 0; i < INVENTORY_SIZE; i++) {
       const w = run.inventory[i];
       slots.push(w
-        ? `<button class="slot${i === this.picked ? ' on' : ''}" data-act="pick" data-i="${i}" style="--c:${TIERS[w.tier].color}" title="${esc(TIERS[w.tier].name + ' ' + w.name)}"><img src="${this.chipUrls[w.tier]}" alt=""></button>`
+        ? `<button class="slot${i === this.picked ? ' on' : ''}" data-act="pick" data-i="${i}" style="--c:${TIERS[w.tier].color}" title="${esc(TIERS[w.tier].name + ' ' + w.name)}"><img src="${this.gunUrls[w.type]}" alt=""></button>`
         : '<span class="slot"></span>');
     }
     const w = run.inventory[this.picked];
@@ -122,19 +132,29 @@ export class UI {
     const run = this.g.run;
     if (!run) return '<p class="muted">Nothing equipped yet.</p>';
     const w = run.weapon;
-    return `<p class="label">Weapon</p><div class="equip"><span class="slot" style="--c:${TIERS[w.tier].color}"><img src="${this.chipUrls[w.tier]}" alt=""></span><div>${this.weaponLine(w)}</div></div>
+    return `<p class="label">Weapon</p><div class="equip"><span class="slot" style="--c:${TIERS[w.tier].color}"><img src="${this.gunUrls[w.type]}" alt=""></span><div>${this.weaponLine(w)}</div></div>
       <p class="label">Head · Body · Charm</p><p class="muted">Empty. Armour and charms come in a later update.</p>`;
   }
 
   skills() {
     const g = this.g, run = g.run;
     const a = ANIMALS[run ? run.animal : g.sel];
-    const rows = [['Hearts', a.hp], ['Speed', a.speed], ['Jump', a.jump], ['Luck', (a.luck + (run ? run.companions.length * 0.5 : 0)).toFixed(1)], ['Trigger', a.rate < 1 ? 'Quick' : 'Normal']];
+    const rows = SKILLS.map((sk) => {
+      const xp = run ? Math.floor(run.xp[sk.id]) : XP_TABLE[a.skills[sk.id]];
+      const lv = levelFor(xp);
+      const lo = XP_TABLE[lv], hi = XP_TABLE[Math.min(MAX_LEVEL, lv + 1)];
+      const pct = lv >= MAX_LEVEL ? 100 : Math.floor(((xp - lo) / (hi - lo)) * 100);
+      const next = lv >= MAX_LEVEL ? 'Maxed' : `${(hi - xp).toLocaleString()} XP to ${lv + 1}`;
+      return `<div class="skill" title="${esc(sk.does)}"><p><b style="color:${sk.color}">${sk.name}</b><span>${lv}/${MAX_LEVEL}</span></p>
+        <div class="bar"><i style="width:${pct}%;background:${sk.color}"></i></div><p class="muted small">${xp.toLocaleString()} XP · ${next}</p></div>`;
+    }).join('');
+    const total = run ? SKILLS.reduce((t, sk) => t + levelFor(run.xp[sk.id]), 0) : SKILLS.reduce((t, sk) => t + a.skills[sk.id], 0);
+    const traits = [a.wallClimb && 'climbs walls', a.id === 'cat' && 'double jump', a.id === 'fox' && 'dash', a.dig.clay && 'digs clay', a.luck && 'lucky finds'].filter(Boolean);
     const band = run && run.companions.length
       ? run.companions.map((id) => { const h = HOSTAGES.find((x) => x.id === id); return `<li><img src="${this.portraits[id]}" alt="">${esc(h.name)} the ${esc(h.kind)}</li>`; }).join('')
       : '<li class="muted">Free hostages to grow your band.</li>';
-    return `<p class="wname">${a.name}</p><p class="ability">${esc(a.ability)}</p>
-      <table>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
+    return `<p class="wname">${a.name} <span class="muted small">Total level ${total}</span></p>
+      <p class="ability small">${esc(traits.join(', ') || a.ability)}</p>${rows}
       <p class="label">Your band</p><ul class="band">${band}</ul>`;
   }
 
@@ -143,7 +163,8 @@ export class UI {
       <p class="label">Controls</p>
       <table class="keys">
         <tr><td>Move</td><td>Arrows / A D</td></tr><tr><td>Jump</td><td>Z / Space</td></tr>
-        <tr><td>Shoot</td><td>X / J</td></tr><tr><td>Talk</td><td>Up / W / E</td></tr>
+        <tr><td>Shoot</td><td>X / J</td></tr><tr><td>Dig</td><td>C (+ Up or Down)</td></tr><tr><td>Climb ladder</td><td>Up / Down</td></tr>
+        <tr><td>Drop through ledge</td><td>Down + Z</td></tr><tr><td>Talk</td><td>Up / W / E</td></tr>
         <tr><td>Dash (fox)</td><td>Shift</td></tr><tr><td>Pause</td><td>P / Esc</td></tr><tr><td>Mute</td><td>M</td></tr>
       </table>
       <div class="row"><button data-act="quit">${this.confirmQuit ? 'Click again to quit run' : 'Quit to title'}</button></div>`;
@@ -153,13 +174,38 @@ export class UI {
     const g = this.g, run = g.run;
     if (!run || g.state === 'title' || g.state === 'select') return '<p class="muted wide">Choose an animal to begin.</p>';
     const a = ANIMALS[run.animal];
-    const hp = g.player ? Math.max(0, g.player.hp) : a.hp;
+    const max = g.fx ? g.fx.hearts : 3;
+    const hp = g.player ? Math.max(0, g.player.hp) : max;
     const keys = g.keysHeld ? g.keysHeld.size - g.openedGates.size : 0;
     const h = g.hostage;
     const job = h && h.quest && h.state === 'caged' ? `<p>Job: ${h.quest.got}/${h.quest.need} guards</p>` : '';
     return `<img class="portrait" src="${this.portraits[a.id]}" alt="">
-      <div><p class="wname">Level ${run.level}</p><p class="muted">${zoneName(run.level)}</p>
-      <p><span class="hearts">${'♥'.repeat(hp)}<span class="muted">${'♥'.repeat(Math.max(0, a.hp - hp))}</span></span> · Lives ${run.lives}</p>
+      <div><p class="wname">Level ${run.level} <span class="muted small">${zoneName(run.level)}</span></p>
+      <p><span class="hearts">${'♥'.repeat(hp)}<span class="muted">${'♥'.repeat(Math.max(0, max - hp))}</span></span> · Lives ${run.lives}</p>
       <p>Scrap ${run.scrap}${keys > 0 ? ' · Key ×' + keys : ''}</p>${job}</div>`;
+  }
+
+  // Minimap of explored rooms. Drawn only when you enter a new room.
+  drawMap() {
+    const g = this.g, lvl = g.lvl, c = this.mapCtx, cv = this.map;
+    if (!lvl || g.state === 'title' || g.state === 'select') {
+      cv.hidden = true;
+      return;
+    }
+    cv.hidden = false;
+    const s = Math.max(1, Math.floor(Math.min(cv.width / lvl.cols, cv.height / lvl.rows)));
+    const ox = Math.floor((cv.width - s * lvl.cols) / 2), oy = Math.floor((cv.height - s * lvl.rows) / 2);
+    c.fillStyle = '#1a0714';
+    c.fillRect(0, 0, cv.width, cv.height);
+    for (let i = 0; i < g.visited.length; i++) {
+      if (!g.visited[i]) continue;
+      const x = ox + (i % lvl.cols) * s, y = oy + Math.floor(i / lvl.cols) * s;
+      c.fillStyle = i === lvl.exitCell ? '#ffd23f' : i === lvl.hostageCell ? '#9cf0a0' : i === lvl.startCell ? '#ffffff' : '#8a6a88';
+      c.fillRect(x, y, Math.max(1, s - (s > 2 ? 1 : 0)), Math.max(1, s - (s > 2 ? 1 : 0)));
+    }
+    if (g.cell >= 0) {
+      c.fillStyle = '#ff4057';
+      c.fillRect(ox + (g.cell % lvl.cols) * s, oy + Math.floor(g.cell / lvl.cols) * s, Math.max(1, s - 1), Math.max(1, s - 1));
+    }
   }
 }

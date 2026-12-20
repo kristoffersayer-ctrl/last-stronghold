@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Last Stronghold</title>
+<link rel="icon" href="data:,">
 <meta name="claude:search" content="A small pixel-art side-scrolling shooter played in the browser. Pick a cat, dog, raccoon, kangaroo or fox and fight through a randomly generated human fortress, collecting tiered loot and freeing caged animals. Retro 8-bit look with a game log box and an inventory side panel, in the style of a classic platformer crossed with an old-school online RPG.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,7 +16,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.35 "Pixelify San
 header{display:flex;gap:12px;align-items:baseline;padding:10px 16px 6px;width:100%;justify-content:center}
 h1{margin:0;font-size:28px;line-height:1.05;color:var(--gold);letter-spacing:1px}
 header span{color:var(--mute)}
-.frame{display:grid;grid-template-columns:auto 250px;grid-template-rows:auto 160px;gap:6px;padding:6px;background:#1d0a16;border:3px solid var(--edge);box-shadow:inset 0 0 0 1px var(--hi)}
+.frame{display:grid;grid-template-columns:auto 250px;grid-template-rows:auto 176px;gap:6px;padding:6px;background:#1d0a16;border:3px solid var(--edge);box-shadow:inset 0 0 0 1px var(--hi)}
 .box{background:var(--panel);border:2px solid var(--edge);box-shadow:inset 0 0 0 1px #4a1d38}
 #play{padding:0;line-height:0}
 canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;background:#000}
@@ -56,11 +57,18 @@ td+td{text-align:end;color:var(--gold)}
 #dialog button.on{border-color:var(--gold);color:var(--gold)}
 .portrait{width:72px;image-rendering:pixelated}
 .flip{transform:scaleX(-1)}
-#statusbox{display:grid;grid-template-columns:56px 1fr;gap:8px;padding:8px;align-content:start}
+#statusbox{display:grid;grid-template-columns:48px 1fr;gap:4px 8px;padding:8px;align-content:start;overflow:hidden}
 #status{display:contents}
 .wide{grid-column:1/-1}
-#status .portrait{width:56px}
+#status .portrait{width:48px}
 .hearts{color:#ff4057}
+#minimap{width:100%;height:auto;image-rendering:pixelated;border:1px solid var(--edge);display:block}
+#minimap[hidden]{display:none}
+.small{font-size:12px}
+.skill{margin-top:8px}
+.skill p{display:flex;justify-content:space-between;margin:0}
+.bar{height:6px;background:#22081a;border:1px solid #4a1d38;margin:2px 0}
+.bar i{display:block;height:100%}
 #touch{display:none;gap:8px;padding:10px;width:100%;justify-content:space-between}
 #touch div{display:flex;gap:8px}
 #touch button{width:56px;height:56px;font-size:18px;touch-action:none;user-select:none}
@@ -79,13 +87,13 @@ footer a{color:var(--gold)}
     <div id="tab-body"></div>
   </aside>
   <section id="logbox" class="box"><div id="log" aria-live="polite"></div><div id="dialog" hidden></div></section>
-  <section id="statusbox" class="box"><div id="status"></div></section>
+  <section id="statusbox" class="box"><div id="status"></div><canvas id="minimap" class="wide" width="220" height="56" aria-label="Map of explored rooms" hidden></canvas></section>
 </main>
 <div id="touch">
   <div><button data-key="left" aria-label="Left">&lt;</button><button data-key="right" aria-label="Right">&gt;</button></div>
-  <div><button data-key="up" aria-label="Talk">Up</button><button data-key="shoot" aria-label="Shoot">Fire</button><button data-key="jump" aria-label="Jump">Jump</button><button data-key="ok" aria-label="Start">OK</button></div>
+  <div><button data-key="down" aria-label="Down">Dn</button><button data-key="up" aria-label="Up">Up</button><button data-key="dig" aria-label="Dig">Dig</button><button data-key="shoot" aria-label="Shoot">Fire</button><button data-key="jump" aria-label="Jump">Jump</button><button data-key="ok" aria-label="Start">OK</button></div>
 </div>
-<footer>Arrows to move, Z to jump, X to shoot, Up to talk, Shift to dash as the fox, P to pause. Every level is new, but each has only one way through.</footer>
+<footer>Arrows to move and climb, Z to jump, X to shoot, C to dig, Up to talk, Shift to dash as the fox, P to pause. You start at 0,0 and the exit can be in any direction. Every level is new, but each has only one way through.</footer>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>
