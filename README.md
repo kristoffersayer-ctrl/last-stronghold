@@ -22,6 +22,8 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Semi / burst (assault rifle) | V |
 | Climb ladders | W / S |
 | Drop through a ledge | Double-tap S and hold |
+| Place dirt | Right click where you point (or B in front of you), up to 4 tiles away |
+| Load an FMJ round | X (the next shot goes through dirt and clay) |
 | Dig | C (hold W or S to dig up or down), or double-tap and hold A, D, W or S to dig left, right, up or down |
 | Duck | S |
 | Dodge roll | Space (or F / Shift); the fox rolls farther |
@@ -53,6 +55,8 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
   | Heavy (rare) | Rocket Launcher (3, semi-auto), Machine Gun (100, full-auto) | 1000 |
 
   You start with a 9mm. Enemies, turrets and chests drop guns and ammo boxes; a second copy of a gun you own is stripped for its rounds. Hostages sell ammo and fit extended magazines for scrap. Rockets also blast dirt.
+- **Dirt building.** Digging dirt puts it in a pouch that holds 10. Place it back to climb over obstacles or wall yourself in. Placed dirt has 10 health: bullets (yours and theirs) do 3, a blast within 2 tiles does 10, and one 2 to 3 tiles away does 8. Natural dirt still stops bullets without breaking.
+- **FMJ rounds.** Sold by hostages (8 scrap) or, very rarely, dropped by enemies. Load one with X and your next shot goes straight through dirt and clay.
 - **Enemies in three tiers.** Fast ones chip away half a heart per hit; heavy ones are slow and hit hard.
 
   | Tier | Fast, chip damage | Slow, heavy damage | Shows up |

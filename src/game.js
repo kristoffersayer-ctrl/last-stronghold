@@ -132,7 +132,7 @@ export class Game {
 
   newRun(animalIdx) {
     this.run = {
-      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, ...newArsenal(), level: 1, companions: [],
+      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, ...newArsenal(), level: 1, companions: [],
       seed: (Math.random() * 1e9) >>> 0,
     };
     this.startLevel(1);
@@ -158,6 +158,7 @@ export class Game {
     this.popups = [];
     this.particles = [];
     this.keysHeld = new Set();
+    this.placed = new Map(); // tile index -> health of dirt the player placed
     this.openedGates = new Set();
     this.kills = 0;
     this.found = 0;
@@ -208,7 +209,7 @@ export class Game {
     this.banner = { text: `Level ${n}`, sub: zoneName(n), t: 2.6 };
     const size = `${lvl.cols * CW} by ${lvl.rows * CH}`;
     this.log(`Level ${n}: ${zoneName(n)}. A ${size} maze of stone. The exit could be in any direction.`, '#ffd23f');
-    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
+    if (n === 1) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Dug dirt goes in your pouch: right click to place it. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -221,6 +222,8 @@ export class Game {
     this.run = { ...data.run };
     if (!this.run.xp) this.run.xp = startingXp(ANIMALS[this.run.animal].skills);
     if (!this.run.guns || !GUN[this.run.gun]) Object.assign(this.run, newArsenal()); // saves from before the gun roster
+    this.run.dirt ??= 0;
+    this.run.fmj ??= 0;
     delete this.run.weapon;
     delete this.run.inventory;
     this.sel = data.run.animal;
@@ -503,6 +506,8 @@ export class Game {
       p.walked -= TILE * 8;
     }
     this.updateDig(dt, dir, upHeld, downHeld);
+    if (input.hit('place')) this.placeDirt();
+    if (input.hit('fmj')) this.armFmj();
 
     this.updateAim();
     this.updateGun(dt);
@@ -572,6 +577,81 @@ export class Game {
     if (this.aiming && Math.abs(Math.cos(this.aim)) > 0.01) p.face = Math.cos(this.aim) > 0 ? 1 : -1;
   }
 
+  // Dug dirt goes in a pouch that holds 10.
+  pocketDirt(x, y) {
+    const run = this.run;
+    if (run.dirt >= 10) return this.popup('Dirt pouch full', x, y, '#c9a070');
+    run.dirt++;
+    this.popup(`+1 dirt (${run.dirt}/10)`, x, y, '#c9a070');
+    this.changed();
+  }
+
+  // Right click places a dirt block where you point (B places one in front of you).
+  placeDirt() {
+    const p = this.player, run = this.run;
+    let tx, ty;
+    if (mouse.rightClick) {
+      tx = Math.floor((mouse.x + this.camX) / TILE);
+      ty = Math.floor((mouse.y + this.camY) / TILE);
+    } else {
+      tx = Math.floor((p.face > 0 ? p.x + p.w + 2 : p.x - 2) / TILE);
+      ty = Math.floor((p.y + p.h - 2) / TILE);
+    }
+    mouse.rightClick = false;
+    if (run.dirt <= 0) return this.warnOnce('nodirt', 'Your dirt pouch is empty. Dig dirt to fill it (it holds 10).');
+    if (this.tile(tx, ty) !== T.AIR) return;
+    const cxp = tx * TILE + 8, cyp = ty * TILE + 8;
+    if (Math.hypot(cxp - (p.x + 5), cyp - (p.y + 7)) > TILE * 4) return this.warnOnce('far', 'Too far away. You can place dirt up to 4 tiles from you.');
+    const box = { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
+    if (overlap(box, p) || this.guards.some((e) => overlap(box, e))) return;
+    this.setTile(tx, ty, T.DIRT);
+    this.placed.set(ty * this.lvl.width + tx, 10);
+    run.dirt--;
+    this.burst(cxp, cyp, this.theme.dirt, 6, 40);
+    sfx('door');
+    this.changed();
+  }
+
+  // Damage a block the player placed; returns true if it was one.
+  damageBlock(tx, ty, amount) {
+    const idx = ty * this.lvl.width + tx;
+    if (!this.placed.has(idx)) return false;
+    const hp = this.placed.get(idx) - amount;
+    if (hp > 0) this.placed.set(idx, hp);
+    else {
+      this.placed.delete(idx);
+      this.setTile(tx, ty, T.AIR);
+      this.burst(tx * TILE + 8, ty * TILE + 8, this.theme.dirt, 10, 90);
+    }
+    return true;
+  }
+
+  // Blasts do 10 to placed blocks within 2 tiles and 8 out to 3 tiles.
+  blastBlocks(x, y) {
+    const t0x = Math.floor(x / TILE) - 3, t0y = Math.floor(y / TILE) - 3;
+    for (let ty = t0y; ty <= t0y + 6; ty++)
+      for (let tx = t0x; tx <= t0x + 6; tx++) {
+        if (!this.placed.has(ty * this.lvl.width + tx)) continue;
+        const d = Math.hypot(tx * TILE + 8 - x, ty * TILE + 8 - y);
+        if (d <= TILE * 2) this.damageBlock(tx, ty, 10);
+        else if (d <= TILE * 3) this.damageBlock(tx, ty, 8);
+      }
+  }
+
+  // X loads one FMJ round: your next shot passes through dirt and clay.
+  armFmj() {
+    const p = this.player, run = this.run;
+    if (p.fmjArmed) {
+      p.fmjArmed = false;
+      this.popup('FMJ unloaded', p.x + 5, p.y - 12, '#c9ced8');
+      return;
+    }
+    if (run.fmj <= 0) return this.warnOnce('nofmj', 'No FMJ rounds. Hostages sell them, and enemies very rarely drop one.');
+    p.fmjArmed = true;
+    this.popup('FMJ loaded', p.x + 5, p.y - 12, '#ffe08a');
+    sfx('select');
+  }
+
   // Seconds to dig a tile for this animal, or null if it can't.
   digTime(c) {
     const a = this.animal;
@@ -613,10 +693,12 @@ export class Game {
     p.dig.t += dt;
     if (Math.random() < 0.3) this.particles.push({ x: tx * TILE + rnd(2, 14), y: ty * TILE + rnd(2, 14), vx: rnd(-40, 40), vy: rnd(-80, -20), t: 0.3, color: c === T.CLAY ? this.theme.clay : this.theme.dirt });
     if (p.dig.t >= time) {
+      const idx = ty * this.lvl.width + tx, wasPlaced = this.placed.delete(idx);
       this.setTile(tx, ty, T.AIR);
       this.burst(tx * TILE + 8, ty * TILE + 8, c === T.CLAY ? this.theme.clay : this.theme.dirt, 8, 70);
       sfx('hit');
-      this.addXp('engineering', c === T.CLAY ? 12 : 6);
+      if (c === T.DIRT) this.pocketDirt(tx * TILE + 8, ty * TILE);
+      if (!wasPlaced) this.addXp('engineering', c === T.CLAY ? 12 : 6);
       if (Math.random() < 0.06) this.spawnPickup({ kind: 'scrap', amount: 1 }, tx * TILE + 8, ty * TILE + 8);
       p.dig = null;
     }
@@ -724,6 +806,14 @@ export class Game {
       x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed,
       dmg: w.dmg * this.fx.damage, pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: w.color,
     });
+    if (p.fmjArmed && !w.splash && run.fmj > 0) {
+      const b = this.bullets[this.bullets.length - 1];
+      b.fmj = true;
+      b.color = '#ffe08a';
+      run.fmj--;
+      p.fmjArmed = false;
+      this.changed();
+    }
     if (w.splash) p.vx -= Math.cos(this.aim) * 60;
     if (w.id === 'mg') p.vx -= Math.cos(this.aim) * 8;
     sfx(w.splash ? 'enemyShoot' : 'shoot');
@@ -734,7 +824,7 @@ export class Game {
   enemyBlast(b) {
     const p = this.player, shell = b.kind === 'shell';
     this.burst(b.x, b.y, shell ? '#ffb030' : '#5a6a3a', shell ? 18 : 12, shell ? 140 : 90);
-    if (shell) { this.burst(b.x, b.y, '#ff5a2e', 10, 90); this.shake = 0.2; sfx('hurt'); } else sfx('hit');
+    if (shell) { this.burst(b.x, b.y, '#ff5a2e', 10, 90); this.shake = 0.2; sfx('hurt'); this.blastBlocks(b.x, b.y); } else sfx('hit');
     if (this.state === 'play' && Math.hypot(p.x + 5 - b.x, p.y + p.h / 2 - b.y) < b.blast + 6) this.hurt(b.dmg);
   }
 
@@ -750,7 +840,8 @@ export class Game {
     const t0y = Math.floor((y - r) / TILE), t1y = Math.floor((y + r) / TILE);
     for (let ty = t0y; ty <= t1y; ty++)
       for (let tx = t0x; tx <= t1x; tx++)
-        if (this.tile(tx, ty) === T.DIRT && Math.hypot(tx * TILE + 8 - x, ty * TILE + 8 - y) < r + 4) this.setTile(tx, ty, T.AIR);
+        if (this.tile(tx, ty) === T.DIRT && !this.placed.has(ty * this.lvl.width + tx) && Math.hypot(tx * TILE + 8 - x, ty * TILE + 8 - y) < r + 4) this.setTile(tx, ty, T.AIR);
+    this.blastBlocks(x, y);
   }
 
   hurt(amount) {
@@ -989,6 +1080,11 @@ export class Game {
       p.hp = Math.min(this.maxHp, p.hp + 1);
       this.popup('+1 heart', x, y, '#ff6b81');
       sfx('pickup');
+    } else if (item.kind === 'fmj') {
+      run.fmj += item.amount || 1;
+      this.popup('FMJ round!', x, y - 8, '#ffe08a');
+      this.log('You found an FMJ round. Press X to load it: the shot goes through dirt and clay.', '#ffe08a');
+      sfx('rare');
     } else if (item.kind === 'ammo') {
       const g = GUN[item.gun], cap = maxAmmo(item.gun), have = run.ammo[item.gun] || 0;
       const n = Math.min(item.amount ?? ammoPack(item.gun), cap - have);
@@ -1051,7 +1147,14 @@ export class Game {
       b.y += b.vy * dt;
       b.t -= dt;
       if (b.splash && Math.random() < 0.5) this.particles.push({ x: b.x - Math.sign(b.vx) * 4, y: b.y, vx: 0, vy: -10, t: 0.3, color: '#9a93a8' });
-      let dead = b.t <= 0 || this.solidAt(b.x, b.y);
+      let dead = b.t <= 0;
+      if (!dead) {
+        const tx = Math.floor(b.x / TILE), ty = Math.floor(b.y / TILE), c = this.tile(tx, ty);
+        if (isSolid(c) && !(b.fmj && (c === T.DIRT || c === T.CLAY))) {
+          dead = true;
+          if (!b.splash && b.kind !== 'shell') this.damageBlock(tx, ty, 3); // bullets chip placed dirt
+        }
+      }
       if (!dead && b.friendly) {
         for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
           for (const e of [...list])
@@ -1182,6 +1285,16 @@ export class Game {
         this.tradeMenu('Counted them myself.');
       },
     });
+    opts.push({
+      label: `FMJ round (8 scrap), you have ${run.fmj}`,
+      fn: () => {
+        if (run.scrap < 8) return this.tradeMenu('You need 8 scrap for an FMJ round.');
+        run.scrap -= 8;
+        run.fmj++;
+        this.changed();
+        this.tradeMenu('Full metal jacket. Goes through dirt and clay like butter. Press X to load it.');
+      },
+    });
     if (!st.ext) {
       const cost = extCost(g.id);
       opts.push({
@@ -1281,6 +1394,19 @@ export class Game {
         if (c === T.DIRT && y > 0 && grid[(y - 1) * LW + x] === T.AIR) c = 9;
         ctx.drawImage(tiles[c], px, py);
       }
+    for (const [idx, hp] of this.placed) {
+      const x = idx % LW, y = (idx / LW) | 0;
+      if (x < c0 || x > c1 || y < r0 || y > r1) continue;
+      const bx = x * TILE, by = y * TILE;
+      ctx.fillStyle = 'rgba(255,240,200,0.18)'; // packed by paw
+      ctx.fillRect(bx + 1, by + 1, 14, 1);
+      if (hp >= 10) continue;
+      const k = 1 - hp / 10;
+      ctx.fillStyle = 'rgba(20,12,28,0.65)';
+      ctx.fillRect(bx + 5, by + 2, 1, Math.round(12 * k));
+      ctx.fillRect(bx + 2, by + 7, Math.round(11 * k), 1);
+      ctx.fillRect(bx + 11, by + 9, 1, Math.round(6 * k));
+    }
     if (p.dig) {
       const k = Math.min(1, p.dig.t / p.dig.time);
       ctx.fillStyle = 'rgba(20,12,28,0.6)';
@@ -1369,6 +1495,14 @@ export class Game {
         const img = S.weapons[g.id];
         this.sprite(img, k.x + 4 - img.width / 2, k.y + 1 + bob);
       } else if (it.kind === 'ammo') this.sprite(S.ammo[it.gun], k.x - 1, k.y - 1 + bob);
+      else if (it.kind === 'fmj') {
+        ctx.fillStyle = '#1a1220';
+        ctx.fillRect(k.x + 1, k.y - 1 + bob, 5, 10);
+        ctx.fillStyle = '#d0a040';
+        ctx.fillRect(k.x + 2, k.y + 3 + bob, 3, 5);
+        ctx.fillStyle = '#ffe08a';
+        ctx.fillRect(k.x + 2, k.y + bob, 3, 3);
+      }
       else this.sprite(it.kind === 'scrap' ? S.items.scrap : S.items.heart, k.x - 1, k.y - 1 + bob);
     }
     this.followers.forEach((f, i) => {
@@ -1460,6 +1594,20 @@ export class Game {
     ctx.drawImage(S.items.scrap, x, 14);
     drawText(ctx, String(run.scrap), x + 12, 16, '#c9ced8');
     x += 32;
+    ctx.fillStyle = this.theme.dirt;
+    ctx.fillRect(x, 15, 7, 7);
+    ctx.fillStyle = 'rgba(255,240,200,0.35)';
+    ctx.fillRect(x, 15, 7, 1);
+    drawText(ctx, `${run.dirt}`, x + 10, 16, '#e0c090');
+    x += 22;
+    if (run.fmj > 0 || p.fmjArmed) {
+      ctx.fillStyle = '#ffe08a';
+      ctx.fillRect(x + 1, 14, 3, 3);
+      ctx.fillStyle = '#d0a040';
+      ctx.fillRect(x + 1, 17, 3, 5);
+      drawText(ctx, p.fmjArmed ? `${run.fmj} LOADED` : `${run.fmj}`, x + 7, 16, '#ffe08a');
+      x += p.fmjArmed ? 48 : 18;
+    }
     if (this.keysHeld.size > this.openedGates.size) ctx.drawImage(S.items.key, x, 15);
     const c = this.coords();
     const g = this.gun, st = run.guns[run.gun];

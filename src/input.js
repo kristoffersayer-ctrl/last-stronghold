@@ -7,7 +7,7 @@ const MAP = {
   KeyE: 'talk',
   Space: 'dodge', KeyF: 'dodge', ShiftLeft: 'dodge', ShiftRight: 'dodge',
   KeyC: 'dig', KeyQ: 'dig',
-  KeyR: 'reload', KeyV: 'mode',
+  KeyR: 'reload', KeyV: 'mode', KeyB: 'place', KeyX: 'fmj',
   Digit1: 'gun1', Digit2: 'gun2', Digit3: 'gun3', Digit4: 'gun4', Digit5: 'gun5', Digit6: 'gun6', Digit7: 'gun7', Digit8: 'gun8',
   Enter: 'ok', Escape: 'back', KeyP: 'pause', KeyM: 'mute',
 };
@@ -15,7 +15,7 @@ const MAP = {
 const held = new Set();
 const pressed = new Set();
 
-export const mouse = { x: 0, y: 0, down: false, active: false };
+export const mouse = { x: 0, y: 0, down: false, active: false, rightClick: false };
 
 export const input = {
   down: (a) => held.has(a),
@@ -62,11 +62,19 @@ export function bindMouse(canvas) {
     if (e.pointerType === 'touch') return;
     e.preventDefault();
     at(e);
+    if (e.button === 2) {
+      // right click places dirt where you point
+      mouse.rightClick = true;
+      input.press('place');
+      input.release('place');
+      return;
+    }
     canvas.setPointerCapture?.(e.pointerId);
     mouse.down = true;
     input.press('click');
   });
-  const up = () => {
+  const up = (e) => {
+    if (e.button === 2) return;
     mouse.down = false;
     input.release('click');
   };
