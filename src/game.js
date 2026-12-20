@@ -690,7 +690,7 @@ export class Game {
 
   respawn() {
     const p = this.player;
-    Object.assign(p, { x: this.checkpoint.x, y: this.checkpoint.y, vx: 0, vy: 0, hp: this.maxHp, inv: 1.5, climb: false, dig: null, duck: false, h: PH, dodgeT: 0 });
+    Object.assign(p, { x: this.checkpoint.x, y: this.checkpoint.y, vx: 0, vy: 0, hp: this.maxHp, inv: 1.5, climb: false, dig: null, duck: false, h: PH, dodgeT: 0, hang: null });
     this.changed();
   }
 
@@ -1037,6 +1037,8 @@ export class Game {
       // and you hop up a little, which makes it easy to step onto a ledge
       // climb up at 80; holding S slides down quickly
       p.vy = downHeld && !upHeld ? 200 : upHeld && !downHeld ? -80 : 0;
+      if (p.ladHold && dir === p.ladHold) dir = 0;
+      else p.ladHold = 0;
       p.vx = dir * 60;
       if (dir) p.face = dir;
       const lx = p.ladX ?? ptx, cxp = p.x + p.w / 2;
@@ -1079,11 +1081,52 @@ export class Game {
     }
 
     if (!p.climb) {
-      // rolling into a ladder stops the roll there, lined up to climb
+      // rolling into a ladder ends the roll and puts you on the ladder, climbing as usual
       if (p.dodgeT > 0 && onLadder && ptx !== p.dodgeFrom) {
         p.dodgeT = 0;
         p.vx = 0;
+        p.vy = 0;
+        p.jumpBuf = 0;
+        this.unduck(true);
+        p.climb = true;
+        p.ladX = ptx;
         p.x = ptx * TILE + 3;
+        p.ladHold = p.dodgeDir; // the key you rolled with doesn't walk you off the ladder until you let go
+        return;
+      }
+      // ledge grab: in the air, holding toward a ledge whose top is right at
+      // your head, you catch it and pull yourself up onto it
+      if (p.hang) {
+        p.hang.t -= dt;
+        p.vx = 0;
+        p.vy = 0;
+        if (p.hang.t <= 0) {
+          const { tx, ty, dir: hd } = p.hang;
+          p.hang = null;
+          p.y = ty * TILE - p.h;
+          p.x = hd > 0 ? tx * TILE + 1 : tx * TILE + TILE - p.w - 1;
+          p.vy = 0;
+          p.onGround = true;
+          this.addXp('agility', 2);
+        }
+        return;
+      }
+      if (dir && !p.onGround && !p.duck && p.dodgeT <= 0 && p.vy > -120) {
+        const tx = Math.floor((dir > 0 ? p.x + p.w + 2 : p.x - 2) / TILE);
+        const ty = Math.floor((p.y + 4) / TILE); // the tile at hand height
+        for (const ly of [ty, ty + 1]) {
+          const top = ly * TILE;
+          if (top < p.y - 8 || top > p.y + 6) continue; // has to be very close to your hands
+          if (!this.solid(tx, ly) || this.solid(tx, ly - 1) || this.solid(tx, ly - 2)) continue;
+          if (this.solid(ptx, ly - 1) || this.solid(ptx, ly - 2)) continue; // room to pull up
+          p.hang = { t: 0.16, tx, ty: ly, dir };
+          p.y = top - 2;
+          p.vx = 0;
+          p.vy = 0;
+          p.face = dir;
+          sfx('jump');
+          return;
+        }
       }
       if (p.dodgeT > 0) {
         p.dodgeT -= dt;
@@ -2657,7 +2700,7 @@ export class Game {
       this.sprite(S.hostages[f.id][fr], f.x + 5 - 12, f.y + Math.sin(t * 3 + i) * 2, f.face < 0);
     });
     if (this.state !== 'dead' && !(p.inv > 0 && p.dodgeT <= 0 && Math.floor(t * 20) % 2)) {
-      const fr = p.climb || p.cling ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
+      const fr = p.climb || p.cling || p.hang ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
       const feet = p.y + p.h;
       ctx.save();
       if (p.dodgeT > 0) {

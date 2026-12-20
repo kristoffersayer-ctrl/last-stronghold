@@ -13,7 +13,7 @@ export function makeCanvas(w, h) {
   return [c, x];
 }
 
-function painter(x) {
+export function painter(x) {
   const R = (px, py, w, h, c) => {
     x.fillStyle = c;
     x.fillRect(px, py, w, h);
@@ -26,7 +26,7 @@ function painter(x) {
   return { R, D };
 }
 
-function outline(c, x, color = OUTLINE) {
+export function outline(c, x, color = OUTLINE) {
   const { width: w, height: h } = c;
   const img = x.getImageData(0, 0, w, h);
   const a = img.data;
