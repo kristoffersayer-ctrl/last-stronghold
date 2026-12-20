@@ -273,7 +273,9 @@ export class UI {
         const i = ry * cols + rx, seen = g.visited[i];
         if (!seen && !g.hasMap) continue;
         c.fillStyle = !seen ? '#4a2f48' : i === lvl.exitCell ? '#ffd23f' : i === lvl.hostageCell ? '#9cf0a0' : i === lvl.startCell ? '#ffffff' : '#8a6a88';
-        c.fillRect(ox + rx * s, oy + ry * s, box, box);
+        // big rooms: close the gap to the next cell of the same room
+        const same = (j) => g.groupOf && g.groupOf[i] >= 0 && g.groupOf[i] === g.groupOf[j];
+        c.fillRect(ox + rx * s, oy + ry * s, rx + 1 < cols && same(i + 1) ? s : box, ry + 1 < rows && same(i + cols) ? s : box);
       }
     if (g.hasCompass) {
       const mark = (cell, col) => {
@@ -289,7 +291,7 @@ export class UI {
       c.fillStyle = '#ffd23f';
       for (let i = 0; i < lvl.adj.length; i++)
         for (const n of lvl.adj[i]) {
-          if (n < i) continue;
+          if (n < i || (g.groupOf && g.groupOf[i] >= 0 && g.groupOf[i] === g.groupOf[n])) continue;
           const rx = i % cols, ry = Math.floor(i / cols);
           const x = n === i + 1 ? ox + (rx + 1) * s - 0.5 : ox + rx * s + box / 2;
           const y = n === i + 1 ? oy + ry * s + box / 2 : oy + (ry + 1) * s - 0.5;

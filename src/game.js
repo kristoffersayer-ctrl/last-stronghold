@@ -3,7 +3,7 @@ import { themeFor, phaseName, PHASES } from './theme.js';
 import { buildPuzzle, buildThrone } from './rooms.js';
 import { NODES, EDGES, neighbours, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
-import { ENEMIES, pickEnemy } from './enemies.js';
+import { ENEMIES, pickEnemy, difficultyFor } from './enemies.js';
 import { SETS, SLOTS, SET_IDS, SPARE_MAX, pieceName, gearStats, randomPiece } from './armor.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
@@ -300,6 +300,9 @@ export class Game {
     this.worldW = lvl.width * TILE;
     this.worldH = lvl.height * TILE;
     this.visited = new Uint8Array(lvl.cols * lvl.rows);
+    // big rooms span several map cells; seeing one part counts for all of it
+    this.groupOf = new Int32Array(lvl.cols * lvl.rows).fill(-1);
+    (lvl.groups || []).forEach((g, i) => g.forEach((c) => (this.groupOf[c] = i)));
     this.guards = [];
     this.turrets = [];
     this.chests = [];
@@ -615,7 +618,8 @@ export class Game {
     if (p.climb) {
       // climb with W/S and shuffle sideways with A/D; slide off either side
       // and you hop up a little, which makes it easy to step onto a ledge
-      p.vy = ((downHeld ? 1 : 0) - (upHeld ? 1 : 0)) * 80;
+      // climb up at 80; holding S slides down quickly
+      p.vy = downHeld && !upHeld ? 200 : upHeld && !downHeld ? -80 : 0;
       p.vx = dir * 60;
       if (dir) p.face = dir;
       const lx = p.ladX ?? ptx, cxp = p.x + p.w / 2;
@@ -653,7 +657,7 @@ export class Game {
         const y0 = p.y;
         this.moveBody(p, dt);
         p.onGround = false;
-        p.walked += Math.abs(p.y - y0) * 4; // a rung climbed is worth four steps
+        p.walked += Math.max(0, y0 - p.y) * 4 + Math.max(0, p.y - y0); // a rung climbed is worth four steps; sliding down, one
       }
     }
 
@@ -738,6 +742,7 @@ export class Game {
     const cell = Math.floor((p.y + 7) / TILE / CH) * this.lvl.cols + Math.floor((p.x + 5) / TILE / CW);
     if (cell >= 0 && cell < this.visited.length && !this.visited[cell]) {
       this.visited[cell] = 1;
+      if (this.groupOf[cell] >= 0) for (const c of this.lvl.groups[this.groupOf[cell]]) this.visited[c] = 1;
       this.ui && (this.ui.mapDirty = true);
     }
     this.cell = cell;
@@ -1210,7 +1215,7 @@ export class Game {
   }
 
   updateEnemies(dt) {
-    const p = this.player, lv = this.run.level;
+    const p = this.player, lv = this.run.level, diff = difficultyFor(lv);
     const near = (e) => Math.abs(e.x - p.x) < W && Math.abs(e.y - p.y) < HPX;
     for (const e of this.guards) {
       if (!near(e) && !e.d.boss && !e.minion) continue; // far-away humans sleep
@@ -1222,7 +1227,11 @@ export class Game {
       const ex = e.x + e.w / 2, ey = e.y + e.h;
       const dx = p.x + 5 - ex, dy = p.y + p.h - ey;
       const facing = Math.sign(dx) === e.dir || Math.abs(dx) < 24;
-      const sight = (e.alerted ? 190 : this.fx.sight) * d.sight;
+      const sight = (e.alerted ? 190 : this.fx.sight) * d.sight * diff.sight;
+      if (this.updateCover(e, dt, dx, dy, sight, diff)) {
+        this.moveBody(e, dt);
+        continue;
+      }
       const sees = d.boss || Math.abs(dx) < sight && Math.abs(dy) < (d.shot === 'bag' || d.shot === 'shell' ? 90 : 48) && (facing || e.alerted) && this.los(e, p);
       if (sees) {
         if (!e.alerted) this.popup('!', ex, e.y - 10, '#ff5a4a');
@@ -1238,8 +1247,10 @@ export class Game {
         if (e.cd <= 0) {
           this.enemyAttack(e, dx, dy);
           e.shots++;
-          if (e.shots < d.burst) e.cd = 0.14;
-          else { e.shots = 0; e.cd = Math.max(d.cd * 0.6, d.cd - 0.04 * lv) * rnd(0.85, 1.2); }
+          if (e.shots < d.burst + (d.boss ? 0 : diff.burst)) e.cd = 0.14;
+          else { e.shots = 0; e.cd = (d.cd / diff.fireRate) * rnd(0.85, 1.2); }
+          // on later levels, a human who has spotted you may dig in behind a dirt block
+          if (!d.boss && !e.minion && e.onGround && (e.blocks ?? diff.blocks) > 0 && Math.random() < diff.cover * 0.5) this.takeCover(e, diff);
         }
       } else {
         e.cd = Math.max(e.cd, 0.4);
@@ -1267,7 +1278,7 @@ export class Game {
         e.ang += d * Math.min(1, dt * 4);
         e.cd -= dt;
         if (e.cd <= 0) {
-          e.cd = Math.max(1.2, 2.2 - 0.1 * lv);
+          e.cd = Math.max(0.8, 2.2 / diff.fireRate);
           this.bullets.push({ x: e.x + 7 + Math.cos(e.ang) * 9, y: e.y + 3 + Math.sin(e.ang) * 9, vx: Math.cos(e.ang) * 120, vy: Math.sin(e.ang) * 120, friendly: false, t: 3 });
           sfx('enemyShoot');
         }
@@ -1275,9 +1286,72 @@ export class Game {
     }
   }
 
+  // Drop a dirt block on the floor tile in front (toward the player) to hide behind.
+  takeCover(e, diff) {
+    // the first whole tile past the human's edge, so the block never overlaps them
+    const tx = e.dir > 0 ? Math.floor((e.x + e.w - 1) / TILE) + 1 : Math.floor(e.x / TILE) - 1, ty = Math.floor((e.y + e.h - 1) / TILE);
+    const below = this.tile(tx, ty + 1);
+    if (this.tile(tx, ty) !== T.AIR || !(isSolid(below) || below === T.PLAT)) return false;
+    const box = { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
+    if (overlap(box, this.player) || this.guards.some((o) => o !== e && overlap(box, o))) return false;
+    this.setTile(tx, ty, T.DIRT);
+    this.placed.set(ty * this.lvl.width + tx, 10);
+    this.burst(tx * TILE + 8, ty * TILE + 8, this.theme.dirt, 6, 40);
+    e.blocks = (e.blocks ?? diff.blocks) - 1;
+    e.cover = { tx, ty, side: e.dir };
+    e.coverT = 0.5;
+    e.peeking = false;
+    this.popup('Cover!', e.x + e.w / 2, e.y - 10, '#e0c090');
+    return true;
+  }
+
+  // Fighting from cover: duck behind the block, pop up to shoot, duck again.
+  // Returns false once the cover is gone or useless (you got round it).
+  updateCover(e, dt, dx, dy, sight, diff) {
+    const c = e.cover;
+    if (!c) return false;
+    const intact = this.tile(c.tx, c.ty) === T.DIRT;
+    if (!intact || Math.sign(dx) !== c.side || Math.abs(dx) > sight * 1.6 || Math.abs(dy) > 80) {
+      e.cover = null;
+      this.setDuck(e, false);
+      return false;
+    }
+    e.vx = 0;
+    e.dir = c.side;
+    e.coverT -= dt;
+    if (e.coverT <= 0) {
+      e.peeking = !e.peeking;
+      e.coverT = e.peeking ? 0.75 : diff.peek * rnd(0.8, 1.2);
+      if (e.peeking) e.cd = Math.min(e.cd, 0.2);
+    }
+    this.setDuck(e, !e.peeking);
+    if (e.peeking) {
+      e.cd -= dt;
+      if (e.cd <= 0) {
+        this.enemyAttack(e, dx, dy);
+        e.shots++;
+        if (e.shots < e.d.burst + diff.burst) e.cd = 0.14;
+        else { e.shots = 0; e.cd = (e.d.cd / diff.fireRate) * rnd(0.85, 1.2); }
+      }
+    }
+    return true;
+  }
+
+  // Ducked humans are short enough to hide fully behind one block.
+  setDuck(e, on) {
+    const h = on ? Math.min(e.d.h, 13) : e.d.h;
+    if (e.h === h) return;
+    if (!on && this.solidAt(e.x + 1, e.y + e.h - h) ) return; // no room to stand
+    e.y += e.h - h;
+    e.h = h;
+    e.duck = on;
+  }
+
   // A human's attack: aimed bullets, a shotgun spread, or something lobbed.
   enemyAttack(e, dx, dy) {
-    const d = e.d, ex = e.x + e.w / 2, gy = e.y + (e.h > 16 ? 8 : 4);
+    const d = e.d, ex = e.x + e.w / 2;
+    // from behind cover, shoot over the top of the block
+    const gy = e.cover ? Math.min(e.y + (e.h > 16 ? 8 : 4), e.cover.ty * TILE - 3) : e.y + (e.h > 16 ? 8 : 4);
     e.aim = 0.25;
     if (d.boss) return this.bossAttack(e, dx, dy);
     if (d.shot === 'bag' || d.shot === 'shell') {
@@ -1290,7 +1364,8 @@ export class Game {
     }
     const p = this.player, ty = p.y + p.h / 2 - gy;
     const ang = Math.atan2(Math.max(-40, Math.min(40, ty)), Math.max(20, Math.abs(dx)));
-    const spread = d.shot === 'pellets' ? [-0.18, 0, 0.18] : [rnd(-0.04, 0.04)];
+    const miss = 0.1 * (1 - difficultyFor(this.run.level).accuracy);
+    const spread = d.shot === 'pellets' ? [-0.18, 0, 0.18] : [rnd(-miss, miss)];
     for (const s of spread) {
       const a = ang + s;
       this.bullets.push({ x: ex + e.dir * 11, y: gy, vx: e.dir * Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, friendly: false, t: d.shot === 'pellets' ? 0.7 : 2.2, dmg: d.dmg });
@@ -1939,7 +2014,14 @@ export class Game {
       const fr = e.aim > 0 ? 2 : Math.abs(e.vx) > 1 ? Math.floor(t * 6) % 2 : 0;
       const img = S.humans[e.type][fr], sc = e.d.scale || 1;
       if (e.flash > 0) ctx.globalAlpha = 0.5;
-      this.sprite(img, e.x + e.w / 2 - (img.width * sc) / 2, e.y + e.h + 1 - img.height * sc, e.dir < 0, sc);
+      if (e.duck) {
+        // crouched behind cover: squash the sprite down onto its feet
+        ctx.save();
+        ctx.translate(Math.round(e.x + e.w / 2), Math.round(e.y + e.h + 1));
+        ctx.scale(e.dir < 0 ? -1 : 1, (e.h + 2) / img.height);
+        ctx.drawImage(img, -Math.round(img.width / 2), -img.height);
+        ctx.restore();
+      } else this.sprite(img, e.x + e.w / 2 - (img.width * sc) / 2, e.y + e.h + 1 - img.height * sc, e.dir < 0, sc);
       ctx.globalAlpha = 1;
       if (e.hp < e.maxHp && !e.d.boss) {
         ctx.fillStyle = '#20121c';

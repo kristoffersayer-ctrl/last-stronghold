@@ -172,6 +172,31 @@ export function buildLevel(seed, level) {
     specials.push({ kind, cell });
   }
 
+  // Big rooms: a few 2x2 and 2x1 rooms, made by knocking down the walls
+  // between cells the maze already joins, so there is still only one route.
+  // A 2x2 room keeps its middle floor as a one-way platform deck (with the
+  // ladder), which makes a two-storey hall to fight across.
+  const groupOf = new Int32Array(adj.length).fill(-1);
+  const groups = [];
+  const linked = (a, b) => adj[a].includes(b) && !gateEdges.has(edgeKey(a, b));
+  const freeCell = (c) => groupOf[c] < 0 && c !== exit && c !== hostageCell;
+  const wantBig = Math.max(1, Math.round(adj.length / 16));
+  for (let tries = 0; tries < adj.length * 2 && groups.length < wantBig; tries++) {
+    const c = rng.int(0, adj.length - 1), x = c % cx, y = Math.floor(c / cx);
+    if (x + 1 >= cx) continue;
+    let cells = null;
+    if (y + 1 < cy && rng.chance(0.45)) {
+      const q = [c, c + 1, c + cx, c + cx + 1];
+      const inner = [[q[0], q[1]], [q[2], q[3]], [q[0], q[2]], [q[1], q[3]]].filter(([a, b]) => linked(a, b)).length;
+      if (q.every(freeCell) && inner === 3) cells = q;
+    }
+    if (!cells && freeCell(c) && freeCell(c + 1) && linked(c, c + 1)) cells = [c, c + 1];
+    if (!cells) continue;
+    for (const k of cells) groupOf[k] = groups.length;
+    groups.push(cells);
+  }
+  const sameRoom = (a, b) => groupOf[a] >= 0 && groupOf[a] === groupOf[b];
+
   // Carve rooms.
   for (let c = 0; c < adj.length; c++) {
     const x0 = (c % cx) * CW, y0 = Math.floor(c / cx) * CH;
@@ -196,7 +221,7 @@ export function buildLevel(seed, level) {
       const cells = [];
       const near = dist[a] <= dist[b] ? a : b; // the side you come from
       const farRoom = near === a ? b : a;
-      const high = b === a + 1 && !gate && !plug && !used.has(near) && near !== hostageCell && !buildRooms.has(near)
+      const high = b === a + 1 && !gate && !plug && !used.has(near) && groupOf[a] < 0 && groupOf[b] < 0 && near !== hostageCell && !buildRooms.has(near)
         && farRoom !== exit && farRoom !== hostageCell
         && buildRooms.size < 2 + level && rng.chance(onPath.has(a) && onPath.has(b) ? 0.3 : 0.05);
       if (high) {
@@ -220,6 +245,25 @@ export function buildLevel(seed, level) {
       const ia = path.indexOf(a), ib = path.indexOf(b);
       passages.push({ a, b, cells, main: ia >= 0 && ib >= 0 && Math.abs(ia - ib) === 1 });
     }
+
+  // Knock down the walls inside big rooms.
+  for (const g of groups) {
+    for (const a of g)
+      for (const b of g) {
+        if (b <= a || !adj[a].includes(b)) continue;
+        const ax = (a % cx) * CW, ay = Math.floor(a / cx) * CH;
+        if (b === a + 1) for (let y = ay + 1; y < ay + CH; y++) set(ax + CW, y, T.AIR);
+        else for (let x = ax + 1; x < ax + CW; x++) if (get(x, ay + CH) !== T.LADDER) set(x, ay + CH, T.PLAT);
+      }
+    if (g.length === 4) {
+      // the wall between the two halves on the row without a doorway, and the middle post
+      const [c0, c1, c2, c3] = g, x0 = (c0 % cx) * CW, y0 = Math.floor(c0 / cx) * CH;
+      for (let y = y0 + 1; y < y0 + 2 * CH; y++) if (get(x0 + CW, y) === T.ROCK || get(x0 + CW, y) === T.DIRT) set(x0 + CW, y, y === y0 + CH ? T.PLAT : T.AIR);
+      for (let x = x0 + 1; x < x0 + 2 * CW; x++) if (get(x, y0 + CH) === T.ROCK || get(x, y0 + CH) === T.DIRT) set(x, y0 + CH, T.PLAT);
+      void c1; void c2; void c3;
+    }
+  }
+  for (const p of passages) if (sameRoom(p.a, p.b)) p.main = false;
 
   // Furnish rooms.
   const entities = [];
@@ -310,7 +354,7 @@ export function buildLevel(seed, level) {
   return {
     seed, level, width: W, height: H, cols: cx, rows: cy, tiles, entities: clean,
     start: { x: sx + 3, y: sy + CH - 1 }, startCell: start, exitCell: exit, hostageCell,
-    gates, gateCells, passages, path, adj, builds,
+    gates, gateCells, passages, path, adj, builds, groups: groups.map((g) => [...g]),
   };
 }
 

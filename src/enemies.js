@@ -57,3 +57,31 @@ export function pickEnemy(level, r = Math.random) {
   const heavy = r() < 0.38;
   return ENEMY_IDS.find((id) => ENEMIES[id].tier === tier && (ENEMIES[id].role === 'heavy') === heavy);
 }
+
+// ---------------------------------------------------------------------------
+// GUN-BATTLE DIFFICULTY: how hard the humans fight on each level.
+// The game uses the last row whose `from` is at or below the current level
+// (Dungeon 1-1 is level 1; each world-map stop adds 1, up to about 15).
+// Edit the numbers to tune it. Nothing else needs changing.
+//   fireRate  how often they shoot: 1 = normal, 2 = twice as often
+//   burst     extra shots added to every burst (guards fire 1, cops 2...)
+//   accuracy  0 to 1: how tight their aim is (1 = dead on)
+//   sight     how far they spot you: 1 = normal
+//   cover     0 to 1: chance a human who spots you drops a dirt block and fights from behind it
+//   peek      seconds they stay ducked behind cover before popping up to shoot
+//   blocks    how many cover blocks each human can place in a fight
+// ---------------------------------------------------------------------------
+export const DIFFICULTY = [
+  { from: 1, fireRate: 1.0, burst: 0, accuracy: 0.6, sight: 1.0, cover: 0, peek: 1.4, blocks: 0 },
+  { from: 2, fireRate: 1.1, burst: 0, accuracy: 0.65, sight: 1.05, cover: 0.2, peek: 1.3, blocks: 1 },
+  { from: 4, fireRate: 1.25, burst: 0, accuracy: 0.72, sight: 1.1, cover: 0.4, peek: 1.1, blocks: 2 },
+  { from: 7, fireRate: 1.45, burst: 1, accuracy: 0.8, sight: 1.2, cover: 0.6, peek: 0.9, blocks: 2 },
+  { from: 10, fireRate: 1.65, burst: 1, accuracy: 0.88, sight: 1.3, cover: 0.75, peek: 0.8, blocks: 3 },
+  { from: 13, fireRate: 1.85, burst: 2, accuracy: 0.94, sight: 1.4, cover: 0.85, peek: 0.7, blocks: 3 },
+];
+
+export function difficultyFor(level) {
+  let row = DIFFICULTY[0];
+  for (const r of DIFFICULTY) if (r.from <= level) row = r;
+  return row;
+}

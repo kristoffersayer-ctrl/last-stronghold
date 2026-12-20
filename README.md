@@ -20,7 +20,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Switch gun | 1 to 8, or the mouse wheel |
 | Reload | R (also reloads by itself when the magazine runs dry) |
 | Semi / burst (assault rifle) | V |
-| Climb ladders | W / S, with A / D to shuffle sideways; slide off a side to hop onto a ledge |
+| Climb ladders | W / S (S slides down fast), with A / D to shuffle sideways; slide off a side to hop onto a ledge |
 | Drop through a ledge | Double-tap S and hold |
 | Place dirt | Right click: on the tile next to you toward the pointer (8 directions). Hold it to keep placing with no delay, e.g. aim down and jump to build a pillar. Shift + right click places on the tile under the pointer, up to 4 tiles away. B places in front of you |
 | Load an FMJ round | X (the next shot goes through dirt and clay) |
@@ -59,6 +59,8 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 - **Dirt building.** Digging dirt puts it in a pouch that holds 10. Place it back to climb over obstacles or wall yourself in. Placed dirt has 10 health: bullets (yours and theirs) do 3, a blast within 2 tiles does 10, and one 2 to 3 tiles away does 8. Natural dirt still stops bullets without breaking.
 - **FMJ rounds.** Sold by hostages and the shop or, very rarely, dropped by enemies. Load one with X and your next shot goes straight through dirt and clay.
 - **Five phases on a world map.** Between levels you walk a Mario-style map and choose your next stop. Each phase has five stops: three dungeons, a puzzle room and a shop. The path forks after the first dungeon (puzzle room or second dungeon); both ways lead to the shop and the Gate dungeon, which opens the next phase. Phases: the Meadow, the Market, the Courtyard, the Castle and the Throne Room, where the Human King is the final boss.
+- **Big rooms.** Some rooms are 2x1 halls or 2x2 two-storey halls with a platform deck in the middle, built from rooms the maze already joins (so there is still one route).
+- **Gun battles get harder.** The table at the bottom of `src/enemies.js` (`DIFFICULTY`) sets, per level, how often humans shoot, extra shots per burst, aim, sight range, and how likely they are to drop a dirt block and fight from behind it (duck, pop up, shoot, duck). Edit the numbers there to tune it.
 - **High doorways.** Some doorways between side-by-side rooms are high up the wall, too high to jump. The room you come from has a dirt pile: dig it, then stack three blocks against the wall (or hold right click aiming down and jump) and jump through. Cats (double jump) and raccoons (wall climb) can sometimes skip the building.
 - **Puzzle rooms** (`src/rooms.js`) need dirt placing: build stairs, bridge a pit, or climb to a key. They pay out a good chest and two FMJ rounds.
 - **Shop.** Barty the Beaver sells guns, ammo, FMJ rounds, a full dirt pouch, extra lives and extended mags.
@@ -92,6 +94,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | `src/theme.js` | Per-level palette from bright to dark |
 | `src/animals.js` | Playable animals and hostages |
 | `src/prices.js` | **Every scrap price** (shop, hostage trades, extended mags, ransom). Edit the numbers here. |
+| `src/enemies.js` | Enemy types, and the `DIFFICULTY` table: gun-battle settings per level |
 | `src/loot.js` | Gun roster, ammo limits, drop odds |
 | `src/font.js` | 3x5 pixel font for the game screen |
 | `src/sfx.js` | Synthesised sound effects |
