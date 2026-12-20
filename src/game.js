@@ -1,6 +1,6 @@
 import { generateLevel, T, TILE, CW, CH, isSolid } from './levelgen.js';
 import { themeFor, phaseName, PHASES } from './theme.js';
-import { buildPuzzle, buildBossRoom } from './rooms.js';
+import { buildPuzzle, buildBossRoom, buildPractice } from './rooms.js';
 import { NODES, EDGES, neighbours, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ENEMIES, PHASE_BOSS, pickEnemy, difficultyFor } from './enemies.js';
@@ -149,12 +149,13 @@ export class Game {
     return this.animal.luck + this.run.companions.length * 0.5;
   }
 
-  newRun(animalIdx) {
+  newRun(animalIdx, practice = false) {
     this.run = {
       animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], utility: { frag: 0, stun: 0, gas: 0 }, util: null, ...newArsenal(), level: 1, companions: [],
       seed: (Math.random() * 1e9) >>> 0, score: 0, phase: 1, cleared: [], at: 'start', inLevel: null,
     };
     this.refreshSkills();
+    if (practice) return;
     this.markPhaseStart();
     this.log('Choose your path on the map. Clear the Gate dungeon to reach the next phase.', '#9cf0a0');
     this.openMap();
@@ -270,6 +271,24 @@ export class Game {
     this.openMap();
   }
 
+  // Practice: a throwaway run in a tiny fixed level, then back to the picker.
+  startPractice() {
+    this.newRun(this.sel, true);
+    Object.assign(this.run, { practice: true, lives: 99 });
+    sfx('door');
+    this.startLevel(1, 'practice');
+  }
+
+  endPractice() {
+    this.run = null;
+    this.mapView = false;
+    this.paused = false;
+    this.dialog = null;
+    this.ui?.showDialog(null);
+    this.state = 'select';
+    this.changed();
+  }
+
   // The run as it was when this phase began: losing every life in a boss
   // fight sends you back here.
   markPhaseStart() {
@@ -356,9 +375,9 @@ export class Game {
     run.level = n;
     this.setTheme(run.phase, node.step || 2);
     const bossType = PHASE_BOSS[run.phase - 1];
-    const lvl = bossRoom ? buildBossRoom(n) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : generateLevel((run.seed + n * 7919) >>> 0, n);
+    const lvl = id === 'practice' ? buildPractice() : bossRoom ? buildBossRoom(n) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : generateLevel((run.seed + n * 7919) >>> 0, n);
     if (bossRoom) this.theme.light = Math.min(this.theme.light, 0.45); // boss rooms are lit up for the fight
-    this.levelLabel = bossRoom ? (run.phase === PHASE_COUNT ? 'The Deep Cell' : 'Boss room') : nodeTitle(run.phase, id);
+    this.levelLabel = id === 'practice' ? 'Practice' : bossRoom ? (run.phase === PHASE_COUNT ? 'The Deep Cell' : 'Boss room') : nodeTitle(run.phase, id);
     this.door = null;
     this.boss = null;
     this.lvl = lvl;
@@ -403,7 +422,7 @@ export class Game {
           break;
         }
         case 'turret': this.turrets.push({ x: px + 1, y: foot - 12, w: 14, h: 12, hp: 4 + n, cd: 1.5, ang: Math.PI, flash: 0 }); break;
-        case 'chest': this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false, cache: !!e.cache, special: e.special }); break;
+        case 'chest': this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false, cache: !!e.cache, special: e.special, gun: !!e.gun }); break;
         case 'key': this.keys.push({ x: px + 3, y: foot - 10, w: 11, h: 7, id: e.id, taken: false }); break;
         case 'flag': this.flags.push({ x: px + 4, y: foot - 20, w: 8, h: 20, up: false }); break;
         case 'exit': this.door = { x: px, y: foot - 32, w: 16, h: 32 }; break;
@@ -427,6 +446,7 @@ export class Game {
     this.hasMap = false;
     this.hasCompass = false;
     this.route = [];
+    this.tip = null;
     this.checkpoint = { ...this.spawn };
     // freed prisoners ride along as icons in the top-left corner, not in the level
     this.followers = [];
@@ -439,9 +459,10 @@ export class Game {
     this.paused = false;
     this.mapView = false;
     this.state = 'play';
-    this.banner = { text: this.levelLabel, sub: bossRoom ? ENEMIES[bossType].name : phaseName(run.phase), t: 2.6 };
+    this.banner = { text: this.levelLabel, sub: lvl.practice ? `Try out the ${this.animal.name}` : bossRoom ? ENEMIES[bossType].name : phaseName(run.phase), t: 2.6 };
     const size = `${lvl.width} by ${lvl.height}`;
-    if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
+    if (lvl.practice) this.log(`Practice room for the ${this.animal.name}: jump up to the key, dig through the dirt, get past the guard and open the gate to the door. Esc leaves.`, '#9cf0a0');
+    else if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
     else if (lvl.boss) this.log(run.phase === PHASE_COUNT ? 'The deepest cell. The Human King has fled down here to make his last stand. Bring him down!' : `Boss fight: ${ENEMIES[bossType].name} blocks the way to the next phase. Bring them down!`, '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
     if (!run.tipShown && (run.tipShown = true)) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold F and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
@@ -450,7 +471,7 @@ export class Game {
   }
 
   snapshot() {
-    return this.run && ['play', 'clear', 'dead', 'map', 'shop'].includes(this.state) ? { run: this.run } : {};
+    return this.run && !this.run.practice && ['play', 'clear', 'dead', 'map', 'shop'].includes(this.state) ? { run: this.run } : {};
   }
 
   restore(data) {
@@ -586,6 +607,11 @@ export class Game {
         if (input.navRight()) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); this.changed(); }
         if (input.confirm()) { sfx('door'); this.newRun(this.sel); }
         if (input.hit('back')) this.state = 'title';
+        // double-tap S: drop into a small practice level with this animal
+        if (input.hit('down')) {
+          if (this.t - (this.selTapAt ?? -1) < 0.35) { this.selTapAt = -1; this.startPractice(); }
+          else this.selTapAt = this.t;
+        }
         break;
       case 'play':
         // map view: the game is paused and the mouse scrubs the camera over the level
@@ -601,6 +627,7 @@ export class Game {
           if (input.hit('pause')) this.devToggle('noclip');
           if (input.hit('god')) this.devToggle('god');
         } else if (input.hit('pause')) this.paused = !this.paused;
+        if (input.hit('back') && !this.dialog && this.run.practice) { this.endPractice(); break; }
         if (input.hit('back') && !this.dialog) this.paused = !this.paused;
         if (this.paused && input.hit('fmj')) { this.askExitLevel(); break; } // X while paused: exit level
         if (this.paused) break;
@@ -691,6 +718,7 @@ export class Game {
     this.cell = cell;
 
     this.updateInteractions();
+    if (this.state !== 'play' || !this.run) return; // left the level (practice door, boss room...)
     this.updateEnemies(dt);
     this.updateFx(dt);
 
@@ -709,6 +737,7 @@ export class Game {
     this.camX = Math.max(0, Math.min(this.worldW - W, this.camX));
     this.camY = Math.max(0, Math.min(this.worldH - HPX, this.camY));
     if (this.banner) this.banner.t -= dt;
+    if (this.tip && (this.tip.t -= dt) <= 0) this.tip = null;
   }
 
   // ------------------------------------------------------------ utility
@@ -1474,7 +1503,12 @@ export class Game {
         sfx('open');
         this.addXp('engineering', 10);
         if (c.special) this.run.score++;
-        if (c.special === 'map') {
+        if (c.gun) {
+          // practice chest: always a random gun, plus a word on what chests hold
+          this.spawnPickup({ kind: 'gun', gun: GUNS[Math.floor(Math.random() * GUNS.length)].id }, c.x + 7, c.y);
+          this.tip = { title: 'Chests', text: ['Open chests to find better weapons,', 'ammo, utilities (grenades) and hearts.', 'Walk over what drops out to take it.'], t: 7 };
+          this.changed();
+        } else if (c.special === 'map') {
           this.hasMap = true;
           this.ui && (this.ui.mapDirty = true);
           this.popup('Level map!', c.x + 7, c.y - 8, '#7fd8ff');
@@ -1507,6 +1541,12 @@ export class Game {
     const h = this.hostage;
     this.nearHostage = h && h.state === 'caged' && Math.abs(p.x + 5 - (h.x + 12)) < 26 && Math.abs(p.y - h.y - 8) < 24;
     if (this.nearHostage && input.hit('talk')) this.openDialog();
+    if (this.door && overlap(p, this.door) && this.run.practice) {
+      sfx('door');
+      this.log('Practice done. Pick your animal and press Enter when you are ready.', '#9cf0a0');
+      this.endPractice();
+      return;
+    }
     if (this.door && overlap(p, this.door) && NODES[this.run.inLevel]?.gate && !this.inBoss) {
       // the last level of a phase leads on into the boss room
       sfx('door');
@@ -2776,6 +2816,19 @@ export class Game {
       ctx.globalAlpha = 1;
     }
     if (this.dialog) drawCentered(ctx, this.dialog.title ? 'Choose in the box below' : 'Talking: choose in the box below', W / 2, HPX - 12, '#ffd23f');
+    if (this.tip) {
+      // a small info window (fades out at the end)
+      const tp = this.tip, lines = tp.text, bw = Math.max(...lines.map((l) => textWidth(l))) + 16, bh = 22 + lines.length * 10;
+      const bx = Math.round(W / 2 - bw / 2), by = HPX - bh - 22;
+      ctx.globalAlpha = Math.min(1, tp.t);
+      ctx.fillStyle = 'rgba(20,12,28,0.88)';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = '#ffd23f';
+      ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+      drawCentered(ctx, tp.title, W / 2, by + 5, '#ffd23f');
+      lines.forEach((l, i) => drawCentered(ctx, l, W / 2, by + 18 + i * 10, '#ffffff'));
+      ctx.globalAlpha = 1;
+    }
     if (run.dev) {
       const t = `DEV  P FREE ROAM ${run.noclip ? 'ON' : 'OFF'}  I INVINCIBLE ${run.god ? 'ON' : 'OFF'}`;
       drawText(ctx, t, W - 4 - textWidth(t), 28, '#7fd8ff');
@@ -2922,6 +2975,7 @@ export class Game {
     });
     drawCentered(ctx, 'A/D or arrows to choose', W / 2, 184, '#ffffff');
     drawCentered(ctx, 'Enter, Space or click to start', W / 2, 196, '#ffffff');
+    drawCentered(ctx, 'Double-tap S to try it out in a practice room', W / 2, 208, '#9cf0a0');
   }
 
   drawWon() {

@@ -3,7 +3,7 @@
 // level object the generator makes, so the game can play it the same way.
 //
 //   # rock   B brick   d dirt   c clay   = platform   H ladder   X metal block
-//   g gate   k gate key   C chest (good loot)   P start   E exit door
+//   g gate   k gate key   C chest (good loot)   W chest with a random gun   P start   E exit door
 //   G enemy   T turret   K the boss   . air
 // Entities stand in the tile they are drawn in (feet at its bottom).
 
@@ -121,6 +121,7 @@ function build(rows, level, extra = []) {
       if (ch === 'g') gateCells.push({ x, y, id: 0 });
       else if (ch === 'k') { entities.push({ type: 'key', x, y, id: 0 }); keyAt = { x, y }; }
       else if (ch === 'C') entities.push({ type: 'chest', x, y, tier: 2, cache: true });
+      else if (ch === 'W') entities.push({ type: 'chest', x, y, tier: 2, gun: true }); // practice: a random gun
       else if (ch === 'P') { start = { x, y }; entities.push({ type: 'start', x, y }); }
       else if (ch === 'E') { entities.push({ type: 'exit', x, y }); exitAt = { x, y }; }
       else if (ch === 'G') entities.push({ type: 'guard', x, y });
@@ -148,4 +149,35 @@ export function buildBossRoom(level) {
 }
 export const buildThrone = buildBossRoom;
 
-export const ROOM_MAPS = { STEPS, BRIDGE, TOWER, THRONE };
+// Practice room (double-tap S on the animal picker): 2x2 rooms to try an
+// animal out. Jump the ledges to the key (top right), dig through the dirt
+// (bottom left), get past a guard and open the gate to the exit door.
+// The chest on the first ledge always holds a random gun.
+const PRACTICE = [
+  '########################',
+  '#..........#...........#',
+  '#..........#...........#',
+  '#..........#.......k...#',
+  '#..........#....======.#',
+  '#.....W................#',
+  '#....===.......===.....#',
+  '#......................#',
+  '#....P.................#',
+  '##H#####################',
+  '#.H........#...........#',
+  '#.H........#...........#',
+  '#.H........#...........#',
+  '#.H........#...........#',
+  '#.H...dd...#...........#',
+  '#.H...dd...g...........#',
+  '#.H...dd...g...........#',
+  '#.H...dd...g...........#',
+  '#.H...dd.G.g.......E...#',
+  '########################',
+];
+
+export function buildPractice() {
+  return { ...build(PRACTICE, 1), practice: true };
+}
+
+export const ROOM_MAPS = { STEPS, BRIDGE, TOWER, THRONE, PRACTICE };

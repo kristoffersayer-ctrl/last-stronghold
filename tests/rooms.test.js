@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPuzzle, buildBossRoom } from '../src/rooms.js';
+import { buildPuzzle, buildBossRoom, buildPractice } from '../src/rooms.js';
 import { reach, T } from '../src/levelgen.js';
 import { canVisit, neighbours, NODES } from '../src/worldmap.js';
 
@@ -43,4 +43,13 @@ test('map paths fork and unlock in order', () => {
   assert.ok(!canVisit('d3', ['d1', 'pz']) && !canVisit('d3', ['d1', 'd2']));
   assert.ok(canVisit('sh', ['d1', 'pz', 'd2']) && canVisit('d3', ['d1', 'pz', 'd2']), 'then you can walk past the shop');
   assert.equal(Object.values(NODES).filter((n) => n.kind === 'dungeon').length, 3);
+});
+
+test('practice room: 2x2 rooms, key reachable, exit behind the gate', () => {
+  const l = buildPractice();
+  assert.equal(l.cols, 2);
+  assert.equal(l.rows, 2);
+  assert.ok(has(reach(l), l, at(l, 'key')), 'key reachable');
+  assert.ok(!has(reach(l), l, at(l, 'exit')), 'exit locked');
+  assert.ok(has(reach(l, new Set([0])), l, at(l, 'exit')), 'exit once the gate opens');
 });
