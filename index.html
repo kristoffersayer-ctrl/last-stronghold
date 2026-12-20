@@ -104,6 +104,10 @@ td+td{text-align:end;color:var(--gold)}
 #minimap{flex:1;min-height:36px;width:100%;image-rendering:pixelated;border:1px solid var(--edge);display:block;cursor:crosshair}
 #minimap[hidden]{display:none}
 .small{font-size:12px}
+.guide{margin:2px 0 4px;padding-left:16px;font-size:13px;line-height:1.25}
+.guide.good li::marker{content:'+ ';color:#9cf0a0}
+.guide.weak li::marker{content:'- ';color:#ff6b81}
+.portrait.mini{width:28px;vertical-align:middle}
 .skill{margin-top:5px}
 .skill .small{font-size:11px;line-height:1.2}
 .skill p{display:flex;justify-content:space-between;margin:0}

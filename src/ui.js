@@ -166,8 +166,23 @@ export class UI {
     if (!this.dirty) return;
     this.dirty = false;
     for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === this.tab);
-    this.bodyEl.innerHTML = this[this.tab]();
+    // on the animal picker the panel explains the highlighted animal (Options still works)
+    this.bodyEl.innerHTML = g.state === 'select' && this.tab !== 'settings' ? this.animalGuide() : this[this.tab]();
     this.statusEl.innerHTML = this.status();
+  }
+
+  // What the highlighted animal on the picker is like to play.
+  animalGuide() {
+    const a = ANIMALS[this.g.sel], gd = a.guide;
+    const list = (xs, cls) => `<ul class="guide ${cls}">${xs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    const stats = SKILLS.map((s) => `<tr><td>${s.name}</td><td style="color:${s.color}">${a.skills[s.id]}</td></tr>`).join('');
+    return `<p class="wname"><img class="portrait mini" src="${this.portraits[a.id]}" alt=""> ${a.name}</p>
+      <p class="ability">${esc(gd.style)}</p>
+      <p class="label">Good at</p>${list(gd.good, 'good')}
+      <p class="label">Weak at</p>${list(gd.weak, 'weak')}
+      <p class="small muted">${esc(gd.tip)}</p>
+      <p class="label">Starting skills</p><table class="keys">${stats}</table>
+      <p class="small muted">A/D to look at another animal. Double-tap S to try it in a practice room.</p>`;
   }
 
   // Compact spec card for a gun.

@@ -2962,10 +2962,11 @@ export class Game {
       drawCentered(ctx, a.name, cx, 91, on ? '#ffd23f' : '#9a93a8');
     });
     const a = ANIMALS[this.sel];
-    drawCentered(ctx, a.ability, W / 2, 106, '#9cf0a0');
+    drawCentered(ctx, a.guide.style, W / 2, 101, '#ffffff');
+    drawCentered(ctx, a.ability, W / 2, 111, '#9cf0a0');
     const bx = W / 2 - 70;
     SKILLS.forEach((s, i) => {
-      const y = 120 + i * 11, v = a.skills[s.id];
+      const y = 124 + i * 11, v = a.skills[s.id];
       drawText(ctx, s.name, bx - 70, y, '#c9ced8');
       drawText(ctx, String(v), bx - 12, y, s.color);
       ctx.fillStyle = '#3a3346';
@@ -2973,7 +2974,7 @@ export class Game {
       ctx.fillStyle = s.color;
       ctx.fillRect(bx, y, 14 * v, 5);
     });
-    drawCentered(ctx, 'A/D or arrows to choose', W / 2, 184, '#ffffff');
+    drawCentered(ctx, 'A/D or arrows to choose (more about it in the side panel)', W / 2, 184, '#ffffff');
     drawCentered(ctx, 'Enter, Space or click to start', W / 2, 196, '#ffffff');
     drawCentered(ctx, 'Double-tap S to try it out in a practice room', W / 2, 208, '#9cf0a0');
   }
