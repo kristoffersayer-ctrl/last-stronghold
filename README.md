@@ -60,7 +60,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 - **Five phases on a world map.** Between levels you walk a Mario-style map and choose your next stop. Each phase has five stops: three dungeons, a puzzle room and a shop. The path forks after the first dungeon (puzzle room or second dungeon); both ways lead to the shop and the Gate dungeon, which opens the next phase. Phases: the Meadow, the Market, the Courtyard, the Castle and the Throne Room, where the Human King is the final boss.
 - **Puzzle rooms** (`src/rooms.js`) need dirt placing: build stairs, bridge a pit, or climb to a key. They pay out a good chest and two FMJ rounds.
 - **Shop.** Barty the Beaver sells guns, ammo, FMJ rounds, a full dirt pouch, extra lives and extended mags.
-- **Score.** Every pickup and every kill is 1 point; a boss is 3.
+- **Score.** Every pickup and every kill is 1 point; a boss is 3. A kill with a shot fired while jumping or falling scores double.
 - **Enemies in three tiers.** Fast ones chip away half a heart per hit; heavy ones are slow and hit hard.
 
   | Tier | Fast, chip damage | Slow, heavy damage | Shows up |

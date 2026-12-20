@@ -976,6 +976,7 @@ export class Game {
     this.bullets.push({
       x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed, vy: Math.sin(ang) * w.speed,
       dmg: w.dmg * this.fx.damage, pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: w.color,
+      air: !p.onGround && !p.climb, // jumping or falling: a kill with this shot scores double
     });
     if (p.fmjArmed && !w.splash && run.fmj > 0) {
       const b = this.bullets[this.bullets.length - 1];
@@ -999,13 +1000,13 @@ export class Game {
     if (this.state === 'play' && Math.hypot(p.x + 5 - b.x, p.y + p.h / 2 - b.y) < b.blast + 6) this.hurt(b.dmg);
   }
 
-  explode(x, y, r, dmg) {
+  explode(x, y, r, dmg, air = false) {
     this.burst(x, y, '#ffb030', 22, 160);
     this.burst(x, y, '#ff5a2e', 12, 100);
     this.shake = 0.25;
     sfx('hurt');
     for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
-      for (const e of [...list]) if (Math.hypot(e.x + e.w / 2 - x, e.y + e.h / 2 - y) < r + 8) this.damage(e, dmg, isGuard);
+      for (const e of [...list]) if (Math.hypot(e.x + e.w / 2 - x, e.y + e.h / 2 - y) < r + 8) this.damage(e, dmg, isGuard, 0, air);
     // rockets blast dirt (not stone)
     const t0x = Math.floor((x - r) / TILE), t1x = Math.floor((x + r) / TILE);
     const t0y = Math.floor((y - r) / TILE), t1y = Math.floor((y + r) / TILE);
@@ -1239,7 +1240,8 @@ export class Game {
     e.cd = angry ? 0.9 : 1.4;
   }
 
-  damage(e, dmg, isGuard, from = 0) {
+  // air: the shot was fired while jumping or falling, which doubles the kill's score.
+  damage(e, dmg, isGuard, from = 0, air = false) {
     if (e.hp <= 0) return;
     // riot shields soak most of a shot from the front
     if (isGuard && e.d.shield && from && from === -e.dir && e.alerted) {
@@ -1261,7 +1263,9 @@ export class Game {
     list.splice(list.indexOf(e), 1);
     this.burst(e.x + e.w / 2, e.y + e.h / 2, isGuard ? e.d.look.shirt : '#ffb030', 14, 120);
     this.kills++;
-    this.addScore(e.d?.boss ? 3 : 1, e.x + e.w / 2, e.y);
+    const pts = (e.d?.boss ? 3 : 1) * (air ? 2 : 1);
+    this.addScore(pts, e.x + e.w / 2, e.y);
+    if (air) this.popup('Air kill x2!', e.x + e.w / 2, e.y - 20, '#7fd8ff');
     if (e.d?.boss) {
       // the king falls: open the way out
       this.door = { x: e.x + e.w / 2 - 8, y: e.y + e.h - 32, w: 16, h: 32 };
@@ -1383,7 +1387,7 @@ export class Game {
               b.hit.add(e);
               if (b.splash) dead = true;
               else {
-                this.damage(e, b.dmg, isGuard, Math.sign(b.vx));
+                this.damage(e, b.dmg, isGuard, Math.sign(b.vx), b.air);
                 if (!b.pierce) dead = true;
               }
             }
@@ -1393,7 +1397,7 @@ export class Game {
       }
       if (dead) {
         if (b.blast) this.enemyBlast(b);
-        else if (b.splash) this.explode(b.x, b.y, b.splash, b.dmg);
+        else if (b.splash) this.explode(b.x, b.y, b.splash, b.dmg, b.air);
         else if (b.t > 0) this.burst(b.x, b.y, b.friendly ? b.color : '#ff5a4a', 3, 50);
         this.bullets.splice(i, 1);
       }
