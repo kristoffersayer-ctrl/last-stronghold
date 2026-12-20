@@ -912,7 +912,8 @@ export class Game {
     const diggable = (tx, ty) => !!this.digTime(this.tile(tx, ty));
     if (dir && !p.climb) {
       const ex = dir > 0 ? p.x + p.w + 1 : p.x - 1, tx = Math.floor(ex / TILE);
-      for (const y of [p.y + p.h / 2, p.y + p.h - 2]) if (diggable(tx, Math.floor(y / TILE))) return dir > 0 ? 'right' : 'left';
+      // dirt at your feet, middle or just your head all count
+      for (const y of [p.y + p.h / 2, p.y + p.h - 2, p.y + 1]) if (diggable(tx, Math.floor(y / TILE))) return dir > 0 ? 'right' : 'left';
     }
     if (upHeld && (p.onGround || p.climb) && diggable(cx, Math.floor((p.y - 4) / TILE))) return 'up';
     const below = Math.floor((p.y + p.h + 1) / TILE);
@@ -943,8 +944,10 @@ export class Game {
     else if (way === 'up') { tx = cx; ty = Math.floor((p.y - 4) / TILE); }
     else {
       tx = Math.floor((way === 'right' ? p.x + p.w + 2 : p.x - 2) / TILE);
-      ty = Math.floor((p.y + p.h / 2) / TILE);
-      if (this.tile(tx, ty) !== T.DIRT && this.tile(tx, ty) !== T.CLAY) ty = Math.floor((p.y + p.h - 2) / TILE);
+      // dig whatever is in the way: middle first, then feet, then head
+      const soft = (y) => this.tile(tx, Math.floor(y / TILE)) === T.DIRT || this.tile(tx, Math.floor(y / TILE)) === T.CLAY;
+      const row = [p.y + p.h / 2, p.y + p.h - 2, p.y + 1].find(soft) ?? p.y + p.h / 2;
+      ty = Math.floor(row / TILE);
     }
     const c = this.tile(tx, ty);
     const time = this.digTime(c);
