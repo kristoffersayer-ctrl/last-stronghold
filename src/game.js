@@ -591,6 +591,7 @@ export class Game {
       p.dodgeT = p.dodgeLen;
       p.dodgeCd = 0.7;
       p.dodgeDir = dir || p.face;
+      p.dodgeFrom = ptx;
       p.inv = Math.max(p.inv, p.dodgeLen);
       if (!p.duck) {
         // tuck into a low ball for the roll
@@ -655,6 +656,12 @@ export class Game {
     }
 
     if (!p.climb) {
+      // rolling into a ladder stops the roll there, lined up to climb
+      if (p.dodgeT > 0 && onLadder && ptx !== p.dodgeFrom) {
+        p.dodgeT = 0;
+        p.vx = 0;
+        p.x = ptx * TILE + 3;
+      }
       if (p.dodgeT > 0) {
         p.dodgeT -= dt;
         p.vx = p.dodgeDir * (a.id === 'fox' ? 320 : 260);
