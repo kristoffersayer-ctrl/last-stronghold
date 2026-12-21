@@ -6,6 +6,7 @@
   "description": "A tiny pixel-art side-scrolling shooter: the animals breach humanity's final stronghold.",
   "scripts": {
     "start": "python3 -m http.server 8000",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "stamp": "node tools/stamp.js"
   }
 }

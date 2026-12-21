@@ -138,6 +138,10 @@ npm test
 
 The tests check that levels can be solved and have exactly one route, that gates need their keys, that the hand-made rooms are present, that the exit's direction varies, that the XP curve matches OSRS, and that the gun roster, ammo limits and drop odds match the design.
 
+## Releasing (cache-busting)
+
+Run `npm run stamp` after changing any file in `src/`. It writes an import map into `index.html` that tags every module with a hash of its contents (`src/intro.js?v=1a2b3c4d`), so browsers fetch a module again as soon as it changes instead of playing an old cached copy.
+
 ## Changing prices
 
 All scrap prices are in [`src/prices.js`](src/prices.js). To change one on GitHub:
