@@ -20,26 +20,13 @@ const ICONS = {
     R(2, 9, 1, 2, '#3a3424'); R(9, 9, 1, 2, '#3a3424'); R(3, 11, 6, 1, '#3a3424'); // chin strap
     R(5, 4, 2, 2, '#c8b98a'); // badge
   },
-  // Skills: a shield in four quarters, one per kind of skill: gun (Attack),
-  // drill (Engineering), potion (Arcana) and sword (Defense)
+  // Skills: a calculator in rainbow bands, to match Sergeant Sprinkles's fatigues (Kris)
   skills(R) {
-    const rim = '#ffd23f', blue = '#2a58c0'; // a blue shield (Kris)
-    // shield body: square top, tapering to a point
-    const rows = [[0, 14], [0, 14], [0, 14], [0, 14], [0, 14], [0, 14], [0, 14], [0, 14], [0, 14], [1, 12], [2, 10], [3, 8], [5, 4], [6, 2]];
-    rows.forEach(([x, w], y) => {
-      R(x, y, w, 1, blue);
-    });
-    R(6, 0, 2, 14, rim); R(0, 6, 14, 1, rim); // the cross between the quarters
-    // gun (top left): a pistol pointing right
-    R(1, 1, 4, 1, '#d8dce6'); R(1, 2, 4, 1, '#8d96a8'); R(1, 3, 2, 2, '#4a4f5a'); R(3, 3, 1, 1, '#8d96a8');
-    // drill (top right): orange body, steel chuck and a twisted bit pointing down
-    R(9, 0, 4, 2, '#ffb030'); R(9, 0, 4, 1, '#ffd070'); R(10, 2, 2, 1, '#4a4f5a');
-    R(10, 3, 2, 1, '#d8dce6'); R(10, 4, 2, 1, '#8d96a8'); R(10, 5, 1, 1, '#d8dce6');
-    // potion (bottom left): green flask with a cork
-    R(3, 7, 1, 1, '#c98d4b'); R(3, 8, 1, 1, '#f4ecd8'); R(2, 9, 3, 2, '#5fd36a'); R(2, 9, 1, 1, '#c8ffc8'); R(3, 11, 1, 1, '#3a9a46');
-    // sword (bottom right): blade slanting up and right, guard, grip and pommel
-    R(13, 7, 1, 1, '#ffffff'); R(12, 8, 1, 1, '#d8dce6'); R(11, 9, 1, 1, '#d8dce6');
-    R(10, 9, 1, 1, '#6d7482'); R(11, 10, 1, 1, '#6d7482'); R(10, 10, 1, 1, '#7a4a20'); R(9, 11, 1, 1, '#c08018');
+    const RB = ['#e8403a', '#f08a2a', '#f2d23a', '#4ab84a', '#3a8ae0', '#8a4ac8'];
+    for (let y = 0; y < 14; y++) R(1, y, 12, 1, RB[Math.min(5, Math.floor((y * 6) / 14))]); // case
+    R(2, 1, 10, 3, '#1f3a2a'); R(5, 2, 6, 1, '#7dff9a'); // screen
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) R(2 + k * 3, 5 + r * 3, 2, 2, '#ffffff'); // keys
+    R(11, 5, 1, 5, '#ffffff'); R(11, 11, 1, 2, '#ffffff'); // + and = keys
   },
   // Options: a steel cog
   settings(R, D) {
