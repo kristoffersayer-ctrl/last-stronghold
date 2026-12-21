@@ -2500,6 +2500,7 @@ export class Game {
             // humans' heads poke a few pixels above their hitbox, so the hit area starts higher
             if (!dead && !b.hit.has(e) && b.x > e.x - 2 && b.x < e.x + e.w + 2 && b.y > e.y - (isGuard ? 4 : 2) && b.y < e.y + e.h + 2) {
               b.hit.add(e);
+              if (e.hp > 0) this.addXp('defense', 3); // landed shots train Defense too (Kris)
               if (b.splash) dead = true;
               else {
                 let dmg = b.dmg;
