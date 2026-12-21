@@ -1435,12 +1435,12 @@ export class Game {
     return GUN[this.run.gun];
   }
 
-  // Number keys or the mouse wheel switch guns, R reloads, V toggles semi/burst.
+  // Keys 5-8 or the mouse wheel switch guns, R reloads, V toggles semi/burst.
   updateGun(dt) {
     const p = this.player, run = this.run, g = this.gun;
-    // 1-4: gun slots; 5-8: Arcana slots (use what's in them)
-    for (let i = 0; i < GUN_SLOTS; i++) if (input.hit('gun' + (i + 1)) && run.slots[i]) this.switchGun(run.slots[i]);
-    for (let i = 0; i < 4; i++) if (input.hit('gun' + (i + 5))) this.useArcana(i);
+    // 1-4: Arcana slots (use what's in them); 5-8: gun slots (Kris swapped them)
+    for (let i = 0; i < 4; i++) if (input.hit('gun' + (i + 1))) this.useArcana(i);
+    for (let i = 0; i < GUN_SLOTS; i++) if (input.hit('gun' + (i + 5)) && run.slots[i]) this.switchGun(run.slots[i]);
     if (input.hit('nextGun') || input.hit('prevGun')) this.cycleGun(input.hit('nextGun') ? 1 : -1);
     if (input.hit('mode') && g.fire === 'burst') {
       run.fireMode = run.fireMode === 'burst' ? 'semi' : 'burst';
@@ -2124,7 +2124,7 @@ export class Game {
     const run = this.run;
     if (!canBrew(run, r)) return this.brewMenu(`${r.name} needs ${needsText(r)}.`);
     const slot = stash(run, r.id);
-    if (slot < 0) return this.brewMenu(`Your Arcana slots are full. Use something first (keys 5-8).`);
+    if (slot < 0) return this.brewMenu(`Your Arcana slots are full. Use something first (keys 1-4).`);
     for (const [id, n] of Object.entries(r.needs)) run.ingr[id] -= n;
     this.addXp('arcana', r.xp);
     sfx('rare');
@@ -2132,7 +2132,7 @@ export class Game {
     this.brewMenu(`You made a ${r.name} (${r.text.toLowerCase()}). It's in slot ${slot + 5}.`);
   }
 
-  // Keys 5-8 (or a click in the Pack tab): eat or drink what's in that Arcana slot.
+  // Keys 1-4 (or a click in the Pack tab): eat or drink what's in that Arcana slot.
   useArcana(i) {
     const run = this.run, s = run.arcana?.[i];
     if (!s) return;

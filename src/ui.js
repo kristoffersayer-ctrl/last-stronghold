@@ -203,7 +203,7 @@ export class UI {
       <p>${st ? `Mag ${st.mag}/${magSize(run, g.id)} · Ammo ${run.ammo[g.id] || 0}/${maxAmmo(g.id)}` : `Mag ${g.mag} · Ammo max ${maxAmmo(g.id)}`}</p></div>`;
   }
 
-  // Pack: four gun slots (1-4) and four Arcana slots (5-8). Click a gun or
+  // Pack: four gun slots (keys 5-8) and four Arcana slots (keys 1-4). Click a gun or
   // scroll over them to switch; click a potion or food to use it.
   inventory() {
     const g = this.g, run = g.run;
@@ -212,14 +212,14 @@ export class UI {
       const gun = GUN[id], st = id && run.guns[id];
       const mods = st ? [st.ext && 'extended mag', st.scope && 'scope', st.grip && 'grip'].filter(Boolean).join(', ') : '';
       return gun
-        ? `<button class="slot${id === run.gun ? ' on' : ''}" data-act="equip" data-i="${i}" style="--c:${gun.color}" title="${esc(gun.name)} (${i + 1})${mods ? ` · ${mods}` : ''}"><img src="${this.gunUrls[id]}" alt=""><small>${i + 1}</small>${mods ? '<b class="cnt">+</b>' : ''}</button>`
-        : `<span class="slot empty" title="Empty gun slot"><small>${i + 1}</small></span>`;
+        ? `<button class="slot${id === run.gun ? ' on' : ''}" data-act="equip" data-i="${i}" style="--c:${gun.color}" title="${esc(gun.name)} (${i + 5})${mods ? ` · ${mods}` : ''}"><img src="${this.gunUrls[id]}" alt=""><small>${i + 5}</small>${mods ? '<b class="cnt">+</b>' : ''}</button>`
+        : `<span class="slot empty" title="Empty gun slot"><small>${i + 5}</small></span>`;
     });
     const arc = (run.arcana || []).map((a, i) => {
       const r = a && RECIPE[a.id];
       return r
-        ? `<button class="slot aslot" data-act="arc" data-i="${i}" style="--c:${r.color}" title="${esc(r.name)}: ${esc(r.text)} (${i + 5})"><img src="${this.brewUrls[r.id]}" alt=""><small>${i + 5}</small><b class="cnt">${a.n}</b></button>`
-        : `<span class="slot empty" title="Arcana slot: potions and food you brew go here"><small>${i + 5}</small></span>`;
+        ? `<button class="slot aslot" data-act="arc" data-i="${i}" style="--c:${r.color}" title="${esc(r.name)}: ${esc(r.text)} (${i + 1})"><img src="${this.brewUrls[r.id]}" alt=""><small>${i + 1}</small><b class="cnt">${a.n}</b></button>`
+        : `<span class="slot empty" title="Arcana slot: potions and food you brew go here"><small>${i + 1}</small></span>`;
     });
     const have = INGREDIENTS.filter((ig) => run.ingr?.[ig.id]);
     const ingr = have.length
@@ -310,7 +310,7 @@ export class UI {
 
   settings() {
     const keys = [
-      ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Switch gun · use potion', '1-4 or wheel · 5-8'], ['Brew', 'Z'], ['Reload · Semi/burst', 'R · V'],
+      ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Use potion · switch gun', '1-4 · 5-8 or wheel'], ['Brew', 'Z'], ['Reload · Semi/burst', 'R · V'],
       ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Throw · switch grenade', 'E · T'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk (next to a hostage)', 'E'], ['Map · Pause · Mute', 'M · P · N'],
     ];
     if (this.optView === 'display') {

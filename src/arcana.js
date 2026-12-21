@@ -1,6 +1,6 @@
 // Arcana: gather nature ingredients in the levels, then brew potions and cook
 // food from them (Z anywhere, or the cauldron in the sandbox). What you make
-// goes in the four Arcana slots (keys 5-8, or click them in the Pack tab).
+// goes in the four Arcana slots (keys 1-4, or click them in the Pack tab).
 // Ingredients only count up; they don't take a slot.
 
 export const INGREDIENTS = [

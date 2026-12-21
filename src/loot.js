@@ -42,7 +42,7 @@ export function ammoPack(id) {
   return g.cls === 'heavy' ? (id === 'rockets' ? 2 : 50) : g.cls === 'rifle' ? (id === 'hunting' ? 6 : 15) : g.mag;
 }
 
-export const GUN_SLOTS = 4; // guns you can carry at once (keys 1-4)
+export const GUN_SLOTS = 4; // guns you can carry at once (keys 5-8)
 
 export function newArsenal() {
   return { gun: STARTER, guns: { [STARTER]: { mag: GUN[STARTER].mag, ext: false } }, slots: [STARTER, null, null, null], ammo: { [STARTER]: 27 }, fireMode: 'burst' };
