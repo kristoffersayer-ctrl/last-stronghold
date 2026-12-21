@@ -54,6 +54,9 @@ const SECRET_DIG_ENG = 10; // Engineering needed to dig through secret bricks
 const DIRT_SHOTS = [6, 7]; // bullets to break a natural dirt tile (Kris)
 const CONCRETE_BLASTS = 3; // frag/rocket blasts to break a concrete tile (Kris) // seconds to break a concrete tile, before Engineering speeds it up
 const GRAV = 900;
+const WALL_SLIDE = 70; // top speed sliding down a wall (px/s)
+const WALL_KICK = 0.18; // seconds after a slide-jump before you can steer back toward the wall
+const AIR_STEALTH_TIME = 1.8; // 3 ticks off the ground in a row = 1 Stealth XP (Kris)
 // Dev menu (title screen, press D). Only a hash of the password is kept here.
 const DEV_HASH = 0xa1c5864c;
 const MAP_SCRUB = 1.2; // map view: level pixels moved per pixel of mouse movement (was the whole level per screen)
@@ -754,6 +757,12 @@ export class Game {
       this.addXp('agility', 1);
       p.walked -= TILE * 8;
     }
+    // time off the ground (walls, ladders, ledges, mid-air) trains Stealth: 1 XP per 3 ticks in a row (Kris)
+    p.airT = p.onGround || this.run.noclip ? 0 : (p.airT || 0) + dt;
+    if (p.airT >= AIR_STEALTH_TIME) {
+      p.airT -= AIR_STEALTH_TIME;
+      this.addXp('stealth', 1);
+    }
     if (!stunned) {
       if (!this.run.noclip) this.updateDig(dt, dir, upHeld, downHeld);
       if (input.hit('place')) this.placeDirt();
@@ -1023,6 +1032,7 @@ export class Game {
   // Normal movement: walking, jumping, ladders, ducking and the dodge roll.
   movePlayer(dt, dir, upHeld, downHeld) {
     const p = this.player, a = this.animal, fx = this.fx;
+    p.slide = 0; // set again below if you are still sliding down a wall
     const it = this.items;
     const speed = a.speed * fx.move * it.speed, jump = a.jump * (1 + (fx.move - 1) * 0.5) * it.jump;
     const ptx = Math.floor((p.x + p.w / 2) / TILE);
@@ -1190,6 +1200,8 @@ export class Game {
         p.dodgeT -= dt;
         p.vx = p.dodgeDir * (a.id === 'fox' ? 320 : 260);
         if (Math.random() < 0.5) this.particles.push({ x: p.x + 5, y: p.y + p.h - 2, vx: 0, vy: -10, t: 0.25, color: this.theme.backDk });
+      } else if (p.wallKick > 0) {
+        p.wallKick -= dt; // pushing off a wall: a moment before you can steer back into it
       } else {
         p.vx += (dir * speed * (p.duck ? 0.35 : 1) - p.vx) * Math.min(1, dt * 18);
         if (dir && !this.aiming) p.face = dir;
@@ -1197,7 +1209,8 @@ export class Game {
 
       p.jumpBuf = jumpHit && !p.drop ? 0.12 : p.jumpBuf - dt;
       p.coyote = p.onGround ? 0.09 : p.coyote - dt;
-      if (p.onGround) p.airJumps = (a.id === 'cat' ? 1 : 0) + it.airJumps;
+      const maxAirJumps = (a.id === 'cat' ? 1 : 0) + it.airJumps;
+      if (p.onGround) p.airJumps = maxAirJumps;
 
       // raccoon: cling to and climb walls
       const wallSide = dir && this.solidAt(dir > 0 ? p.x + p.w + 1 : p.x - 1, p.y + p.h / 2);
@@ -1212,6 +1225,15 @@ export class Game {
       } else if (p.cling && p.vy > 25) p.vy = 25;
       if (p.wasCling && !p.cling && upHeld && p.vy < 0) p.vy = -200; // pull up over the edge
       p.wasCling = p.cling;
+      // everyone else (no full Tactical set) slides down a wall they hold against while falling;
+      // sliding refreshes your jumps, so you can slide-jump off it (Kris)
+      p.slide = !p.cling && wallSide && !p.onGround && !p.climb && p.dodgeT <= 0 && p.vy > 0 ? dir : 0;
+      if (p.slide) {
+        if (p.vy > WALL_SLIDE) p.vy = WALL_SLIDE;
+        p.airJumps = maxAirJumps;
+        p.face = dir;
+        if (Math.random() < dt * 20) this.particles.push({ x: dir > 0 ? p.x + p.w : p.x, y: p.y + p.h - 4, vx: -dir * 10, vy: -20, t: 0.25, color: this.theme.backDk });
+      }
 
       if (p.jumpBuf > 0 && p.duck) this.unduck();
       if (p.jumpBuf > 0 && !p.duck) {
@@ -1221,10 +1243,11 @@ export class Game {
           p.jumpBuf = 0;
           sfx('jump');
           this.addXp('agility', 2);
-        } else if (p.cling && jumpHit) {
+        } else if ((p.cling || p.slide) && jumpHit) {
           p.vy = -jump * 0.85;
           this.addXp('agility', 3);
           p.vx = -dir * 160;
+          if (p.slide) { p.wallKick = WALL_KICK; p.face = -dir; p.slide = 0; }
           p.jumpBuf = 0;
           sfx('jump');
         } else if (p.airJumps > 0 && jumpHit) {
@@ -1239,7 +1262,7 @@ export class Game {
       // (re-check W here: a ladder exit this frame turns climbing off after jumpHeld was read)
       const held = jumpHeld || (!digUp && upHeld);
       if (!held && p.vy < -140 && !p.cling) p.vy = -140;
-      if (!(p.cling && (upHeld || (stick && p.vy >= 0)))) p.vy = Math.min(MAXFALL, p.vy + GRAV * dt);
+      if (!(p.cling && (upHeld || (stick && p.vy >= 0)))) p.vy = Math.min(p.slide ? WALL_SLIDE : MAXFALL, p.vy + GRAV * dt);
       if (p.drop) p.y += 2;
       const x0 = p.x;
       this.moveBody(p, dt);
@@ -1551,6 +1574,7 @@ export class Game {
       return;
     }
     if (!this.shooting || p.shootCd > 0 || p.climb || p.dodgeT > 0) return;
+    if (p.slide) return this.warnOnce('slidegun', 'Both paws are on the wall while you slide, so you cannot shoot. Jump off first.');
     if (p.cling && slotOf(g.id) !== 0 && this.animal.wallClimb && this.gear?.full !== 'tactical') {
       // a climbing raccoon only has a free paw for its sidearm (a full Tactical set fixes that)
       this.warnOnce('wallgun', 'A climbing raccoon can only fire its sidearm (pistol or shotgun, key 5). A full Tactical set lets it use any gun on a wall.');
@@ -3288,7 +3312,7 @@ export class Game {
       this.sprite(S.hostages[f.id][fr], f.x + 5 - 12, f.y + Math.sin(t * 3 + i) * 2, f.face < 0);
     });
     if (this.state !== 'dead' && !(p.inv > 0 && p.dodgeT <= 0 && Math.floor(t * 20) % 2)) {
-      const fr = p.climb || p.cling || p.hang ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
+      const fr = p.climb || p.cling || p.slide || p.hang ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
       const feet = p.y + p.h;
       ctx.save();
       if (p.dodgeT > 0) {
