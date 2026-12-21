@@ -536,6 +536,14 @@ export function drawTiles(th) {
     for (let y = 2; y < 16; y += 5) R(0, y, 16, 1, th.clayDk);
     for (let i = 0; i < 5; i++) R(Math.floor(n2(i, 11) * 14), Math.floor(n2(i, 12) * 14), 2, 2, th.clayDk);
   });
+  // 10 concrete: Castle and Dungeon caches, Engineering 20 breaks it
+  tile(10, (R) => {
+    R(0, 0, 16, 16, '#7c7c84');
+    R(0, 0, 16, 1, '#a4a4ac'); R(0, 0, 1, 16, '#96969e'); R(0, 15, 16, 1, '#5a5a62'); R(15, 0, 1, 16, '#5a5a62');
+    for (let i = 0; i < 9; i++) R(1 + Math.floor(n2(i, 21) * 14), 1 + Math.floor(n2(i, 22) * 14), 1, 1, i % 3 ? '#66666e' : '#9c9ca4');
+    R(4, 5, 1, 1, '#4c4c54'); R(5, 6, 2, 1, '#4c4c54'); R(7, 7, 1, 2, '#4c4c54'); // a hairline crack
+    R(3, 12, 2, 2, '#4a3a2a'); R(11, 3, 2, 2, '#4a3a2a'); // rebar ends
+  });
   // 4 brick: hand-made rooms
   tile(4, (R) => {
     R(0, 0, 16, 16, th.brickDk);

@@ -16,12 +16,12 @@
 
 import { makeRng } from './rng.js';
 
-export const T = { AIR: 0, ROCK: 1, DIRT: 2, CLAY: 3, BRICK: 4, PLAT: 5, LADDER: 6, GATE: 7, BLOCK: 8 };
+export const T = { AIR: 0, ROCK: 1, DIRT: 2, CLAY: 3, BRICK: 4, PLAT: 5, LADDER: 6, GATE: 7, BLOCK: 8, CONCRETE: 10 }; // 9 is only art (dirt with a mossy top)
 export const TILE = 16;
 export const CW = 12; // room width in tiles (including one wall)
 export const CH = 10; // room height in tiles (including one wall)
 
-const SOLID = [0, 1, 1, 1, 1, 0, 0, 1, 1];
+const SOLID = [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1];
 export const isSolid = (c) => SOLID[c] === 1;
 
 // Level size is set by play time: about 3-4 minutes a level in phase 1
@@ -113,7 +113,7 @@ function walk(adj, start, blocked = null) {
   return { dist, parent };
 }
 
-export function buildLevel(seed, level) {
+export function buildLevel(seed, level, phase = 1) {
   const rng = makeRng(seed);
   const { cx, cy } = levelSize(level);
   const W = cx * CW + 1, H = cy * CH + 1;
@@ -353,15 +353,18 @@ export function buildLevel(seed, level) {
       set(x0 + 9, floor, T.DIRT);
       if (rng.chance(0.5)) set(x0 + 9, floor - 1, T.DIRT);
     }
-    // Clay cache: only diggers (dog, fox) can break clay.
-    if (plain && !onPath.has(c) && c !== start && rng.chance(0.15)) {
+    // Clay cache: only diggers (dog, fox) can break clay. In the Castle and
+    // the Dungeon (phases 4-5) about half are concrete instead, which only
+    // Engineering 20 breaks. Caches are never on the way to the exit.
+    if (plain && !onPath.has(c) && c !== start && rng.chance(phase >= 4 ? 0.2 : 0.15)) {
       const left = !hasSide(c, -1);
       const right = !hasSide(c, 1);
       if (left || right) {
         const bx = left ? x0 + 1 : x0 + 9;
-        for (let x = bx; x < bx + 3; x++) for (let y = floor - 2; y <= floor; y++) set(x, y, T.CLAY);
+        const concrete = phase >= 4 && rng.chance(0.5);
+        for (let x = bx; x < bx + 3; x++) for (let y = floor - 2; y <= floor; y++) set(x, y, concrete ? T.CONCRETE : T.CLAY);
         set(bx + 1, floor, T.AIR);
-        put('chest', bx + 1, floor, { tier: 2, cache: true });
+        put('chest', bx + 1, floor, { tier: 2, cache: true, concrete });
       }
     }
     if (deadEnd && !used.has(c) && rng.chance(0.6)) put('chest', x0 + 3, floor);
@@ -379,7 +382,7 @@ export function buildLevel(seed, level) {
 
 // ---------------------------------------------------------------- solver ----
 // Tile-level reachability for a 2-tile-tall player who can walk, jump 3 tiles
-// up and 4 across, fall, climb ladders and dig dirt (but not clay or rock).
+// up and 4 across, fall, climb ladders and dig dirt (but not clay, concrete or rock).
 
 export const MOVE = { maxClimb: 3, maxJumpLevel: 4, maxJumpUp2: 4, maxJumpUp3: 3, maxJumpDown: 5 };
 
@@ -390,7 +393,7 @@ export function reach(lvl, open = new Set(), extraSolid = null) {
   const f = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
     const c = tiles[i];
-    if (c === T.ROCK || c === T.CLAY || c === T.BRICK || c === T.BLOCK) f[i] = 3;
+    if (c === T.ROCK || c === T.CLAY || c === T.BRICK || c === T.BLOCK || c === T.CONCRETE) f[i] = 3;
     else if (c === T.DIRT || c === T.PLAT) f[i] = 2; // dirt can be dug, so it never blocks
     else if (c === T.LADDER) f[i] = 6;
   }
@@ -485,11 +488,11 @@ export function validate(lvl, { thorough = true } = {}) {
 
 // Levels are correct by construction (rock walls + a room tree); the solver
 // double-checks the smaller ones at load time.
-export function generateLevel(seed, level, { check } = {}) {
+export function generateLevel(seed, level, { check, phase = 1 } = {}) {
   const { cx, cy } = levelSize(level);
   const doCheck = check ?? cx * cy <= 600;
   for (let attempt = 0; attempt < 20; attempt++) {
-    const lvl = buildLevel((seed + attempt * 7919) >>> 0, level);
+    const lvl = buildLevel((seed + attempt * 7919) >>> 0, level, phase);
     if (!doCheck || !validate(lvl, { thorough: false })) {
       lvl.attempts = attempt + 1;
       return lvl;

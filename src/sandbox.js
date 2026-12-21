@@ -122,6 +122,13 @@ const PROPS = {
     R(23, 0, 2, 44, d);
   } },
   campfire: { w: 1, h: 1, cw: 16, ch: 16, ox: 0, oy: 0, art(R) { R(1, 10, 14, 5, '#6a6a70'); R(3, 11, 10, 3, '#2a2018'); R(3, 9, 10, 2, '#6a4a2a'); R(6, 7, 4, 3, '#8a5a30'); } },
+  // the big notice board at the phase 1 camp (Arcana and Engineering tips)
+  guide: { w: 3, h: 1, cw: 48, ch: 44, ox: 0, oy: -28, art(R) {
+    R(6, 20, 3, 24, '#6a4a2a'); R(39, 20, 3, 24, '#6a4a2a'); R(7, 20, 1, 24, '#8a6a40'); R(40, 20, 1, 24, '#8a6a40');
+    R(0, 0, 48, 32, '#c89020'); R(1, 1, 46, 30, '#ffd23f'); R(3, 3, 42, 26, '#f4e8c8'); R(3, 3, 42, 1, '#fff8e0');
+    R(0, 31, 48, 1, '#8a5a10');
+    R(2, 2, 2, 2, '#8a5a10'); R(44, 2, 2, 2, '#8a5a10'); R(2, 28, 2, 2, '#8a5a10'); R(44, 28, 2, 2, '#8a5a10');
+  } },
   flag: { w: 1, h: 1, cw: 16, ch: 40, ox: 0, oy: -24, outline: false, art(R) { R(7, 0, 2, 40, '#d8d0c0'); R(6, 37, 4, 3, '#8a8a90'); } },
   well: { w: 2, h: 2, cw: 32, ch: 46, ox: 0, oy: -14, art(R, D, P) {
     R(3, 2, 2, 30, '#6a4a2a'); R(27, 2, 2, 30, '#6a4a2a'); for (let i = 0; i < 10; i += 2) R(i, 2 + i / 2, 32 - i * 2, 2, i % 4 ? '#a03a30' : '#b8483a');
@@ -223,6 +230,10 @@ const PROPS = {
     R(38, 46, 36, 48, P.s3); R(40, 48, 32, 46, '#0e0a10'); R(42, 44, 28, 4, P.s3);
   } },
 };
+
+// What the phase 1 notice board says.
+const GUIDE_ARCANA = 'ARCANA is nature magic. In the levels, pick up herbs, berries, mushrooms, flowers, roots and glow moss (digging dirt sometimes turns up a root). Press Z anywhere, or use the cauldron here at camp, to brew potions and cook food. What you make goes in your 4 Arcana slots: press 1-4 to use it. Brewing and gathering raise Arcana, which unlocks new recipes and makes potions last longer.';
+const GUIDE_ENGINEERING = 'ENGINEERING is for diggers and builders. Digging, opening chests and unlocking gates raise it. It makes you dig faster, lets you break clay at level 10 and concrete at level 20 (concrete only shows up in the Castle and the Dungeon). At the workbench here at camp you can do gunsmithing: build guns from blueprints (sidearms 5, shotguns 8, SMGs 10, rifles 15, heavy 25), press scrap into ammo and grenades, and fit scopes and grips.';
 
 const propArt = new Map();
 function artFor(type, phase, v) {
@@ -355,6 +366,15 @@ export class Sandbox {
           else this.light((tx + 1) * ST, ty * ST, 34, 0.02);
         }
         this.reserve(cx - 2, cy, 5, 3);
+        // Phase 1: a big notice board right by where you start, explaining
+        // Arcana and Engineering (E to read it).
+        if (phase === 1) {
+          const spots = [[cx - 1, cy + 3], [cx + 2, cy + 3], [cx - 4, cy + 3], [cx - 1, cy + 4]];
+          const at = spots.find(([x, y]) => this.free(x, y, 3, 1)) || spots[0];
+          const q = this.place('guide', at[0], at[1]);
+          this.guide = { q, x: (at[0] + 1.5) * ST, y: (at[1] + 1) * ST };
+          this.reserve(at[0] - 1, at[1] + 1, 5, 1); // keep the spot in front of it clear
+        }
         continue;
       }
       const kind = n.gate ? 'gate' : n.kind;
@@ -603,6 +623,7 @@ export class Sandbox {
     Object.assign(this.player, { x: s.spawn.x, y: s.spawn.y, moving: false, roll: null });
     if (this.blocked(this.player.x, this.player.y, 5, 3)) { const [x, y] = this.freeNear([Math.floor(s.spawn.x / ST), Math.floor(s.spawn.y / ST)]); this.player.x = x; this.player.y = y; }
     this.notes = [];
+    if (this.guide && !this.guide.read && (id || 'start') === 'start') this.g.log('A big notice board stands right by the camp. Walk up to it and press E to read about Arcana and Engineering.', '#ffd23f');
   }
 
   // ------------------------------------------------------------- movement
@@ -691,7 +712,28 @@ export class Sandbox {
     return (this.stations || []).find((st) => Math.abs(p.x - st.x) < 20 && p.y > st.y - 6 && p.y < st.y + 18) || null;
   }
 
+  nearGuide() {
+    const p = this.player, gd = this.guide;
+    return gd && Math.abs(p.x - gd.x) < 30 && p.y > gd.y - 30 && p.y < gd.y + 22 ? gd : null;
+  }
+
+  // The notice board's pages.
+  readGuide(page = 'arcana') {
+    const g = this.g;
+    this.guide.read = true;
+    if (g.ui && !g.ui.portraits.guide) g.ui.portraits.guide = artFor('guide', this.phase, 0).toDataURL();
+    const text = page === 'arcana' ? GUIDE_ARCANA : GUIDE_ENGINEERING;
+    const opts = [
+      page === 'arcana' ? { label: 'Engineering', fn: () => this.readGuide('engineering') } : { label: 'Arcana', fn: () => this.readGuide('arcana') },
+      { label: 'Done', fn: () => g.setDialog(null) },
+    ];
+    sfx('select');
+    g.setDialog({ who: { id: 'guide', name: 'Notice board', kind: 'sign' }, title: page === 'arcana' ? 'Notice board: Arcana' : 'Notice board: Engineering', text, options: opts, sel: 0 });
+    g.log(`Notice board, ${page === 'arcana' ? 'Arcana' : 'Engineering'}: ${text}`, '#ffe9a8');
+  }
+
   interact() {
+    if (this.nearGuide()) return this.readGuide();
     const s = this.nearDoor();
     if (s) return this.tryEnter(s.id);
     const st = this.nearStation();
@@ -955,11 +997,16 @@ export class Sandbox {
         drawText(ctx, '!', Math.round(n.x + ox - 1), Math.round(n.y + oy - 32 + bob), '#ffd23f');
       }
     }
+    if (this.guide && !this.guide.read && !this.nearGuide()) {
+      const bob = Math.round(Math.sin(t * 4) * 2);
+      drawText(ctx, '!', Math.round(this.guide.x + ox - 1), Math.round(this.guide.y + oy - 54 + bob), '#ffd23f', 2);
+    }
     for (const nt of this.notes) this.bubble(ctx, nt.text, nt.x + ox, nt.y + oy, nt.color === '#9cf0a0' ? '#1a3a1a' : '#3a1a1a', nt.color);
     if (!g.dialog) {
       const door = this.nearDoor(), st = door ? null : this.nearStation();
       const n = door || st ? null : this.nearNpc();
-      if (st) this.bubble(ctx, st.kind === 'bench' ? 'E: GUNSMITHING' : 'E: BREW', st.x + ox, st.y + oy - 34 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
+      if (this.nearGuide()) this.bubble(ctx, 'E: READ', this.guide.x + ox, this.guide.y + oy - 52 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
+      else if (st) this.bubble(ctx, st.kind === 'bench' ? 'E: GUNSMITHING' : 'E: BREW', st.x + ox, st.y + oy - 34 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
       if (door) {
         const ok = canVisit(door.id, run.cleared);
         if (ok) this.bubble(ctx, `E: GO IN`, door.door.x + ox, door.door.y + oy - 20 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
@@ -1053,6 +1100,13 @@ export class Sandbox {
     if (q.type === 'flag') { const wv = Math.sin(t * 6 + q.tx); for (let i = 0; i < 12; i++) R(x + 9 + i, y - 24 + Math.round(Math.sin(t * 6 + i * 0.5) * 1.5), 1, 8, i < 6 ? '#d0503a' : '#f2e2bc'); void wv; }
     if (q.type === 'fountain' || q.type === 'bigfountain') { const w = this.P.w2; R(x + d.w * 8 - 10 + fl(4) * 2, y + d.h * 8 + 4, 3, 1, w); R(x + d.w * 8 + 6 - fl(3) * 3, y + d.h * 8 + 10, 4, 1, w); }
     if (q.stop) this.drawStopLive(R, q, ox, oy);
+    if (q.type === 'guide') {
+      const c = this.g.ctx, bx = x + ox, by = y + d.oy + oy;
+      const line = (s, yy, col) => drawText(c, s, Math.round(bx + 24 - textWidth(s) / 2), Math.round(by + yy), col, 1, null);
+      line('READ ME', 5, '#c0302a');
+      line('ARCANA', 14, '#2a8a7a');
+      line('ENGINEERING', 21, '#b06a10');
+    }
   }
 
   // Door states: boarded up while locked, open when you can go in.

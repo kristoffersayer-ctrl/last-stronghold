@@ -1,7 +1,8 @@
 // The opening: Kris's studio logo ("Mac 'n Cheese Productions Presents"),
 // then three story scenes before the title screen. Everything is drawn in
 // code like the rest of the game. Space, Enter or a click finishes the line
-// being typed, then moves to the next one; Esc skips straight to the title.
+// being typed, then moves to the next one; Esc or holding Space
+// for a second skips straight to the title.
 
 import { drawText, drawCentered, textWidth, wrap } from './font.js';
 import { drawCritter, drawHuman, makeCanvas } from './art.js';
@@ -46,6 +47,7 @@ const BEATS = [
   { scene: 'breach', text: "Just last night, we finally breached the humans' last line of defense." },
   { scene: 'heroes', text: "We're counting on you to end this war and finally bring peace to our kind.", hold: 3.5 },
 ];
+const HOLD_SKIP = 1; // seconds Space must be held to skip the intro
 const TYPE_RATE = 38; // letters per second
 const FADE = 0.35;
 
@@ -80,7 +82,11 @@ export class Intro {
   update(dt) {
     const b = this.beat;
     this.t += dt;
+    this.scroll = (this.scroll || 0) + dt;
     if (input.hit('back')) return true; // Esc: skip it all
+    // hold Space to skip straight to the menu (a tap still moves on a line)
+    this.hold = input.down('dodge') ? (this.hold || 0) + dt : 0;
+    if (this.hold >= HOLD_SKIP) return true;
     if (input.confirm()) {
       if (b.text && this.t < typeTime(b)) this.t = typeTime(b); // finish the line
       else return this.next();
@@ -123,8 +129,13 @@ export class Intro {
     const len = beatLen(b);
     const a = Math.max(0, 1 - t / FADE, (t - (len - FADE * 0.6)) / (FADE * 0.6));
     if (a > 0) { ctx.fillStyle = `rgba(0,0,0,${Math.min(1, a)})`; ctx.fillRect(0, 0, W, H); }
-    const hint = 'Space: next   Esc: skip';
-    drawText(ctx, hint, W - textWidth(hint) - 4, 4, 'rgba(255,255,255,0.45)', 1, null);
+    // scrolling banner across the top: hold Space to skip
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, 0, W, 11);
+    const msg = 'HOLD SPACE TO SKIP TO MENU   *   SPACE: NEXT LINE   *   ';
+    const mw = textWidth(msg), off = ((this.scroll || 0) * 30) % mw;
+    for (let x = -off; x < W; x += mw) drawText(ctx, msg, Math.round(x), 2, 'rgba(255,244,216,0.8)', 1, null);
+    if (this.hold > 0) R(0, 10, W * Math.min(1, this.hold / HOLD_SKIP), 1, '#ffd23f');
   }
 
   // ------------------------------------------------------------ scenes

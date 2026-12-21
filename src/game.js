@@ -21,7 +21,7 @@ import { drawText, drawCentered, textWidth } from './font.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
-import { SKILLS, levelFor, startingXp, effects, XP_RATE, SKILL_XP } from './skills.js';
+import { SKILLS, levelFor, startingXp, effects, XP_RATE, SKILL_XP, CONCRETE_ENG } from './skills.js';
 
 // The view is 216 game pixels tall (zoomed in so the animals read big);
 // its width follows the shape of the box it is shown in.
@@ -30,6 +30,7 @@ export const HPX = 216;
 export function setViewWidth(w) {
   W = w;
 }
+const CONCRETE_DIG = 1.6; // seconds to break a concrete tile, before Engineering speeds it up
 const GRAV = 900;
 // Dev menu (title screen, press D). Only a hash of the password is kept here.
 const DEV_HASH = 0xa1c5864c;
@@ -381,7 +382,7 @@ export class Game {
     run.level = n;
     this.setTheme(run.phase, node.step || 2);
     const bossType = PHASE_BOSS[run.phase - 1];
-    const lvl = id === 'practice' ? buildPractice() : bossRoom ? buildBossRoom(n) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : generateLevel((run.seed + n * 7919) >>> 0, n);
+    const lvl = id === 'practice' ? buildPractice() : bossRoom ? buildBossRoom(n) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : generateLevel((run.seed + n * 7919) >>> 0, n, { phase: run.phase });
     if (bossRoom) this.theme.light = Math.min(this.theme.light, 0.45); // boss rooms are lit up for the fight
     this.levelLabel = id === 'practice' ? 'Practice' : bossRoom ? (run.phase === PHASE_COUNT ? 'The Deep Cell' : 'Boss room') : nodeTitle(run.phase, id);
     this.door = null;
@@ -987,7 +988,8 @@ export class Game {
     const onLadder = this.tile(ptx, midTy) === T.LADDER;
     const ladderBelow = this.tile(ptx, footTy) === T.LADDER;
     p.ladderCd = (p.ladderCd || 0) - dt;
-    if (!p.climb && p.ladderCd <= 0 && ((onLadder && upHeld) || (ladderBelow && downHeld && p.onGround))) {
+    const groundRoll = p.dodgeT > 0 && p.onGround; // rolling along the floor goes straight past ladders
+    if (!p.climb && !groundRoll && p.ladderCd <= 0 && ((onLadder && upHeld) || (ladderBelow && downHeld && p.onGround))) {
       p.climb = true;
       p.ladX = ptx;
       p.x = ptx * TILE + 3;
@@ -1098,8 +1100,9 @@ export class Game {
     }
 
     if (!p.climb) {
-      // rolling into a ladder ends the roll and puts you on the ladder, climbing as usual
-      if (p.dodgeT > 0 && onLadder && ptx !== p.dodgeFrom) {
+      // rolling into a ladder in the air catches it: the roll ends and you
+      // climb as usual. Rolling along the ground goes straight past it.
+      if (p.dodgeT > 0 && !p.onGround && onLadder && ptx !== p.dodgeFrom) {
         p.dodgeT = 0;
         p.vx = 0;
         p.vy = 0;
@@ -1331,10 +1334,14 @@ export class Game {
     sfx('select');
   }
 
+  digColor(c) { return c === T.CONCRETE ? '#9a9aa2' : c === T.CLAY ? this.theme.clay : this.theme.dirt; }
+
+  // (concrete: CONCRETE_DIG seconds before the Engineering speed-up)
   // Seconds to dig a tile for this animal, or null if it can't.
   digTime(c) {
     const a = this.animal;
-    const base = c === T.DIRT ? a.dig.dirt : c === T.CLAY ? (a.dig.clay ?? (this.fx.clay ? 1 : null)) : null;
+    const base = c === T.DIRT ? a.dig.dirt : c === T.CLAY ? (a.dig.clay ?? (this.fx.clay ? 1 : null))
+      : c === T.CONCRETE ? (this.fx.concrete ? CONCRETE_DIG : null) : null;
     return base ? base * this.fx.digTime * (this.items?.dig ?? 1) : null;
   }
 
@@ -1413,7 +1420,7 @@ export class Game {
     else {
       tx = Math.floor((way === 'right' ? p.x + p.w + 2 : p.x - 2) / TILE);
       // dig whatever is in the way: middle first, then feet, then head
-      const soft = (y) => this.tile(tx, Math.floor(y / TILE)) === T.DIRT || this.tile(tx, Math.floor(y / TILE)) === T.CLAY;
+      const soft = (y) => [T.DIRT, T.CLAY, T.CONCRETE].includes(this.tile(tx, Math.floor(y / TILE)));
       const row = [p.y + p.h / 2, p.y + p.h - 2, p.y + 1].find(soft) ?? p.y + p.h / 2;
       ty = Math.floor(row / TILE);
     }
@@ -1423,6 +1430,7 @@ export class Game {
       p.dig = null;
       if (input.hit('dig')) {
         if (c === T.CLAY) this.warnOnce('clay', 'This clay is too hard for you. Dogs and foxes can dig it, and so can anyone with Engineering 10.');
+        else if (c === T.CONCRETE) this.warnOnce('concrete', `Reinforced concrete. Only Engineering ${CONCRETE_ENG} breaks it (yours is ${this.lv.engineering}).`);
         else if (c === T.ROCK || c === T.BRICK) this.warnOnce('rock', 'Solid stone. Nobody can dig through that.');
         else if (c === T.GATE) this.warnOnce('gate', 'An iron gate. You need its key.');
       }
@@ -1430,17 +1438,17 @@ export class Game {
     }
     if (!p.dig || p.dig.tx !== tx || p.dig.ty !== ty) p.dig = { tx, ty, t: 0, time };
     p.dig.t += dt;
-    if (Math.random() < 0.3) this.particles.push({ x: tx * TILE + rnd(2, 14), y: ty * TILE + rnd(2, 14), vx: rnd(-40, 40), vy: rnd(-80, -20), t: 0.3, color: c === T.CLAY ? this.theme.clay : this.theme.dirt });
+    if (Math.random() < 0.3) this.particles.push({ x: tx * TILE + rnd(2, 14), y: ty * TILE + rnd(2, 14), vx: rnd(-40, 40), vy: rnd(-80, -20), t: 0.3, color: this.digColor(c) });
     if (p.dig.t >= time) {
       const idx = ty * this.lvl.width + tx, wasPlaced = this.placed.delete(idx);
       this.setTile(tx, ty, T.AIR);
-      this.burst(tx * TILE + 8, ty * TILE + 8, c === T.CLAY ? this.theme.clay : this.theme.dirt, 8, 70);
+      this.burst(tx * TILE + 8, ty * TILE + 8, this.digColor(c), 8, 70);
       sfx('hit');
       if (c === T.DIRT) {
         this.pocketDirt(tx * TILE + 8, ty * TILE);
         if (Math.random() < ROOT_FROM_DIRT) this.gather('root', tx * TILE + 8, ty * TILE - 8);
       }
-      if (!wasPlaced) this.addXp('engineering', c === T.CLAY ? 12 : 6);
+      if (!wasPlaced) this.addXp('engineering', c === T.CONCRETE ? 25 : c === T.CLAY ? 12 : 6);
       if (Math.random() < 0.06) this.spawnPickup({ kind: 'scrap', amount: 1 }, tx * TILE + 8, ty * TILE + 8);
       p.dig = null;
     }

@@ -54,3 +54,16 @@ test('high doorways need stacked dirt: many levels are unsolvable without buildi
   }
   assert.ok(needBuild >= 5, `only ${needBuild}/12 levels needed building`);
 });
+
+test('concrete only shows up in phases 4-5, and never blocks the way to the exit', () => {
+  let found = 0;
+  for (let s = 1; s <= 30; s++) {
+    for (const phase of [1, 2, 3]) assert.ok(!generateLevel(s * 31, 8, { phase }).tiles.includes(T.CONCRETE), `phase ${phase} seed ${s}`);
+    for (const phase of [4, 5]) {
+      const lvl = generateLevel(s * 31, 10 + phase, { phase });
+      if (lvl.tiles.includes(T.CONCRETE)) found++;
+      assert.equal(validate(lvl), null, `phase ${phase} seed ${s}`);
+    }
+  }
+  assert.ok(found > 10, `concrete in ${found} of 60 late levels`);
+});
