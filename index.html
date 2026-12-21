@@ -31,6 +31,9 @@ button:hover{background:var(--btnhi)}
 button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 nav button{border:0;border-right:1px solid var(--edge);background:transparent;font-size:13px;padding:8px 2px}
 nav button.on{background:var(--btn);color:var(--gold)}
+nav button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px 4px}
+nav button img{width:28px;height:28px;image-rendering:pixelated;image-rendering:crisp-edges;opacity:.7}
+nav button.on img,nav button:hover img{opacity:1}
 #tab-body{padding:10px;overflow:auto;flex:1}
 p{margin:0 0 4px}
 .muted{color:var(--mute)}
@@ -181,8 +184,9 @@ td+td{text-align:end;color:var(--gold)}
   "./src/sandbox.js": "./src/sandbox.js?v=61541b54",
   "./src/sfx.js": "./src/sfx.js?v=94a67bb7",
   "./src/skills.js": "./src/skills.js?v=c580c87e",
+  "./src/tabicons.js": "./src/tabicons.js?v=b9b898cb",
   "./src/theme.js": "./src/theme.js?v=2657ad62",
-  "./src/ui.js": "./src/ui.js?v=1f32fc11",
+  "./src/ui.js": "./src/ui.js?v=eb7bb153",
   "./src/utility.js": "./src/utility.js?v=7d7689ce",
   "./src/worldmap.js": "./src/worldmap.js?v=723a12ae"
  }

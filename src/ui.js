@@ -9,6 +9,7 @@ import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } fro
 import { TILE, CW, CH } from './levelgen.js';
 import { W as VIEW_W, HPX } from './game.js';
 import { toggleMute } from './sfx.js';
+import { drawTabIcons } from './tabicons.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
 import { UTILITY, UTIL_IDS, UTIL_MAX } from './utility.js';
 
@@ -89,6 +90,11 @@ export class UI {
     for (const a of ANIMALS) this.portraits[a.id] = game.sprites.animals[a.id][0].toDataURL();
     for (const h of [...HOSTAGES, SHOPKEEPER]) this.portraits[h.id] = game.sprites.hostages[h.id][0].toDataURL();
 
+    const tabIcons = drawTabIcons();
+    for (const b of document.querySelectorAll('[data-tab]')) {
+      const ic = tabIcons[b.dataset.tab];
+      if (ic && !b.querySelector('img')) b.insertAdjacentHTML('afterbegin', `<img src="${ic.toDataURL()}" alt="">`);
+    }
     for (const b of document.querySelectorAll('[data-tab]'))
       b.addEventListener('click', () => {
         this.tab = b.dataset.tab;
