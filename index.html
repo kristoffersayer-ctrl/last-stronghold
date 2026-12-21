@@ -122,6 +122,26 @@ td+td{text-align:end;color:var(--gold)}
 .guide.good li::marker{content:'+ ';color:#9cf0a0}
 .guide.weak li::marker{content:'- ';color:#ff6b81}
 .portrait.mini{width:28px;vertical-align:middle}
+.sk-head{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--edge);background:var(--well);margin-bottom:8px}
+.sk-head img{width:40px;height:40px;image-rendering:pixelated}
+.sk-name{font-weight:700;font-size:15px;margin:0 0 2px}
+.sk-chip{display:inline-block;font-size:10px;padding:1px 5px;border:1px solid #9cf0a055;color:#9cf0a0;border-radius:2px;margin-top:2px}
+.sk-total{margin:0 0 0 auto;text-align:center;line-height:1}.sk-total b{display:block;font-size:20px;color:var(--gold)}.sk-total span{font-size:10px;color:var(--mute)}
+.sk-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+button.sk-tile{position:relative;display:flex;align-items:center;gap:6px;padding:6px 6px 9px;text-align:left;min-height:0}
+button.sk-tile.on{outline:2px solid var(--gold);outline-offset:-2px}
+.sk-tile img{width:24px;height:24px;image-rendering:pixelated;flex:none}
+.sk-tx{display:flex;flex-direction:column;line-height:1.05;min-width:0}
+.sk-nm{font-size:10px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sk-lv{font-size:18px;font-weight:700}.sk-lv small{font-size:10px;color:var(--mute);font-weight:400}
+.sk-pb{position:absolute;left:4px;right:4px;bottom:3px;height:3px;background:var(--well)}.sk-pb i{display:block;height:100%}
+.sk-card{margin-top:8px;padding:8px;border:1px solid var(--edge);background:var(--well)}
+.sk-h{display:flex;justify-content:space-between;font-weight:700;margin:0}
+.sk-card .bar{height:8px}
+.sk-xp{display:flex;justify-content:space-between;margin:0;font-size:11px;color:var(--mute)}
+.sk-sub{color:var(--gold);font-size:12px;font-weight:600;margin:6px 0 2px}
+.sk-train{margin:0;padding:0;list-style:none;font-size:12px;line-height:1.35}
+.sk-train li::before{content:'+ ';color:#9cf0a0}
 .skill{margin-top:5px}
 .skill .small{font-size:11px;line-height:1.2}
 .skill p{display:flex;justify-content:space-between;margin:0}
@@ -183,10 +203,11 @@ td+td{text-align:end;color:var(--gold)}
   "./src/rooms.js": "./src/rooms.js?v=e3d8ce6f",
   "./src/sandbox.js": "./src/sandbox.js?v=64a43574",
   "./src/sfx.js": "./src/sfx.js?v=94a67bb7",
-  "./src/skills.js": "./src/skills.js?v=c580c87e",
+  "./src/skillicons.js": "./src/skillicons.js?v=03f122b6",
+  "./src/skills.js": "./src/skills.js?v=0d39dc7f",
   "./src/tabicons.js": "./src/tabicons.js?v=9f3c6060",
   "./src/theme.js": "./src/theme.js?v=2657ad62",
-  "./src/ui.js": "./src/ui.js?v=eb7bb153",
+  "./src/ui.js": "./src/ui.js?v=893e591a",
   "./src/utility.js": "./src/utility.js?v=7d7689ce",
   "./src/worldmap.js": "./src/worldmap.js?v=723a12ae"
  }

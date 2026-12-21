@@ -1,11 +1,17 @@
 // Six trainable skills, levels 1-30 on the Old School RuneScape XP curve.
 export const SKILLS = [
-  { id: 'attack', name: 'Attack', color: '#ff6b5a', does: 'More weapon damage.' },
-  { id: 'defense', name: 'Defense', color: '#6fb6ff', does: 'More hearts. Sometimes blocks a hit.' },
-  { id: 'agility', name: 'Agility', color: '#9cf0a0', does: 'Faster running, higher jumps.' },
-  { id: 'engineering', name: 'Engineering', color: '#ffb030', does: 'Faster digging. Breaks clay from level 10 and concrete (Castle and Dungeon) from 20. Gunsmithing at the sandbox workbench: build guns from blueprints (pistols 5, shotguns 8, SMGs 10, rifles 15, heavy 25), scope 10, grip 8.' },
-  { id: 'stealth', name: 'Stealth', color: '#c46bff', does: 'Guards spot you from closer. Bonus damage on unaware guards.' },
-  { id: 'arcana', name: 'Arcana', color: '#5ad2c0', does: 'Brew potions and food from gathered ingredients. Higher levels unlock recipes, make potions last longer and sometimes find a second ingredient.' },
+  { id: 'attack', name: 'Attack', color: '#ff6b5a', does: 'More weapon damage.',
+    train: ['Damage enemies (more damage, more XP)', 'Throw grenades'] },
+  { id: 'defense', name: 'Defense', color: '#6fb6ff', does: 'More hearts. Sometimes blocks a hit.',
+    train: ['Take hits', 'Block hits', 'Land shots on enemies'] },
+  { id: 'agility', name: 'Agility', color: '#9cf0a0', does: 'Faster running, higher jumps.',
+    train: ['Run and climb', 'Jump, double-jump, wall-jump', 'Roll and pull up onto ledges'] },
+  { id: 'engineering', name: 'Engineering', color: '#ffb030', does: 'Faster digging. Breaks clay and secret-room bricks from level 10, concrete (Castle and Dungeon) from 20. Gunsmithing at the sandbox workbench: guns from blueprints (pistols 5, shotguns 8, SMGs 10, rifles 15, heavy 25), scope 10, grip 8.',
+    train: ['Dig dirt, clay, concrete and secret bricks', 'Open chests and pick locks', 'Unlock the exit door', 'Gunsmith at the workbench'] },
+  { id: 'stealth', name: 'Stealth', color: '#c46bff', does: 'Guards spot you from closer. Bonus damage on unaware guards.',
+    train: ['Sneak attacks on unaware guards', 'Stay off the ground: walls, ladders, mid-air'] },
+  { id: 'arcana', name: 'Arcana', color: '#5ad2c0', does: 'Brew potions and food from gathered ingredients. Higher levels unlock recipes, make potions last longer and sometimes find a second ingredient.',
+    train: ['Gather ingredients', 'Brew potions and food (Z)'] },
 ];
 export const MAX_LEVEL = 30; // was 50 (Kris)
 // XP multiplier on every action (was 2; Kris found that far too fast).

@@ -10,6 +10,7 @@ import { TILE, CW, CH } from './levelgen.js';
 import { W as VIEW_W, HPX } from './game.js';
 import { toggleMute } from './sfx.js';
 import { drawTabIcons } from './tabicons.js';
+import { drawSkillIcons } from './skillicons.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
 import { UTILITY, UTIL_IDS, UTIL_MAX } from './utility.js';
 
@@ -90,6 +91,8 @@ export class UI {
     for (const a of ANIMALS) this.portraits[a.id] = game.sprites.animals[a.id][0].toDataURL();
     for (const h of [...HOSTAGES, SHOPKEEPER]) this.portraits[h.id] = game.sprites.hostages[h.id][0].toDataURL();
 
+    this.skillIcons = Object.fromEntries(Object.entries(drawSkillIcons()).map(([k, c]) => [k, c.toDataURL()]));
+    this.skillSel = 'attack';
     const tabIcons = drawTabIcons();
     for (const b of document.querySelectorAll('[data-tab]')) {
       const ic = tabIcons[b.dataset.tab];
@@ -161,6 +164,7 @@ export class UI {
     const { act, i } = b.dataset;
     if (act === 'equip' && g.run) g.gunSlotClick(+i);
     if (act === 'arc') g.useArcana(+i);
+    if (act === 'skill') this.skillSel = i;
     if (act === 'brew' && !g.dialog && g.run) g.brewMenu();
     if (act === 'wear') g.wearSpare(+i);
     if (act === 'mute') this.muted = toggleMute();
@@ -307,25 +311,36 @@ export class UI {
     return `<p class="label">Dev: ${esc(title)}</p><div class="devpick">${opts.map(([v, label, on]) => `<button data-act="devset" data-i="${slot}|${v}" class="${on ? 'on' : ''}">${esc(label)}</button>`).join('')}<button data-act="devpick" data-i="">Close</button></div>`;
   }
 
+  // Skills: the animal card, a 2x3 grid of skill tiles (click one) and a card
+  // for the chosen skill: XP, what it does and how to train it (Kris's pick).
   skills() {
     const g = this.g, run = g.run;
     const a = ANIMALS[run ? run.animal : g.sel];
-    const rows = SKILLS.map((sk) => {
+    const info = SKILLS.map((sk) => {
       const xp = run ? Math.floor(run.xp[sk.id]) : XP_TABLE[a.skills[sk.id]];
       const lv = levelFor(xp);
       const lo = XP_TABLE[lv], hi = XP_TABLE[Math.min(MAX_LEVEL, lv + 1)];
       const pct = lv >= MAX_LEVEL ? 100 : Math.floor(((xp - lo) / (hi - lo)) * 100);
-      const next = lv >= MAX_LEVEL ? 'Maxed' : `${(hi - xp).toLocaleString()} XP to ${lv + 1}`;
-      return `<div class="skill" title="${esc(sk.does)}"><p><b style="color:${sk.color}">${sk.name}</b><span>${lv}/${MAX_LEVEL}</span></p>
-        <div class="bar"><i style="width:${pct}%;background:${sk.color}"></i></div><p class="muted small">${xp.toLocaleString()} XP · ${next}</p></div>`;
-    }).join('');
-    const total = run ? SKILLS.reduce((t, sk) => t + levelFor(run.xp[sk.id]), 0) : SKILLS.reduce((t, sk) => t + a.skills[sk.id], 0);
-    const traits = [a.wallClimb && 'climbs walls', a.id === 'cat' && 'double jump', a.id === 'fox' && 'long dodge roll', a.dig.clay && 'digs clay', a.luck && 'lucky finds'].filter(Boolean);
+      return { sk, xp, lv, pct, toNext: lv >= MAX_LEVEL ? 0 : hi - xp };
+    });
+    const total = info.reduce((t, s) => t + s.lv, 0);
+    const traits = [a.wallClimb && 'Climbs walls', a.id === 'cat' && 'Double jump', a.id === 'fox' && 'Long dodge roll', a.dig.clay && 'Digs clay', a.luck && 'Lucky finds'].filter(Boolean);
+    const sel = info.find((s) => s.sk.id === this.skillSel) || info[0];
+    const tiles = info.map(({ sk, lv, pct }) => `<button class="sk-tile${sk === sel.sk ? ' on' : ''}" data-act="skill" data-i="${sk.id}" title="${esc(sk.name)}">
+        <img src="${this.skillIcons[sk.id]}" alt=""><span class="sk-tx"><span class="sk-nm">${sk.name}</span><span class="sk-lv">${lv}<small> / ${MAX_LEVEL}</small></span></span>
+        <span class="sk-pb"><i style="width:${pct}%;background:${sk.color}"></i></span></button>`).join('');
+    const s = sel.sk;
+    const card = `<div class="sk-card"><p class="sk-h"><span style="color:${s.color}">${s.name}</span><span>Level ${sel.lv}</span></p>
+        <div class="bar"><i style="width:${sel.pct}%;background:${s.color}"></i></div>
+        <p class="sk-xp"><span>${sel.xp.toLocaleString()} XP</span><span>${sel.lv >= MAX_LEVEL ? 'Maxed' : `${sel.toNext.toLocaleString()} to ${sel.lv + 1}`}</span></p>
+        <p class="small">${esc(s.does)}</p>
+        <p class="sk-sub">How to train</p><ul class="sk-train">${s.train.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
     const band = run && run.companions.length
       ? run.companions.map((id) => { const h = HOSTAGES.find((x) => x.id === id); return `<li><img src="${this.portraits[id]}" alt="">${esc(h.name)} the ${esc(h.kind)}</li>`; }).join('')
-      : '<li class="muted">Free hostages to grow your band.</li>';
-    return `<p class="wname">${a.name} <span class="muted small">Total level ${total}</span></p>
-      <p class="ability small">${esc(traits.join(', ') || a.ability)}</p>${rows}
+      : '<li class="muted small">Free hostages to grow your band.</li>';
+    return `<div class="sk-head"><img src="${this.portraits[a.id]}" alt=""><div><p class="sk-name">${a.name}</p>${traits.map((t) => `<span class="sk-chip">${t}</span>`).join(' ') || `<span class="sk-chip">${esc(a.ability)}</span>`}</div>
+        <p class="sk-total"><b>${total}</b><span>TOTAL LEVEL</span></p></div>
+      <div class="sk-grid">${tiles}</div>${card}
       <p class="label">Your band</p><ul class="band">${band}</ul>`;
   }
 
