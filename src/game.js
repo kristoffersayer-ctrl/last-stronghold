@@ -43,8 +43,8 @@ const hashText = (t) => {
 const PH = 18, DUCK_H = 9;
 // Exit doors: stand in one for DOOR_TIME seconds while it grows from
 // DOOR_START of its size to full size, then you go through.
-// (Kris: 1 tick shorter than the first 2 s, a tick being 0.6 s.)
-const DOOR_TIME = 1.4, DOOR_START = 0.4;
+// (Kris: 2 ticks shorter than the first 2 s, a tick being 0.6 s.)
+const DOOR_TIME = 0.8, DOOR_START = 0.4;
 const MAXFALL = 480;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
