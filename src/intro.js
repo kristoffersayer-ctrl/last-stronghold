@@ -217,7 +217,8 @@ export class Intro {
 
   // A forest in fast-forward: chopped, paved, condo'd.
   habitat(ctx, R, S, t, W, H) {
-    const gy = H - 66, day = (Math.sin(t * 9) + 1) / 2;
+    // no flashing: the sky just dims slowly from bright day to a dull haze
+    const gy = H - 66, day = 1 - Math.min(1, t / 7) * 0.45;
     const sky = `rgb(${Math.round(40 + 120 * day)},${Math.round(50 + 150 * day)},${Math.round(90 + 150 * day)})`;
     R(0, 0, W, gy, sky);
     const smog = Math.min(1, Math.max(0, (t - 3.5) / 2));
@@ -250,7 +251,7 @@ export class Intro {
       for (const [fx, h, w] of blocks) {
         const x = fx * W, hh = h * rise;
         R(x, gy - hh, w, hh, '#6a6e7a');
-        for (let wy = gy - hh + 6; wy < gy - 6; wy += 10) for (let wx = x + 4; wx < x + w - 4; wx += 8) R(wx, wy, 4, 5, day > 0.5 ? '#8fa8c8' : '#ffe080');
+        for (let wy = gy - hh + 6; wy < gy - 6; wy += 10) for (let wx = x + 4; wx < x + w - 4; wx += 8) R(wx, wy, 4, 5, '#8fa8c8');
       }
       // smokestack
       const fx = W * 0.4;
@@ -271,7 +272,7 @@ export class Intro {
     if (t > 4.4) drawText(ctx, '?!', tx + 4, gy - 60, '#ffffff', 1, '#3a2a1a');
     const label = 'Timelapse x10,000';
     R(6, 6, textWidth(label) + 18, 12, 'rgba(0,0,0,0.5)');
-    if (Math.floor(t * 2) % 2) R(10, 10, 4, 4, '#ff3030');
+    R(10, 10, 4, 4, '#ff3030');
     drawText(ctx, label, 18, 10, '#ffffff', 1, null);
   }
 
@@ -284,9 +285,9 @@ export class Intro {
     const mx = W / 2 - 30, belt = gy - 18;
     // conveyor
     R(0, belt, mx, 6, '#2a2a30');
-    for (let x = -((t * 40) % 10); x < mx; x += 10) R(x, belt + 2, 5, 1, '#6a6a74');
-    // chickens squeezed in tiny boxes riding the belt
-    for (let x = -((t * 40) % 34) - 34; x < mx - 10; x += 34) {
+    for (let x = ((t * 40) % 10) - 10; x < mx; x += 10) R(x, belt + 2, 5, 1, '#6a6a74');
+    // chickens squeezed in tiny boxes riding the belt into the machine
+    for (let x = ((t * 40) % 34) - 34; x < mx - 10; x += 34) {
       const sq = 1 + Math.sin(t * 12 + x) * 0.08;
       R(x, belt - 14, 18, 14, '#8a7a5a'); R(x + 1, belt - 13, 16, 12, '#b8a888');
       this.chicken(R, x + 2, belt - 11, sq, t + x);
