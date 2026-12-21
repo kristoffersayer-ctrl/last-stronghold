@@ -202,7 +202,7 @@ export class Game {
     this.setTheme(run.phase, 1);
     this.dialog = null;
     this.ui?.showDialog(null);
-    if (!this.sandbox || this.sandbox.phase !== run.phase) this.sandbox = new Sandbox(this, run.phase);
+    if (!this.sandbox || this.sandbox.phase !== run.phase || this.sandbox.seed !== (run.seed >>> 0)) this.sandbox = new Sandbox(this, run.phase);
     this.sandbox.placeAt(run.at);
     this.levelLabel = `Phase ${run.phase}`;
     this.changed();

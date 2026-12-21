@@ -48,6 +48,31 @@ const PAL = [
 const STOP_SIZE = { dungeon: [5, 3], puzzle: [5, 3], shop: [6, 3], gate: [7, 4] };
 const PLAZA = [0.5, 0.5];
 
+// Where the six stops go (Kris: shuffle them, not the same spots every
+// phase). The map is split into 3 x 2 areas around the central plaza; each
+// stop takes one area, nudged a little within it. The puzzle room and the
+// shop always land in opposite areas so they stay spread out. The layout comes
+// from the run's seed, so it's the same each time you come back to a phase.
+function layoutStops(rng) {
+  const cells = [];
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) cells.push([c, r]);
+  const take = (c, r) => cells.splice(cells.findIndex(([a, b]) => a === c && b === r), 1)[0];
+  const out = {};
+  const pz = take(...rng.pick(cells));
+  out.pz = pz;
+  out.sh = take(2 - pz[0], 1 - pz[1]);
+  for (const id of ['start', 'd1', 'd2', 'd3']) out[id] = cells.splice(Math.floor(rng.next() * cells.length), 1)[0];
+  const X = [[0.13, 0.2], [0.44, 0.56], [0.8, 0.87]], Y = [[0.17, 0.25], [0.74, 0.82]];
+  const at = ([lo, hi]) => lo + rng.next() * (hi - lo);
+  for (const id of Object.keys(out)) {
+    const [c, r] = out[id];
+    let x = at(X[c]);
+    if (id === 'start') x = Math.min(0.82, Math.max(0.14, x)); // room for the tents, bench and cauldron
+    out[id] = [x, at(Y[r])];
+  }
+  return out;
+}
+
 // -------------------------------------------------------------- prop art
 // Each prop is drawn once into a small canvas (with the usual dark outline)
 // and cached. cw/ch: canvas size; ox/oy: where the canvas sits relative to the
@@ -254,7 +279,8 @@ export class Sandbox {
     this.t = 0;
     this.barkIn = 1;
     this.chatIn = 0.6;
-    this.rng = makeRng(9001 + phase * 7919);
+    this.seed = (game.run?.seed || 0) >>> 0;
+    this.rng = makeRng((9001 + phase * 7919 + this.seed) >>> 0);
     this.build();
     this.player = { x: 0, y: 0, flip: false, anim: 0, moving: false };
   }
@@ -305,9 +331,10 @@ export class Sandbox {
     this.plaza = { tx: px, ty: py };
     for (let y = -5; y <= 5; y++) for (let x = -7; x <= 7; x++) if ((x * x) / 49 + (y * y) / 25 <= 1.05 && this.inside(px + x, py + y) && this.ground[this.idx(px + x, py + y)] === G.BASE) this.ground[this.idx(px + x, py + y)] = G.PLAZA;
 
-    // the stops
+    // the stops, shuffled into the six areas around the plaza
+    const where = layoutStops(rng);
     for (const [id, n] of Object.entries(NODES)) {
-      const [cx, cy] = this.spot([n.x, n.y]);
+      const [cx, cy] = this.spot(where[id]);
       if (n.kind === 'start') {
         this.place('tent', cx - 5, cy - 3, { v: 1 });
         this.place('tent', cx + 2, cy - 3, { v: 2 });
