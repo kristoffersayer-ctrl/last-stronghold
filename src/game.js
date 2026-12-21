@@ -31,6 +31,22 @@ export const HPX = 216;
 export function setViewWidth(w) {
   W = w;
 }
+// Locked chests (Kris): a combo of 3/4/5 numbers (1-3) for tiers 1/2/3,
+// 5 tries before the lock scrambles, and Engineering XP for opening one.
+export const LOCK_CHANCE = 0.25; // share of plain chests that are locked
+export const LOCK_DIGITS = [0, 3, 4, 5];
+export const LOCK_XP = [0, 500, 1000, 2000];
+export const LOCK_TRIES = 5;
+// Dialogue portrait for a combination lock: the chest with a big padlock.
+function lockPortrait(chest) {
+  const c = document.createElement('canvas');
+  c.width = 24; c.height = 24;
+  const x = c.getContext('2d');
+  x.drawImage(chest, 12 - chest.width / 2, 24 - chest.height);
+  const R = (a, b, w, h, col) => { x.fillStyle = col; x.fillRect(a, b, w, h); };
+  R(7, 4, 10, 12, '#1a1220'); R(9, 5, 6, 1, '#ffd23f'); R(9, 5, 1, 4, '#ffd23f'); R(14, 5, 1, 4, '#ffd23f'); R(8, 9, 8, 6, '#ffd23f'); R(11, 11, 2, 2, '#1a1220');
+  return c.toDataURL();
+}
 const CONCRETE_DIG = 1.6; // seconds to break a concrete tile, before Engineering speeds it up
 const GRAV = 900;
 // Dev menu (title screen, press D). Only a hash of the password is kept here.
@@ -156,10 +172,11 @@ export class Game {
     if (this.items?.armor) this.gear.hurt = Math.max(0.4, 1 - 0.1 * (this.gear.armor + this.items.armor));
   }
 
-  addXp(id, amount) {
+  // raw: add exactly `amount` XP, without the skill's rate multipliers
+  addXp(id, amount, raw = false) {
     if (!this.run || amount <= 0) return;
     const before = this.lv[id];
-    this.run.xp[id] += amount * XP_RATE * (SKILL_XP[id] || 1);
+    this.run.xp[id] += raw ? amount : amount * XP_RATE * (SKILL_XP[id] || 1);
     const after = levelFor(this.run.xp[id]);
     if (after === before) {
       if (this.ui && this.ui.tab === 'skills') this.ui.dirty = true;
@@ -433,7 +450,13 @@ export class Game {
           break;
         }
         case 'turret': this.turrets.push({ x: px + 1, y: foot - 12, w: 14, h: 12, hp: 4 + n, cd: 1.5, ang: Math.PI, flash: 0 }); break;
-        case 'chest': this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false, cache: !!e.cache, special: e.special, gun: !!e.gun }); break;
+        case 'chest': {
+          // some plain chests are locked with a combo lock (tier 1-3: 3, 4 or 5 numbers)
+          const lockable = !e.special && !e.gun && !lvl.puzzle && !lvl.practice && !bossRoom;
+          const lock = lockable && Math.random() < LOCK_CHANCE ? (e.cache ? 3 : (e.tier || 1) >= 2 ? 2 : 1) : 0;
+          this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false, cache: !!e.cache, special: e.special, gun: !!e.gun, lock });
+          break;
+        }
         case 'key': this.keys.push({ x: px + 3, y: foot - 10, w: 11, h: 7, id: e.id, taken: false }); break;
         case 'flag': this.flags.push({ x: px + 4, y: foot - 20, w: 8, h: 20, up: false }); break;
         case 'exit': this.door = { x: px, y: foot - 32, w: 16, h: 32 }; break;
@@ -725,7 +748,7 @@ export class Game {
       else if (input.down('place') && mouse.right) this.placeDirt(true);
       if (input.hit('fmj')) this.armFmj();
       // E throws (and still talks when you stand next to a hostage); G throws too
-      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage)) this.throwGrenade();
+      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage && !this.nearLock)) this.throwGrenade();
     }
     if (input.hit('utilNext')) this.nextUtility();
 
@@ -1684,47 +1707,17 @@ export class Game {
         this.changed();
       }
     }
+    this.nearLock = null;
     for (const c of this.chests)
       if (!c.open && overlap(p, c)) {
-        c.open = true;
-        sfx('open');
-        this.addXp('engineering', 10);
-        if (c.special) this.run.score++;
-        if (c.special === 'golden') {
-          // golden chest: one random Item for the rest of the run
-          this.spawnPickup({ kind: 'item', id: rollItem(this.run.items) }, c.x + 7, c.y);
-          this.burst(c.x + 7, c.y + 4, '#ffd23f', 18, 120);
-          sfx('rare');
-          this.changed();
-        } else if (c.gun) {
-          // practice chest: always a random gun, plus a word on what chests hold
-          this.spawnPickup({ kind: 'gun', gun: GUNS[Math.floor(Math.random() * GUNS.length)].id }, c.x + 7, c.y);
-          this.tip = { title: 'Chests', text: ['Open chests to find better weapons,', 'ammo, utilities (grenades) and hearts.', 'Walk over what drops out to take it.'], t: 7 };
-          this.changed();
-        } else if (c.special === 'map') {
-          this.hasMap = true;
-          this.ui && (this.ui.mapDirty = true);
-          this.popup('Level map!', c.x + 7, c.y - 8, '#7fd8ff');
-          this.log('You found the level map. Every room now shows on your minimap.', '#7fd8ff');
-          sfx('rare');
-          this.changed();
-        } else if (c.special === 'compass') {
-          this.hasCompass = true;
-          this.ui && (this.ui.mapDirty = true);
-          this.popup('Compass!', c.x + 7, c.y - 8, '#ffd23f');
-          this.log('You found the compass. It points to the exit, and the minimap marks the keys.', '#ffd23f');
-          sfx('rare');
-          this.changed();
-        } else {
-          this.log(c.cache ? 'A hidden chest! It holds something good.' : 'You open the chest.');
-          for (const item of chestDrops(this.run, this.luck, this.run.level, c.cache)) this.spawnPickup(item, c.x + 7, c.y);
-          if (Math.random() < (c.cache ? 0.5 : 0.25)) this.spawnPickup({ kind: 'armor', ...randomPiece() }, c.x + 7, c.y);
-          if (Math.random() < (c.cache ? UTIL_DROP.cache : UTIL_DROP.chest)) this.spawnPickup({ kind: 'util', type: rollUtility() }, c.x + 7, c.y);
-          if (this.lvl.puzzle) for (let i = 0; i < 2; i++) this.spawnPickup({ kind: 'fmj', amount: 1 }, c.x + 7, c.y); // puzzle prize
-          if (Math.random() < CHEST_INGREDIENT) this.spawnPickup({ kind: 'ingr', id: rollIngredient(this.run.phase), n: 1 + (Math.random() < 0.4 ? 1 : 0) }, c.x + 7, c.y);
-          if (Math.random() < (c.cache ? BLUEPRINT_DROP.cache : BLUEPRINT_DROP.chest)) this.spawnPickup({ kind: 'blueprint', gun: rollGun({ level: this.run.level, luck: this.luck }) }, c.x + 7, c.y);
+        if (c.lock) { // locked: E picks the lock
+          this.nearLock = c;
+          if (!this.lockHint) { this.lockHint = true; this.log('A locked chest. Press E to work the combination lock.', '#ffd23f'); }
+          continue;
         }
+        this.openChest(c);
       }
+    if (this.nearLock && input.hit('talk') && !this.nearHostage) this.openLock(this.nearLock);
     for (const f of this.flags)
       if (!f.up && overlap(p, f)) {
         f.up = true;
@@ -2647,8 +2640,116 @@ export class Game {
     this.setDialog({ text: note || `You have ${run.scrap} scrap. What do you need for your ${g.name}?`, speak: !!note, options: opts, sel: 0 });
   }
 
+  openChest(c) {
+    c.open = true;
+    sfx('open');
+    this.addXp('engineering', 10);
+    if (c.special) this.run.score++;
+    if (c.special === 'golden') {
+      // golden chest: one random Item for the rest of the run
+      this.spawnPickup({ kind: 'item', id: rollItem(this.run.items) }, c.x + 7, c.y);
+      this.burst(c.x + 7, c.y + 4, '#ffd23f', 18, 120);
+      sfx('rare');
+      this.changed();
+    } else if (c.gun) {
+      // practice chest: always a random gun, plus a word on what chests hold
+      this.spawnPickup({ kind: 'gun', gun: GUNS[Math.floor(Math.random() * GUNS.length)].id }, c.x + 7, c.y);
+      this.tip = { title: 'Chests', text: ['Open chests to find better weapons,', 'ammo, utilities (grenades) and hearts.', 'Walk over what drops out to take it.'], t: 7 };
+      this.changed();
+    } else if (c.special === 'map') {
+      this.hasMap = true;
+      this.ui && (this.ui.mapDirty = true);
+      this.popup('Level map!', c.x + 7, c.y - 8, '#7fd8ff');
+      this.log('You found the level map. Every room now shows on your minimap.', '#7fd8ff');
+      sfx('rare');
+      this.changed();
+    } else if (c.special === 'compass') {
+      this.hasCompass = true;
+      this.ui && (this.ui.mapDirty = true);
+      this.popup('Compass!', c.x + 7, c.y - 8, '#ffd23f');
+      this.log('You found the compass. It points to the exit, and the minimap marks the keys.', '#ffd23f');
+      sfx('rare');
+      this.changed();
+    } else {
+      this.log(c.cache ? 'A hidden chest! It holds something good.' : 'You open the chest.');
+      for (const item of chestDrops(this.run, this.luck, this.run.level, c.cache)) this.spawnPickup(item, c.x + 7, c.y);
+      if (Math.random() < (c.cache ? 0.5 : 0.25)) this.spawnPickup({ kind: 'armor', ...randomPiece() }, c.x + 7, c.y);
+      if (Math.random() < (c.cache ? UTIL_DROP.cache : UTIL_DROP.chest)) this.spawnPickup({ kind: 'util', type: rollUtility() }, c.x + 7, c.y);
+      if (this.lvl.puzzle) for (let i = 0; i < 2; i++) this.spawnPickup({ kind: 'fmj', amount: 1 }, c.x + 7, c.y); // puzzle prize
+      if (Math.random() < CHEST_INGREDIENT) this.spawnPickup({ kind: 'ingr', id: rollIngredient(this.run.phase), n: 1 + (Math.random() < 0.4 ? 1 : 0) }, c.x + 7, c.y);
+      if (Math.random() < (c.cache ? BLUEPRINT_DROP.cache : BLUEPRINT_DROP.chest)) this.spawnPickup({ kind: 'blueprint', gun: rollGun({ level: this.run.level, luck: this.luck }) }, c.x + 7, c.y);
+    }
+  }
+
+  // ---- combination locks
+  newCombo(c) {
+    const n = LOCK_DIGITS[c.lock];
+    c.combo = { code: Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 3)), guess: Array(n).fill(1), mark: Array(n).fill(null), tries: 0, sel: 0 };
+  }
+
+  openLock(c) {
+    if (!c.combo) this.newCombo(c);
+    sfx('select');
+    this.lockDialog(c);
+  }
+
+  lockDialog(c, note = '') {
+    const k = c.combo, left = LOCK_TRIES - k.tries;
+    if (this.ui && !this.ui.portraits.lock) this.ui.portraits.lock = lockPortrait(this.sprites.items.chest);
+    this.setDialog({
+      who: { id: 'lock', name: 'Locked chest', kind: 'lock' },
+      title: `Locked chest, tier ${c.lock} (${k.code.length} numbers)`,
+      text: `${note}Each number is 1, 2 or 3. Up/down changes one, left/right picks one. Green is right, red is wrong. ${left} ${left === 1 ? 'try' : 'tries'} left before it scrambles.`,
+      lock: c, sel: 0,
+      options: [{ label: 'Solve', fn: () => this.solveLock(c) }, { label: 'Leave', fn: () => this.setDialog(null) }],
+    });
+  }
+
+  nudgeLock(i, d) {
+    const c = this.dialog?.lock, k = c?.combo;
+    if (!k || i < 0 || i >= k.guess.length) return;
+    k.sel = i;
+    if (k.mark[i] === true) { this.ui?.showDialog(this.dialog); return; } // right numbers stay put
+    if (d) { k.guess[i] = ((k.guess[i] - 1 + d + 3) % 3) + 1; k.mark[i] = null; sfx('select'); }
+    this.ui?.showDialog(this.dialog);
+  }
+
+  solveLock(c) {
+    const k = c.combo;
+    k.tries++;
+    k.mark = k.guess.map((g, i) => g === k.code[i]);
+    if (k.mark.every(Boolean)) {
+      sfx('rare');
+      const xp = LOCK_XP[c.lock];
+      this.setDialog(null);
+      c.lock = 0;
+      this.popup(`Unlocked! +${xp} XP`, c.x + 7, c.y - 10, '#9cf0a0');
+      this.log(`Click! The lock springs open. +${xp} Engineering XP.`, '#9cf0a0');
+      this.addXp('engineering', xp, true);
+      this.openChest(c);
+      return;
+    }
+    if (k.tries >= LOCK_TRIES) {
+      sfx('hit');
+      this.newCombo(c);
+      this.lockDialog(c, 'Out of tries: the lock clicks and scrambles to a new combination. ');
+      return;
+    }
+    sfx('hit');
+    this.lockDialog(c);
+  }
+
+  updateLock() {
+    const d = this.dialog, k = d.lock.combo;
+    if (input.hit('back')) { this.setDialog(null); return; }
+    if (input.navLeft() || input.navRight()) this.nudgeLock((k.sel + (input.navLeft() ? k.guess.length - 1 : 1)) % k.guess.length, 0);
+    if (input.navUp() || input.navDown()) this.nudgeLock(k.sel, input.navUp() ? 1 : -1);
+    if (input.hit('ok') || input.hit('dodge')) this.solveLock(d.lock);
+  }
+
   updateDialog() {
     const d = this.dialog;
+    if (d.lock) return this.updateLock();
     const n = d.options.length;
     if (input.navUp() || input.navDown()) {
       d.sel = (d.sel + (input.navUp() ? n - 1 : 1)) % n;
@@ -2960,6 +3061,13 @@ export class Game {
       }
       const gold = c.special === 'golden';
       this.sprite(c.open ? (gold ? S.items.chestGoldOpen : S.items.chestOpen) : (gold ? S.items.chestGold : S.items.chest), c.x - 1, c.y);
+      if (c.lock && !c.open) {
+        const col = ['', '#c87a3a', '#c9ced8', '#ffd23f'][c.lock], lx = Math.round(c.x + 4), ly = Math.round(c.y + 4);
+        ctx.fillStyle = '#1a1220'; ctx.fillRect(lx - 1, ly - 3, 8, 10);
+        ctx.fillStyle = col; ctx.fillRect(lx + 1, ly - 2, 4, 1); ctx.fillRect(lx + 1, ly - 2, 1, 3); ctx.fillRect(lx + 4, ly - 2, 1, 3); ctx.fillRect(lx, ly + 1, 6, 5);
+        ctx.fillStyle = '#1a1220'; ctx.fillRect(lx + 2, ly + 2, 2, 2);
+        if (this.nearLock === c && !this.dialog) drawText(ctx, 'E: PICK LOCK', c.x - 14, c.y - 12, '#ffffff');
+      }
     }
     for (const k of this.keys) if (!k.taken && vis(k)) this.sprite(S.items.key, k.x, k.y + Math.sin(t * 4) * 2);
     // wild ingredients, with a little glint so they catch the eye

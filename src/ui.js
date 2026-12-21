@@ -107,6 +107,8 @@ export class UI {
       game.cycleGun(e.deltaY > 0 ? 1 : -1);
     }, { passive: false });
     this.dialogEl.addEventListener('click', (e) => {
+      const lk = e.target.closest('[data-lk]');
+      if (lk) { lk.blur(); game.nudgeLock(+lk.dataset.lk, +lk.dataset.d); return; }
       const b = e.target.closest('[data-opt]');
       if (b) game.chooseOption(+b.dataset.opt);
     });
@@ -138,9 +140,11 @@ export class UI {
     const h = d.who || this.g.hostage.data;
     el.hidden = false;
     this.logEl.hidden = true;
+    const k = d.lock?.combo;
+    const dials = k ? `<div class="lock">${k.guess.map((g, i) => `<div class="dial${i === k.sel ? ' sel' : ''}${k.mark[i] === true ? ' ok' : k.mark[i] === false ? ' bad' : ''}"><button data-lk="${i}" data-d="1" aria-label="Up">&#9650;</button><b>${g}</b><button data-lk="${i}" data-d="-1" aria-label="Down">&#9660;</button></div>`).join('')}</div>` : '';
     el.innerHTML = `<img class="portrait${d.title ? '' : ' flip'}" src="${this.portraits[h.id]}" alt="">
-      <div><p class="who">${esc(d.title || `${h.name} the ${h.kind}`)}</p><p>${esc(d.text)}</p>
-      <ol>${d.options.map((o, i) => `<li><button data-opt="${i}" class="${i === d.sel ? 'on' : ''}">${esc(o.label)}</button></li>`).join('')}</ol></div>`;
+      <div><p class="who">${esc(d.title || `${h.name} the ${h.kind}`)}</p><p>${esc(d.text)}</p>${dials ? '<div class="lockrow">' + dials : ''}
+      <ol>${d.options.map((o, i) => `<li><button data-opt="${i}" class="${i === d.sel ? 'on' : ''}">${esc(o.label)}</button></li>`).join('')}</ol>${dials ? '</div>' : ''}</div>`;
   }
 
   onPanelClick(e) {
