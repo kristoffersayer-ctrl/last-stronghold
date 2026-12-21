@@ -48,7 +48,9 @@ function lockPortrait(chest) {
   R(7, 4, 10, 12, '#1a1220'); R(9, 5, 6, 1, '#ffd23f'); R(9, 5, 1, 4, '#ffd23f'); R(14, 5, 1, 4, '#ffd23f'); R(8, 9, 8, 6, '#ffd23f'); R(11, 11, 2, 2, '#1a1220');
   return c.toDataURL();
 }
-const CONCRETE_DIG = 1.6; // seconds to break a concrete tile, before Engineering speeds it up
+const CONCRETE_DIG = 1.6;
+const DIRT_SHOTS = [6, 7]; // bullets to break a natural dirt tile (Kris)
+const CONCRETE_BLASTS = 3; // frag/rocket blasts to break a concrete tile (Kris) // seconds to break a concrete tile, before Engineering speeds it up
 const GRAV = 900;
 // Dev menu (title screen, press D). Only a hash of the password is kept here.
 const DEV_HASH = 0xa1c5864c;
@@ -420,6 +422,8 @@ export class Game {
     // rooms the map chest doesn't show: blank (solid) rooms and secret rooms
     this.hiddenCell = new Set([...(lvl.blank || []), ...(lvl.secrets || []).map((s) => s.cell)]);
     this.secretHp = new Map();
+    this.dirtHp = new Map();
+    this.concreteHp = new Map();
     (lvl.groups || []).forEach((g, i) => g.forEach((c) => (this.groupOf[c] = i)));
     this.guards = [];
     this.turrets = [];
@@ -911,8 +915,14 @@ export class Game {
       sfx('hurt');
       // the blast cracks player-placed dirt around it
       for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.solid(x + dx, y + dy)) this.damageBlock(x + dx, y + dy, 10);
-      // and blows open secret-room bricks it touches (Kris)
-      for (const [x, y] of tiles) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.tile(x + dx, y + dy) === T.SECRET) this.breakSecret(x + dx, y + dy);
+      // and blows open secret-room bricks, dirt and clay it touches, and cracks concrete (Kris)
+      const hit = new Set();
+      for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const tx = x + dx, ty = y + dy, k = ty * this.lvl.width + tx;
+        if (hit.has(k)) continue;
+        hit.add(k);
+        this.blastTile(tx, ty);
+      }
     } else if (g.type === 'stun') {
       this.burst(g.x, g.y, '#ffffff', 18, 140);
       this.shake = 0.15;
@@ -1652,11 +1662,11 @@ export class Game {
     for (let ty = t0y; ty <= t1y; ty++)
       for (let tx = t0x; tx <= t1x; tx++)
         if (this.tile(tx, ty) === T.DIRT && !this.placed.has(ty * this.lvl.width + tx) && Math.hypot(tx * TILE + 8 - x, ty * TILE + 8 - y) < r + 4) this.setTile(tx, ty, T.AIR);
-    // your rockets also blow open secret-room bricks (Kris)
+    // your rockets also blow open secret-room bricks and clay, and crack concrete (Kris)
     if (friendly)
       for (let ty = t0y - 1; ty <= t1y + 1; ty++)
         for (let tx = t0x - 1; tx <= t1x + 1; tx++)
-          if (this.tile(tx, ty) === T.SECRET && Math.hypot(tx * TILE + 8 - x, ty * TILE + 8 - y) < r + 12) this.breakSecret(tx, ty);
+          if (Math.hypot(tx * TILE + 8 - x, ty * TILE + 8 - y) < r + 12) this.blastTile(tx, ty);
     this.blastBlocks(x, y);
   }
 
@@ -2458,7 +2468,7 @@ export class Game {
         if (isSolid(c) && !(b.fmj && (c === T.DIRT || c === T.CLAY))) {
           dead = true;
           if (c === T.SECRET && b.friendly) this.hitSecret(tx, ty);
-          if (!b.splash && b.kind !== 'shell') this.damageBlock(tx, ty, 3); // bullets chip placed dirt
+          if (!b.splash && b.kind !== 'shell' && !this.damageBlock(tx, ty, 3) && c === T.DIRT && b.friendly) this.shootDirt(tx, ty); // bullets chip placed dirt, and slowly wear down natural dirt
         }
       }
       if (!dead && b.friendly) {
@@ -2730,6 +2740,37 @@ export class Game {
   }
 
   // ---- secret rooms: their doorway is two odd-looking bricks you shoot out
+  // Bullets wear down natural dirt slowly (6-7 shots), and you don't get the dirt.
+  shootDirt(tx, ty) {
+    const k = ty * this.lvl.width + tx, hp = (this.dirtHp ??= new Map());
+    const left = (hp.get(k) ?? DIRT_SHOTS[0] + Math.floor(Math.random() * (DIRT_SHOTS[1] - DIRT_SHOTS[0] + 1))) - 1;
+    this.burst(tx * TILE + 8, ty * TILE + 8, this.theme.dirt, 3, 40);
+    if (left > 0) { hp.set(k, left); return; }
+    hp.delete(k);
+    this.setTile(tx, ty, T.AIR);
+    this.burst(tx * TILE + 8, ty * TILE + 8, this.theme.dirt, 10, 80);
+  }
+
+  // A frag grenade or your rocket going off right next to a tile: dirt and
+  // clay go at once (no XP, no dirt to keep), concrete takes 3 blasts,
+  // secret bricks break.
+  blastTile(tx, ty) {
+    const c = this.tile(tx, ty), k = ty * this.lvl.width + tx;
+    if (c === T.SECRET) return this.breakSecret(tx, ty);
+    if (this.placed.has(k)) return; // placed dirt has its own blast damage
+    if (c === T.DIRT || c === T.CLAY) {
+      this.setTile(tx, ty, T.AIR);
+      this.dirtHp?.delete(k);
+      this.burst(tx * TILE + 8, ty * TILE + 8, this.digColor(c), 8, 90);
+    } else if (c === T.CONCRETE) {
+      const hp = (this.concreteHp ??= new Map()), left = (hp.get(k) ?? CONCRETE_BLASTS) - 1;
+      this.burst(tx * TILE + 8, ty * TILE + 8, this.digColor(c), left > 0 ? 6 : 14, 90);
+      if (left > 0) { hp.set(k, left); if (!this.concreteHint) { this.concreteHint = true; this.log(`The concrete cracks. ${CONCRETE_BLASTS} blasts break it.`, '#c9ced8'); } return; }
+      hp.delete(k);
+      this.setTile(tx, ty, T.AIR);
+    }
+  }
+
   breakSecret(tx, ty) { // a blast breaks a secret brick outright
     (this.secretHp ??= new Map()).set(ty * this.lvl.width + tx, 1);
     this.hitSecret(tx, ty);
