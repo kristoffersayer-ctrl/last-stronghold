@@ -20,7 +20,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Use a potion or food · switch gun | 1 to 4 · 5 to 8, or the mouse wheel for guns |
 | Reload | R (also reloads by itself when the magazine runs dry) |
 | Semi / burst (assault rifle) | V |
-| Climb ladders | W / S (S slides down fast), with A / D to shuffle sideways; slide off a side to hop onto a ledge; Space rolls off (the way you hold A / D, else the way you face) |
+| Climb ladders | W / S (S slides down fast), with A / D to shuffle sideways; slide off a side to hop onto a ledge; Space rolls off (the way you hold A / D, else the way you face; hold W too and the roll arcs upward, ladders only) |
 | Drop through a ledge | Double-tap S and hold |
 | Place dirt | Right click: on the tile next to you toward the pointer (8 directions). Hold it to keep placing with no delay, e.g. aim down and jump to build a pillar. Hold F and right click to place on the tile under the pointer, up to 4 tiles away (Shift works too, except in Firefox, which always opens its own menu on Shift + right click). B places in front of you |
 | Load an FMJ round | X (the next shot goes through dirt and clay) |

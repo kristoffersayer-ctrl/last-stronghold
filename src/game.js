@@ -1007,11 +1007,12 @@ export class Game {
     p.dodgeCd -= dt;
     if (input.hit('dodge') && p.dodgeCd <= 0) {
       if (p.climb) {
-        // Space on a ladder rolls you off it (the way you hold, else the way you face)
+        // Space on a ladder rolls you off it (the way you hold, else the way you
+        // face). Holding W too (side + up) throws the roll upward in an arc.
         p.climb = false;
         p.ladHold = 0;
         p.ladderCd = 0.35;
-        p.vy = 0;
+        p.vy = upHeld && !downHeld ? -jump : 0;
       }
       p.dodgeLen = a.id === 'fox' ? 0.36 : 0.28;
       p.dodgeT = p.dodgeLen;
