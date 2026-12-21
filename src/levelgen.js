@@ -71,7 +71,7 @@ export const FIXED_ROOMS = { HOSTAGE_ROOM, GATEHOUSE };
 // room stays reachable.
 export const BLANK_SHARE = 0.2; // about this share of rooms is blank
 export const SECRET_CHANCE = 0.35; // a blank room next to 2+ rooms may be a secret room
-export const SECRET_HITS = 2; // shots to break one secret brick
+export const SECRET_HITS = 4; // bullets to break one secret brick (a frag grenade or rocket breaks it outright)
 export const SHORTCUT_CHANCE = 0.6; // a secret room between two side rooms opens into both
 
 function pickBlanks(rng, cx, cy, start) {
