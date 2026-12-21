@@ -1005,7 +1005,14 @@ export class Game {
 
     // Space dodge-rolls: a quick burst you can't be hurt during (the fox rolls farther)
     p.dodgeCd -= dt;
-    if (input.hit('dodge') && p.dodgeCd <= 0 && !p.climb) {
+    if (input.hit('dodge') && p.dodgeCd <= 0) {
+      if (p.climb) {
+        // Space on a ladder rolls you off it (the way you hold, else the way you face)
+        p.climb = false;
+        p.ladHold = 0;
+        p.ladderCd = 0.35;
+        p.vy = 0;
+      }
       p.dodgeLen = a.id === 'fox' ? 0.36 : 0.28;
       p.dodgeT = p.dodgeLen;
       p.dodgeCd = 0.7;
@@ -1048,7 +1055,7 @@ export class Game {
       const offSide = cxp < lx * TILE - 1 ? -1 : cxp > lx * TILE + TILE + 1 ? 1 : 0;
       const lt = (y) => this.tile(lx, Math.floor(y / TILE)) === T.LADDER;
       const stillOn = lt(p.y + p.h / 2) || lt(p.y + p.h + 1) || lt(p.y + p.h - 1);
-      const hop = input.hit('jump') || input.hit('dodge');
+      const hop = input.hit('jump') || (input.hit('dodge') && p.dodgeCd > 0); // (Space rolls off, above, unless the roll is cooling down)
       // leaving a ladder while holding W always turns into a full jump
       const autoJump = () => {
         p.vy = -jump;
@@ -2394,6 +2401,24 @@ export class Game {
         if (isSolid(c) && !(b.fmj && (c === T.DIRT || c === T.CLAY))) {
           dead = true;
           if (!b.splash && b.kind !== 'shell') this.damageBlock(tx, ty, 3); // bullets chip placed dirt
+        }
+      }
+      if (!dead && b.friendly) {
+        // a shot whizzing past a human (a miss, already beyond them) alerts
+        // them: they turn to face where it came from, and will see you if
+        // you're in their line of sight. A shot that hits still counts as a
+        // sneak attack, since it hits before it gets past.
+        for (const e of this.guards) {
+          if (e.d.boss || b.hit.has(e) || (b.near ??= new Set()).has(e)) continue;
+          const cx = e.x + e.w / 2, cy = e.y + e.h / 2, rx = b.x - cx, ry = b.y - cy;
+          const inside = b.x > e.x - 2 && b.x < e.x + e.w + 2 && b.y > e.y - 4 && b.y < e.y + e.h + 2; // about to hit: let it
+          if (!inside && Math.abs(rx) < 28 && Math.abs(ry) < e.h / 2 + 18 && rx * b.vx + ry * b.vy > 0) {
+            b.near.add(e);
+            const from = -Math.sign(b.vx) || e.dir;
+            if (!e.alerted || e.dir !== from) this.popup(e.alerted ? '!' : '?!', cx, e.y - 10, '#ff5a4a');
+            e.alerted = true;
+            e.dir = from;
+          }
         }
       }
       if (!dead && b.friendly) {

@@ -20,7 +20,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Use a potion or food · switch gun | 1 to 4 · 5 to 8, or the mouse wheel for guns |
 | Reload | R (also reloads by itself when the magazine runs dry) |
 | Semi / burst (assault rifle) | V |
-| Climb ladders | W / S (S slides down fast), with A / D to shuffle sideways; slide off a side to hop onto a ledge |
+| Climb ladders | W / S (S slides down fast), with A / D to shuffle sideways; slide off a side to hop onto a ledge; Space rolls off (the way you hold A / D, else the way you face) |
 | Drop through a ledge | Double-tap S and hold |
 | Place dirt | Right click: on the tile next to you toward the pointer (8 directions). Hold it to keep placing with no delay, e.g. aim down and jump to build a pillar. Hold F and right click to place on the tile under the pointer, up to 4 tiles away (Shift works too, except in Firefox, which always opens its own menu on Shift + right click). B places in front of you |
 | Load an FMJ round | X (the next shot goes through dirt and clay) |
@@ -44,7 +44,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
   - Defense gives more hearts and a chance to block. You train it by taking hits.
   - Agility gives speed and jump height. You train it by moving, jumping and climbing.
   - Engineering makes digging faster and breaks clay at level 10. You train it by digging, opening chests and unlocking gates.
-  - Stealth shortens how far guards can see you and adds sneak-attack damage. You train it with sneak attacks.
+  - Stealth shortens how far guards can see you and adds sneak-attack damage. You train it with sneak attacks. A shot that misses and flies past a human gives you away: they turn toward where it came from and are on alert.
   - Arcana unlocks recipes, makes potions last longer and sometimes finds a second ingredient. You train it by gathering and brewing.
 
   Each animal starts between 4 and 8 in every skill, with 35 points in total (Arcana starts at 5 for everyone).
