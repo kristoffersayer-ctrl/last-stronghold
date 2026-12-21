@@ -3,6 +3,7 @@ import { themeFor, phaseName, PHASES } from './theme.js';
 import { buildPuzzle, buildBossRoom, buildPractice } from './rooms.js';
 import { NODES, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
 import { Sandbox } from './sandbox.js';
+import { Intro } from './intro.js';
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ENEMIES, PHASE_BOSS, pickEnemy, difficultyFor } from './enemies.js';
 import { ITEM, itemStats, rollItem } from './items.js';
@@ -82,10 +83,12 @@ function drawOrb(th) {
 export class Game {
   constructor(ctx) {
     this.ctx = ctx;
-    this.state = 'title';
     this.t = 0;
     this.sel = 0;
     this.sprites = buildSprites();
+    // the studio logo and the story come first; any time Esc skips to the title
+    this.state = 'intro';
+    this.intro = new Intro(this);
     this.setTheme(1);
     this.titleScroll = 0;
     this.ui = null; // set by main.js; owns the log box and side panels
@@ -598,6 +601,9 @@ export class Game {
     this.t += dt;
     if (input.hit('mute')) toggleMute();
     switch (this.state) {
+      case 'intro':
+        if (this.intro.update(dt)) { this.state = 'title'; this.intro = null; }
+        break;
       case 'title':
         this.titleScroll += dt * 20;
         if (input.hit('right')) { this.state = 'devpass'; this.devTyped = ''; this.devMsg = ''; sfx('select'); }
@@ -2647,7 +2653,8 @@ export class Game {
   draw() {
     const ctx = this.ctx;
     ctx.save();
-    if (this.state === 'title') this.drawTitle();
+    if (this.state === 'intro') this.intro.draw(ctx, W, HPX);
+    else if (this.state === 'title') this.drawTitle();
     else if (this.state === 'select') this.drawSelect();
     else if (this.state === 'over') this.drawOver();
     else if (this.state === 'won') this.drawWon();
@@ -3381,7 +3388,7 @@ export class Game {
     ctx.fillStyle = 'rgba(20,12,28,0.55)';
     ctx.fillRect(0, 18, W, 82);
     drawCentered(ctx, 'Last Stronghold', W / 2, 26, '#ffd23f', 4, '#5a2a10');
-    drawCentered(ctx, 'After forty years of war, the animals have', W / 2, 54, '#ffffff');
+    drawCentered(ctx, 'After fifty years of war, the animals have', W / 2, 54, '#ffffff');
     drawCentered(ctx, "breached humanity's final fortress.", W / 2, 64, '#ffffff');
     if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or click', W / 2, 80, '#ffd23f', 2);
     drawText(ctx, 'D: DEV MENU', W - 4 - textWidth('D: DEV MENU'), HPX - 10, '#9a93a8');
