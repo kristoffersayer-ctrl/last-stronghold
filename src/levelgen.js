@@ -1,4 +1,4 @@
-// Free-roam level generator for Last Stronghold.
+// Free-roam level generator for Final Dawn.
 //
 // A level is a 2D fortress carved out of solid rock. It is laid out as a grid
 // of rooms ("cells", 12x10 tiles each). Rooms are joined by passages that form

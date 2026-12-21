@@ -3701,7 +3701,7 @@ export class Game {
     this.drawTitleBackdrop();
     ctx.fillStyle = 'rgba(20,12,28,0.55)';
     ctx.fillRect(0, 18, W, 82);
-    drawCentered(ctx, 'Last Stronghold', W / 2, 26, '#ffd23f', 4, '#5a2a10');
+    drawCentered(ctx, 'Final Dawn', W / 2, 26, '#ffd23f', 4, '#5a2a10');
     drawCentered(ctx, 'After fifty years of war, the animals have', W / 2, 54, '#ffffff');
     drawCentered(ctx, "breached humanity's final fortress.", W / 2, 64, '#ffffff');
     if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or click', W / 2, 80, '#ffd23f', 2);

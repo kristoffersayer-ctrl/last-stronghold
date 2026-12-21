@@ -130,7 +130,7 @@ export class UI {
       const b = e.target.closest('[data-opt]');
       if (b) game.chooseOption(+b.dataset.opt);
     });
-    this.log('Welcome to Last Stronghold.', '#ffd23f');
+    this.log('Welcome to Final Dawn.', '#ffd23f');
   }
 
   // speaker: optional "Name: " shown first in the same gold as the welcome line
