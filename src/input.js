@@ -37,6 +37,8 @@ export const input = {
 addEventListener('keydown', (e) => {
   const a = MAP[e.code];
   if (!a) return;
+  // Leave browser shortcuts alone (Ctrl+Shift+R, Ctrl+R, Ctrl+W, Alt+Left...).
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault();
   input.press(a);
 });
