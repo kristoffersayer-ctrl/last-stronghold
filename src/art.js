@@ -725,7 +725,7 @@ export function drawArcana(ingredients, recipes) {
     const [c, x] = makeCanvas(10, 10);
     const { R, D } = painter(x);
     if (r.kind === 'food') { R(0, 5, 10, 4, '#8a5a30'); R(1, 9, 8, 1, '#6a4020'); R(1, 3, 8, 3, r.color); R(2, 2, 3, 1, r.color); R(2, 3, 2, 1, '#ffffff'); R(3, 0, 1, 2, '#d8d8e0'); R(6, 0, 1, 2, '#d8d8e0'); }
-    else { R(4, 0, 2, 2, '#a8784a'); R(3, 2, 4, 1, '#d8e8f0'); D(5, 6, 3, '#d8e8f0'); D(5, 6, 2, r.color); R(4, 5, 1, 1, '#ffffff'); }
+    else { R(4, 0, 2, 2, '#a8784a'); R(3, 2, 4, 1, '#d8e8f0'); D(5, 6, 3, '#d8e8f0'); D(5, 6, 2, r.color); R(4, 5, 1, 1, '#ffffff'); if (r.warp) { R(5, 6, 1, 1, '#ffffff'); R(6, 7, 1, 1, '#1a1220'); R(8, 1, 1, 1, '#ffffff'); R(1, 3, 1, 1, '#ffffff'); } } // teleport potions sparkle
     outline(c, x);
     brew[r.id] = c;
   }

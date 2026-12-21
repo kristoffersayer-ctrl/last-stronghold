@@ -28,7 +28,7 @@ test('arcana: brewing uses ingredients and stacks in four slots', async () => {
   assert.ok(canBrew(run, RECIPES[0]));
   for (let i = 0; i < STACK; i++) assert.equal(stash(run, 'snack'), 0);
   assert.equal(stash(run, 'snack'), 1); // a full stack spills into the next slot
-  for (const id of ['stew', 'swift']) stash(run, id);
+  for (const id of ['stew', 'seek']) stash(run, id);
   assert.equal(stash(run, 'fury'), -1); // all four slots taken
   const b = buffStats([{ mods: { speed: 1.25 } }, { mods: { armor: 2 } }]);
   assert.equal(b.speed, 1.25);

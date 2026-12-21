@@ -30,11 +30,12 @@ export const CHEST_INGREDIENT = 0.35; // chance a chest also holds 1-2 ingredien
 export const RECIPES = [
   { id: 'snack', name: 'Berry Snack', kind: 'food', lvl: 1, needs: { berry: 2 }, heal: 1, xp: 12, color: '#ff4057', text: 'Heals 1 heart' },
   { id: 'stew', name: 'Mushroom Stew', kind: 'food', lvl: 5, needs: { mushroom: 2, herb: 1 }, heal: 2, xp: 25, color: '#d0703a', text: 'Heals 2 hearts' },
-  { id: 'swift', name: 'Swiftfoot Tonic', kind: 'potion', lvl: 8, needs: { flower: 2, berry: 1 }, buff: { speed: 1.25 }, time: 30, xp: 35, color: '#9cf0a0', text: 'Run 25% faster for 30 s' },
+  // warp (Kris): teleports instead of a buff. Replaced Swiftfoot Tonic and Shadow Elixir.
+  { id: 'seek', name: 'Keyseeker Draught', kind: 'potion', lvl: 8, needs: { flower: 2, berry: 1 }, warp: 'key', xp: 35, color: '#ffb030', text: "Teleports you to the level's key" },
   { id: 'heal', name: 'Healing Draught', kind: 'potion', lvl: 10, needs: { herb: 2, flower: 1, moss: 1 }, heal: 99, xp: 45, color: '#ff6b81', text: 'Heals every heart' },
   { id: 'bark', name: 'Ironbark Brew', kind: 'potion', lvl: 14, needs: { root: 2, herb: 1 }, buff: { armor: 2 }, time: 30, xp: 55, color: '#c8986a', text: '+2 armour for 30 s' },
   { id: 'fury', name: 'Fury Potion', kind: 'potion', lvl: 18, needs: { mushroom: 2, root: 1, berry: 1 }, buff: { damage: 1.3 }, time: 30, xp: 70, color: '#ff6a1a', text: '+30% damage for 30 s' },
-  { id: 'shadow', name: 'Shadow Elixir', kind: 'potion', lvl: 22, needs: { moss: 2, mushroom: 1 }, buff: { sight: 0.5 }, time: 45, xp: 85, color: '#a070ff', text: 'Guards see half as far for 45 s' },
+  { id: 'home', name: 'Homeward Elixir', kind: 'potion', lvl: 22, needs: { moss: 2, mushroom: 1 }, warp: 'exit', xp: 85, color: '#7fd8ff', text: 'Teleports you to the exit door' },
   { id: 'feast', name: 'Hearty Feast', kind: 'food', lvl: 28, needs: { berry: 2, mushroom: 2, root: 2, herb: 2 }, heal: 99, buff: { fireRate: 1.2, speed: 1.1 }, time: 40, xp: 120, color: '#ffd23f', text: 'All hearts, faster shooting and running for 40 s' },
 ];
 export const RECIPE = Object.fromEntries(RECIPES.map((r) => [r.id, r]));

@@ -528,6 +528,7 @@ export class Game {
     this.run.util ??= null;
     this.run.ingr ??= {};
     this.run.arcana ??= [null, null, null, null];
+    this.run.arcana = this.run.arcana.map((s) => (s && RECIPE[s.id] ? s : null)); // drop brews that no longer exist
     this.run.blueprints ??= [];
     this.run.buffs ??= [];
     fixSlots(this.run);
@@ -2188,6 +2189,22 @@ export class Game {
     const r = RECIPE[s.id], p = this.player;
     if (this.state !== 'play') return this.log(`Save the ${r.name} for a level.`, '#9a93a8');
     if (r.heal && !r.buff && p.hp >= this.maxHp) return this.popup('Hearts full', p.x + 5, p.y - 12, '#ff6b81');
+    if (r.warp) {
+      // teleport potions: to the key you still need, or to the exit door
+      const k = this.keys.find((q) => !q.taken), d = this.door;
+      const to = r.warp === 'key' ? k && { x: k.x, y: k.y + 10 } : d && { x: d.x + 3, y: d.y + 32 };
+      if (!to) return this.popup(r.warp === 'key' ? 'No key to find' : 'No exit yet', p.x + 5, p.y - 12, '#9a93a8');
+      if (--s.n <= 0) run.arcana[i] = null;
+      this.burst(p.x + 5, p.y + 6, r.color, 16, 90);
+      if (p.duck) this.unduck(true);
+      Object.assign(p, { x: to.x, y: to.y - p.h, vx: 0, vy: 0, climb: false, hang: null, dig: null, dodgeT: 0, roll: null });
+      this.camX = p.x + 5 - W / 2; this.camY = p.y - HPX / 2; // jump the camera there too
+      this.burst(p.x + 5, p.y + 6, r.color, 16, 90);
+      this.popup(r.name, p.x + 5, p.y - 14, r.color);
+      sfx('door');
+      this.changed();
+      return;
+    }
     if (--s.n <= 0) run.arcana[i] = null;
     if (r.heal) p.hp = Math.min(this.maxHp, p.hp + r.heal);
     if (r.buff) {
