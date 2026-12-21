@@ -67,3 +67,46 @@ test('concrete only shows up in phases 4-5, and never blocks the way to the exit
   }
   assert.ok(found > 10, `concrete in ${found} of 60 late levels`);
 });
+
+test('blank rooms: single rooms only, never touching; exit at the farthest dead end; checkpoint on the route', () => {
+  for (let s = 1; s <= 20; s++) {
+    const lvl = buildLevel(s * 389 + 7, 1 + (s % 8));
+    const { cols, adj, path } = lvl;
+    const B = new Set([...lvl.blank, ...lvl.secrets.map((x) => x.cell)]);
+    assert.ok(B.size > 0, `seed ${s} has blank rooms`);
+    for (const c of B) {
+      assert.equal(adj[c].length, 0, 'blank rooms are not part of the maze');
+      if ((c + 1) % cols) assert.ok(!B.has(c + 1), `blank rooms ${c} and ${c + 1} touch`);
+      assert.ok(!B.has(c + cols), `blank rooms ${c} and ${c + cols} touch`);
+    }
+    for (const c of lvl.blank) assert.equal(lvl.tiles[(Math.floor(c / cols) * CH + 4) * lvl.width + (c % cols) * CW + 4], T.VOID);
+    // exit: a dead end, and no dead end is farther from the start
+    const far = path.length - 1;
+    assert.equal(adj[lvl.exitCell].length, 1);
+    const dist = new Map([[lvl.startCell, 0]]), q = [lvl.startCell];
+    for (let h = 0; h < q.length; h++) for (const n of adj[q[h]]) if (!dist.has(n)) { dist.set(n, dist.get(q[h]) + 1); q.push(n); }
+    for (const [c, d] of dist) if (adj[c].length === 1) assert.ok(d <= far, `dead end ${c} is farther than the exit`);
+    const flag = lvl.entities.find((e) => e.type === 'flag');
+    assert.ok(flag && path.includes(Math.floor(flag.y / CH) * cols + Math.floor(flag.x / CW)), 'checkpoint on the main route');
+  }
+});
+
+test('secret rooms open up when their two bricks are shot out, and stay off the main route', () => {
+  let n = 0;
+  for (let s = 1; s <= 20; s++) {
+    const lvl = buildLevel(s * 613 + 3, 3);
+    assert.equal(validate(lvl, { thorough: false }), null);
+    for (const sc of lvl.secrets) {
+      n++;
+      assert.equal(sc.door.length, 2);
+      for (const [x, y] of sc.door) assert.equal(lvl.tiles[y * lvl.width + x], T.SECRET);
+      const chest = lvl.entities.find((e) => e.secret && Math.floor(e.y / CH) * lvl.cols + Math.floor(e.x / CW) === sc.cell);
+      const shut = solve(lvl);
+      assert.ok(!shut.reach.has(chest.y * lvl.width + chest.x), 'sealed until the bricks break');
+      const tiles = lvl.tiles.slice();
+      for (const [x, y] of sc.door) tiles[y * lvl.width + x] = T.AIR;
+      assert.ok(solve({ ...lvl, tiles }).reach.has(chest.y * lvl.width + chest.x), 'reachable once open');
+    }
+  }
+  assert.ok(n >= 10, `${n} secret rooms`);
+});

@@ -1,4 +1,4 @@
-import { generateLevel, T, TILE, CW, CH, isSolid } from './levelgen.js';
+import { generateLevel, T, TILE, CW, CH, isSolid, SECRET_HITS } from './levelgen.js';
 import { themeFor, phaseName, PHASES } from './theme.js';
 import { buildPuzzle, buildBossRoom, buildPractice } from './rooms.js';
 import { NODES, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
@@ -415,6 +415,9 @@ export class Game {
     this.visited = new Uint8Array(lvl.cols * lvl.rows);
     // big rooms span several map cells; seeing one part counts for all of it
     this.groupOf = new Int32Array(lvl.cols * lvl.rows).fill(-1);
+    // rooms the map chest doesn't show: blank (solid) rooms and secret rooms
+    this.hiddenCell = new Set([...(lvl.blank || []), ...(lvl.secrets || []).map((s) => s.cell)]);
+    this.secretHp = new Map();
     (lvl.groups || []).forEach((g, i) => g.forEach((c) => (this.groupOf[c] = i)));
     this.guards = [];
     this.turrets = [];
@@ -2410,6 +2413,7 @@ export class Game {
         const tx = Math.floor(b.x / TILE), ty = Math.floor(b.y / TILE), c = this.tile(tx, ty);
         if (isSolid(c) && !(b.fmj && (c === T.DIRT || c === T.CLAY))) {
           dead = true;
+          if (c === T.SECRET && b.friendly) this.hitSecret(tx, ty);
           if (!b.splash && b.kind !== 'shell') this.damageBlock(tx, ty, 3); // bullets chip placed dirt
         }
       }
@@ -2678,6 +2682,25 @@ export class Game {
       if (this.lvl.puzzle) for (let i = 0; i < 2; i++) this.spawnPickup({ kind: 'fmj', amount: 1 }, c.x + 7, c.y); // puzzle prize
       if (Math.random() < CHEST_INGREDIENT) this.spawnPickup({ kind: 'ingr', id: rollIngredient(this.run.phase), n: 1 + (Math.random() < 0.4 ? 1 : 0) }, c.x + 7, c.y);
       if (Math.random() < (c.cache ? BLUEPRINT_DROP.cache : BLUEPRINT_DROP.chest)) this.spawnPickup({ kind: 'blueprint', gun: rollGun({ level: this.run.level, luck: this.luck }) }, c.x + 7, c.y);
+    }
+  }
+
+  // ---- secret rooms: their doorway is two odd-looking bricks you shoot out
+  hitSecret(tx, ty) {
+    const i = ty * this.lvl.width + tx, hp = (this.secretHp ??= new Map());
+    const left = (hp.get(i) ?? SECRET_HITS) - 1;
+    this.burst(tx * TILE + 8, ty * TILE + 8, this.theme.rockHi, 4, 50);
+    if (left > 0) { hp.set(i, left); sfx('hit'); return; }
+    hp.delete(i);
+    this.setTile(tx, ty, T.AIR);
+    this.burst(tx * TILE + 8, ty * TILE + 8, this.theme.rockDk, 12, 90);
+    sfx('hit');
+    const sc = (this.lvl.secrets || []).find((s) => s.door.some(([x, y]) => x === tx && y === ty));
+    if (sc && sc.door.every(([x, y]) => this.tile(x, y) !== T.SECRET)) {
+      sfx('rare');
+      this.popup('Secret room!', tx * TILE + 8, ty * TILE - 10, '#ffd23f');
+      this.log('The bricks crumble away: a secret room!', '#ffd23f');
+      this.changed();
     }
   }
 
@@ -3229,7 +3252,7 @@ export class Game {
         for (let rx = Math.floor(camX / rw); rx * rw < camX + W; rx++) {
           const i = ry * cols + rx;
           if (rx >= cols || i >= this.visited.length || this.visited[i]) continue;
-          ctx.fillStyle = this.hasMap ? 'rgba(10,4,14,0.72)' : '#0a040e';
+          ctx.fillStyle = this.hasMap && !this.hiddenCell?.has(i) ? 'rgba(10,4,14,0.72)' : '#0a040e';
           ctx.fillRect(rx * rw, ry * rh, rw, rh);
         }
       if (this.hasCompass && this.door) {

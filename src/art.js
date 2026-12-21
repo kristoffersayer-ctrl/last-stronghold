@@ -507,7 +507,7 @@ export function drawTiles(th) {
     }
   });
   // 1 rock: solid and undiggable; hedges, crates, stone or marble by phase
-  tile(1, (R) => {
+  const rockArt = (R) => {
     R(0, 0, 16, 16, th.rock);
     const st = th.rockStyle || 'stone';
     if (st === 'hedge') {
@@ -531,6 +531,16 @@ export function drawTiles(th) {
       for (let i = 0; i < 7; i++) R(Math.floor(n2(i, 4) * 13), Math.floor(n2(i, 5) * 13), 3, 2, th.rockDk);
       for (let i = 0; i < 4; i++) R(Math.floor(n2(i, 6) * 14), Math.floor(n2(i, 9) * 14), 2, 1, th.rockHi);
     }
+  };
+  tile(1, rockArt);
+  // 11 blank room: solid, in the same colour as the dark background around the level
+  tile(11, (R) => R(0, 0, 16, 16, th.rockDk));
+  // 12 secret brick: rock that looks a little off (a faint seam and a lighter edge); shoot it
+  tile(12, (R) => {
+    rockArt(R);
+    R(0, 0, 16, 1, th.rockHi); R(0, 0, 1, 16, th.rockHi); R(0, 15, 16, 1, th.rockDk); R(15, 0, 1, 16, th.rockDk);
+    R(4, 3, 1, 3, th.rockDk); R(5, 6, 1, 2, th.rockDk); R(6, 8, 2, 1, th.rockDk); R(8, 9, 1, 3, th.rockDk);
+    R(11, 4, 2, 1, th.rockHi);
   });
   // 2 dirt: diggable by everyone
   const dirt = (R) => {

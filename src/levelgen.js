@@ -16,12 +16,14 @@
 
 import { makeRng } from './rng.js';
 
-export const T = { AIR: 0, ROCK: 1, DIRT: 2, CLAY: 3, BRICK: 4, PLAT: 5, LADDER: 6, GATE: 7, BLOCK: 8, CONCRETE: 10 }; // 9 is only art (dirt with a mossy top)
+// VOID fills blank rooms (not part of the maze); SECRET bricks hide a secret
+// room's doorway and break when shot. 9 is only art (dirt with a mossy top).
+export const T = { AIR: 0, ROCK: 1, DIRT: 2, CLAY: 3, BRICK: 4, PLAT: 5, LADDER: 6, GATE: 7, BLOCK: 8, CONCRETE: 10, VOID: 11, SECRET: 12 };
 export const TILE = 16;
 export const CW = 12; // room width in tiles (including one wall)
 export const CH = 10; // room height in tiles (including one wall)
 
-const SOLID = [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1];
+const SOLID = [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1];
 export const isSolid = (c) => SOLID[c] === 1;
 
 // Level size is set by play time: about 3-4 minutes a level in phase 1
@@ -37,7 +39,7 @@ export function levelSize(level) {
 
 // Hand-made room interiors (11 x 9, rows 1..9 of a room). Columns 5-6 stay
 // clear because a ladder shaft may run through them.
-//   . air   = platform   C chest   F checkpoint   H hostage   E exit   G guard   # brick
+//   . air   = platform   C chest   H hostage   E exit   G guard   # brick
 const HOSTAGE_ROOM = [
   '...........',
   '.#.......#.',
@@ -47,7 +49,7 @@ const HOSTAGE_ROOM = [
   '.C.........',
   '===........',
   '...........',
-  '..F.....H..',
+  '........H..',
 ];
 const GATEHOUSE = [
   '...........',
@@ -62,11 +64,49 @@ const GATEHOUSE = [
 ];
 export const FIXED_ROOMS = { HOSTAGE_ROOM, GATEHOUSE };
 
-function buildMaze(rng, cx, cy) {
+// Blank rooms (Kris): some single rooms are left out of the maze entirely and
+// filled solid, so the maze can have a shape (dead ends, corridors, secrets)
+// instead of using every room. Two blank rooms never touch, and every other
+// room stays reachable.
+export const BLANK_SHARE = 0.2; // about this share of rooms is blank
+export const SECRET_CHANCE = 0.35; // a blank room next to 2+ rooms may be a secret room
+export const SECRET_HITS = 2; // shots to break one secret brick
+
+function pickBlanks(rng, cx, cy, start) {
+  const N = cx * cy, blank = new Uint8Array(N);
+  const nbs = (c) => {
+    const x = c % cx, y = Math.floor(c / cx), out = [];
+    if (x > 0) out.push(c - 1);
+    if (x < cx - 1) out.push(c + 1);
+    if (y > 0) out.push(c - cx);
+    if (y < cy - 1) out.push(c + cx);
+    return out;
+  };
+  const connected = (count) => {
+    const seen = new Uint8Array(N), q = [start];
+    seen[start] = 1;
+    for (let h = 0; h < q.length; h++) for (const n of nbs(q[h])) if (!seen[n] && !blank[n]) { seen[n] = 1; q.push(n); }
+    return q.length === count;
+  };
+  const order = Array.from({ length: N }, (_, i) => i);
+  for (let i = N - 1; i > 0; i--) { const j = rng.int(0, i); [order[i], order[j]] = [order[j], order[i]]; }
+  let n = 0;
+  const want = Math.round(N * BLANK_SHARE);
+  for (const c of order) {
+    if (n >= want) break;
+    if (c === start || nbs(c).some((k) => blank[k] || k === start)) continue;
+    blank[c] = 1;
+    if (connected(N - n - 1)) n++;
+    else blank[c] = 0;
+  }
+  return { blank, nbs };
+}
+
+function buildMaze(rng, cx, cy, start, blank) {
   const N = cx * cy;
   const adj = Array.from({ length: N }, () => []);
   const seen = new Uint8Array(N);
-  const start = Math.floor(cy / 2) * cx + Math.floor(cx / 2);
+  for (let i = 0; i < N; i++) if (blank[i]) seen[i] = 1; // never part of the maze
   const stack = [start];
   seen[start] = 1;
   while (stack.length) {
@@ -90,7 +130,7 @@ function buildMaze(rng, cx, cy) {
     seen[n] = 1;
     stack.push(n);
   }
-  return { adj, start };
+  return { adj };
 }
 
 const edgeKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
@@ -120,14 +160,16 @@ export function buildLevel(seed, level, phase = 1) {
   const tiles = new Uint8Array(W * H).fill(T.ROCK);
   const set = (x, y, v) => { tiles[y * W + x] = v; };
   const get = (x, y) => tiles[y * W + x];
-  const { adj, start } = buildMaze(rng, cx, cy);
+  const start = Math.floor(cy / 2) * cx + Math.floor(cx / 2);
+  const { blank, nbs } = pickBlanks(rng, cx, cy, start);
+  const { adj } = buildMaze(rng, cx, cy, start, blank);
   const { dist, parent } = walk(adj, start);
 
-  // Exit: a random room among the farthest ones, in whatever direction.
+  // Exit (Kris): the dead end farthest from the start.
   let maxD = 0;
-  for (let i = 0; i < dist.length; i++) maxD = Math.max(maxD, dist[i]);
+  for (let i = 0; i < dist.length; i++) if (adj[i].length === 1 && i !== start) maxD = Math.max(maxD, dist[i]);
   const far = [];
-  for (let i = 0; i < dist.length; i++) if (dist[i] >= maxD * 0.8) far.push(i);
+  for (let i = 0; i < dist.length; i++) if (adj[i].length === 1 && i !== start && dist[i] === maxD) far.push(i);
   const exit = rng.pick(far);
   const path = [];
   for (let c = exit; c !== -1; c = parent[c]) path.unshift(c);
@@ -172,7 +214,7 @@ export function buildLevel(seed, level, phase = 1) {
   const specials = [];
   for (const kind of ['map', 'compass', 'golden']) {
     const pool = [];
-    for (let i = 0; i < adj.length; i++) if (!onPath.has(i) && !used.has(i)) pool.push(i);
+    for (let i = 0; i < adj.length; i++) if (!onPath.has(i) && !used.has(i) && !blank[i]) pool.push(i);
     const prefer = pool.filter((i) => adj[i].length === 1 && dist[i] >= 2);
     const cell = prefer.length ? rng.pick(prefer) : pool.length ? rng.pick(pool) : -1;
     if (cell < 0) continue;
@@ -187,7 +229,7 @@ export function buildLevel(seed, level, phase = 1) {
   const groupOf = new Int32Array(adj.length).fill(-1);
   const groups = [];
   const linked = (a, b) => adj[a].includes(b) && !gateEdges.has(edgeKey(a, b));
-  const freeCell = (c) => groupOf[c] < 0 && c !== exit && c !== hostageCell;
+  const freeCell = (c) => groupOf[c] < 0 && c !== exit && c !== hostageCell && !blank[c];
   const wantBig = Math.max(1, Math.round(adj.length / 16));
   for (let tries = 0; tries < adj.length * 2 && groups.length < wantBig; tries++) {
     const c = rng.int(0, adj.length - 1), x = c % cx, y = Math.floor(c / cx);
@@ -205,8 +247,9 @@ export function buildLevel(seed, level, phase = 1) {
   }
   const sameRoom = (a, b) => groupOf[a] >= 0 && groupOf[a] === groupOf[b];
 
-  // Carve rooms.
+  // Carve rooms (blank rooms stay solid).
   for (let c = 0; c < adj.length; c++) {
+    if (blank[c]) continue;
     const x0 = (c % cx) * CW, y0 = Math.floor(c / cx) * CH;
     for (let y = y0 + 1; y < y0 + CH; y++) for (let x = x0 + 1; x < x0 + CW; x++) set(x, y, T.AIR);
   }
@@ -311,9 +354,38 @@ export function buildLevel(seed, level, phase = 1) {
     put('chest', sx2 + 3, sy2 + CH - 1, { special: sp.kind });
   }
 
-  const hasSide = (c, dx) => adj[c].includes(c + dx) && Math.floor((c + dx) / cx) === Math.floor(c / cx);
+  // Secret rooms (Kris): a blank room next to two or more rooms may be
+  // hollowed out, with a doorway into one side-by-side neighbour sealed by two
+  // SECRET bricks that look a little off. Shoot them to get in. It's a dead
+  // end with a good chest, so the level still has one route.
+  const secretSide = new Set(); // "cell,dx": that room has a secret doorway on that side
+  const secrets = [];
   for (let c = 0; c < adj.length; c++) {
-    if (c === exit || c === hostageCell) continue;
+    if (!blank[c]) continue;
+    const open = nbs(c).filter((k) => !blank[k]);
+    const side = open.filter((k) => Math.floor(k / cx) === Math.floor(c / cx) && k !== exit && k !== hostageCell && !buildRooms.has(k) && groupOf[k] < 0);
+    if (open.length < 2 || !side.length || !rng.chance(SECRET_CHANCE)) continue;
+    const nb = rng.pick(side), dx = nb > c ? 1 : -1;
+    const x0 = (c % cx) * CW, y0 = Math.floor(c / cx) * CH;
+    for (let y = y0 + 1; y < y0 + CH; y++) for (let x = x0 + 1; x < x0 + CW; x++) set(x, y, T.AIR);
+    const wx = dx > 0 ? x0 + CW : x0;
+    const door = [[wx, y0 + CH - 2], [wx, y0 + CH - 1]];
+    for (const [x, y] of door) set(x, y, T.SECRET);
+    blank[c] = 2; // 2 = secret room (carved), 1 = blank (solid)
+    secretSide.add(`${nb},${-dx}`);
+    secrets.push({ cell: c, from: nb, door });
+    put('chest', dx > 0 ? x0 + 3 : x0 + 8, y0 + CH - 1, { tier: 2, cache: true, secret: true });
+  }
+  // the rest of the blank rooms: solid fill in the background colour
+  for (let c = 0; c < adj.length; c++) {
+    if (blank[c] !== 1) continue;
+    const x0 = (c % cx) * CW, y0 = Math.floor(c / cx) * CH;
+    for (let y = y0 + 1; y < y0 + CH; y++) for (let x = x0 + 1; x < x0 + CW; x++) set(x, y, T.VOID);
+  }
+
+  const hasSide = (c, dx) => (adj[c].includes(c + dx) && Math.floor((c + dx) / cx) === Math.floor(c / cx)) || secretSide.has(`${c},${dx}`);
+  for (let c = 0; c < adj.length; c++) {
+    if (c === exit || c === hostageCell || blank[c]) continue;
     const plain = !used.has(c); // keep key rooms free of clutter
     const x0 = (c % cx) * CW, y0 = Math.floor(c / cx) * CH;
     const floor = y0 + CH - 1; // feet row
@@ -369,6 +441,21 @@ export function buildLevel(seed, level, phase = 1) {
     }
     if (deadEnd && !used.has(c) && rng.chance(0.6)) put('chest', x0 + 3, floor);
   }
+  // Checkpoint (Kris): on the main route, in the room just past the first
+  // gate, or halfway to the exit when there is no gate.
+  {
+    const j = gates.length ? Math.min(path.length - 2, gates[0].j + 1) : Math.floor(path.length / 2);
+    const order = [j, j + 1, j - 1, j + 2, j - 2].filter((k) => k > 0 && k < path.length - 1 && path[k] !== hostageCell);
+    let placed = false;
+    for (const k of order) {
+      const c = path[k], x0 = (c % cx) * CW, floor = Math.floor(c / cx) * CH + CH - 1;
+      for (const dx of [3, 8, 2, 9, 4, 7]) {
+        const x = x0 + dx;
+        if (get(x, floor) === T.AIR && get(x, floor - 1) === T.AIR && isSolid(get(x, floor + 1))) { put('flag', x, floor); placed = true; break; }
+      }
+      if (placed) break;
+    }
+  }
   // Nothing may sit on a ladder shaft or inside dirt, clay or blocks.
   const clean = entities.filter((e) => e.cache || (get(e.x, e.y) !== T.LADDER && !isSolid(get(e.x, e.y))));
   clean.unshift({ type: 'start', x: sx + 3, y: sy + CH - 1 });
@@ -377,6 +464,7 @@ export function buildLevel(seed, level, phase = 1) {
     seed, level, width: W, height: H, cols: cx, rows: cy, tiles, entities: clean,
     start: { x: sx + 3, y: sy + CH - 1 }, startCell: start, exitCell: exit, hostageCell,
     gates, gateCells, passages, path, adj, builds, crawlAir, groups: groups.map((g) => [...g]),
+    blank: [...blank.keys()].filter((i) => blank[i] === 1), secrets,
   };
 }
 
@@ -393,7 +481,7 @@ export function reach(lvl, open = new Set(), extraSolid = null) {
   const f = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
     const c = tiles[i];
-    if (c === T.ROCK || c === T.CLAY || c === T.BRICK || c === T.BLOCK || c === T.CONCRETE) f[i] = 3;
+    if (c === T.ROCK || c === T.CLAY || c === T.BRICK || c === T.BLOCK || c === T.CONCRETE || c === T.VOID || c === T.SECRET) f[i] = 3;
     else if (c === T.DIRT || c === T.PLAT) f[i] = 2; // dirt can be dug, so it never blocks
     else if (c === T.LADDER) f[i] = 6;
   }

@@ -384,7 +384,7 @@ export class UI {
     for (let ry = r0; ry <= r1; ry++)
       for (let rx = c0; rx <= c1; rx++) {
         const i = ry * cols + rx, seen = g.visited[i];
-        if (!seen && !g.hasMap) continue;
+        if (!seen && (!g.hasMap || g.hiddenCell?.has(i))) continue; // the map never shows blank or secret rooms
         c.fillStyle = !seen ? mc.unseen : i === lvl.exitCell ? '#ffd23f' : i === lvl.hostageCell ? '#9cf0a0' : i === lvl.startCell ? '#ffffff' : mc.room;
         // big rooms: close the gap to the next cell of the same room
         const same = (j) => g.groupOf && g.groupOf[i] >= 0 && g.groupOf[i] === g.groupOf[j];
