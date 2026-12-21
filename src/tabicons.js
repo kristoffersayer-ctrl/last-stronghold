@@ -1,5 +1,5 @@
-// Icons for the side-panel tabs (Pack, Gear, Skills, Options). Each is 14x14
-// with a dark outline (the art sits in 1..12), shown at 2x above the tab name.
+// Icons for the side-panel tabs (Pack, Gear, Skills, Options). Each is 16x16
+// with a dark outline (the art sits in 1..14; the 12px ones are centred), shown at 2x above the tab name.
 import { makeCanvas, painter, outline } from './art.js';
 
 const ICONS = {
@@ -20,12 +20,26 @@ const ICONS = {
     R(2, 9, 1, 2, '#3a3424'); R(9, 9, 1, 2, '#3a3424'); R(3, 11, 6, 1, '#3a3424'); // chin strap
     R(5, 4, 2, 2, '#c8b98a'); // badge
   },
-  // Skills: a gold medal with a star, on a red and blue ribbon
-  skills(R, D) {
-    R(1, 0, 3, 2, '#ff4057'); R(2, 2, 3, 2, '#ff4057'); R(3, 4, 2, 1, '#c02840');
-    R(8, 0, 3, 2, '#3f7fff'); R(7, 2, 3, 2, '#3f7fff'); R(7, 4, 2, 1, '#2a58c0');
-    D(6, 8, 4, '#c08018'); D(6, 8, 3, '#ffd23f');
-    R(6, 5, 1, 2, '#fff2a0'); R(3, 7, 7, 1, '#fff2a0'); R(4, 8, 5, 1, '#fff2a0'); R(5, 9, 3, 1, '#fff2a0'); R(4, 10, 2, 1, '#fff2a0'); R(7, 10, 2, 1, '#fff2a0');
+  // Skills: a shield in four quarters, one per kind of skill: gun (Attack),
+  // drill (Engineering), potion (Arcana) and sword (Defense)
+  skills(R) {
+    const rim = '#ffd23f', blue = '#2a58c0'; // a blue shield (Kris)
+    // shield body: square top, tapering to a point
+    const rows = [[0, 14], [0, 14], [0, 14], [0, 14], [0, 14], [0, 14], [0, 14], [0, 14], [0, 14], [1, 12], [2, 10], [3, 8], [5, 4], [6, 2]];
+    rows.forEach(([x, w], y) => {
+      R(x, y, w, 1, blue);
+    });
+    R(6, 0, 2, 14, rim); R(0, 6, 14, 1, rim); // the cross between the quarters
+    // gun (top left): a pistol pointing right
+    R(1, 1, 4, 1, '#d8dce6'); R(1, 2, 4, 1, '#8d96a8'); R(1, 3, 2, 2, '#4a4f5a'); R(3, 3, 1, 1, '#8d96a8');
+    // drill (top right): orange body, steel chuck and a twisted bit pointing down
+    R(9, 0, 4, 2, '#ffb030'); R(9, 0, 4, 1, '#ffd070'); R(10, 2, 2, 1, '#4a4f5a');
+    R(10, 3, 2, 1, '#d8dce6'); R(10, 4, 2, 1, '#8d96a8'); R(10, 5, 1, 1, '#d8dce6');
+    // potion (bottom left): green flask with a cork
+    R(3, 7, 1, 1, '#c98d4b'); R(3, 8, 1, 1, '#f4ecd8'); R(2, 9, 3, 2, '#5fd36a'); R(2, 9, 1, 1, '#c8ffc8'); R(3, 11, 1, 1, '#3a9a46');
+    // sword (bottom right): blade slanting up and right, guard, grip and pommel
+    R(13, 7, 1, 1, '#ffffff'); R(12, 8, 1, 1, '#d8dce6'); R(11, 9, 1, 1, '#d8dce6');
+    R(10, 9, 1, 1, '#6d7482'); R(11, 10, 1, 1, '#6d7482'); R(10, 10, 1, 1, '#7a4a20'); R(9, 11, 1, 1, '#c08018');
   },
   // Options: a steel cog
   settings(R, D) {
@@ -38,14 +52,14 @@ const ICONS = {
   },
 };
 
-// tab id -> 14x14 canvas
+// tab id -> 16x16 canvas
 export function drawTabIcons() {
   const out = {};
   for (const [id, fn] of Object.entries(ICONS)) {
-    const [c, x] = makeCanvas(14, 14);
+    const [c, x] = makeCanvas(16, 16);
     const { R, D } = painter(x);
     x.save();
-    x.translate(1, 1);
+    x.translate(id === 'skills' ? 1 : 2, id === 'skills' ? 1 : 2);
     fn(R, D);
     x.restore();
     outline(c, x);
