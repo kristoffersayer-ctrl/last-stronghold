@@ -3277,6 +3277,14 @@ export class Game {
       ctx.fillStyle = q.color;
       ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
     }
+    // secret rooms look like blank (solid) rooms until a brick of theirs is shot out
+    for (const sc of this.lvl.secrets || []) {
+      if (sc.open || (sc.open = sc.door.some(([x, y]) => this.tile(x, y) !== T.SECRET))) continue;
+      const x0 = (sc.cell % this.lvl.cols) * CW * TILE, y0 = Math.floor(sc.cell / this.lvl.cols) * CH * TILE;
+      if (x0 > camX + W || x0 + CW * TILE < camX || y0 > camY + HPX || y0 + CH * TILE < camY) continue;
+      ctx.fillStyle = this.theme.rockDk;
+      ctx.fillRect(x0 + TILE, y0 + TILE, (CW - 1) * TILE, (CH - 1) * TILE);
+    }
     for (const q of this.popups) drawCentered(ctx, q.text, q.x, q.y, q.color);
     for (const q of this.iconPops) { // "+1" next to the ingredient's icon
       this.sprite(S.ingr[q.id], q.x - 9, q.y - 2);
