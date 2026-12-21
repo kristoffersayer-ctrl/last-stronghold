@@ -48,6 +48,8 @@ export class UI {
     for (const [k, c] of Object.entries(game.sprites.ingr)) this.ingrUrls[k] = c.toDataURL();
     this.brewUrls = {};
     for (const [k, c] of Object.entries(game.sprites.brew)) this.brewUrls[k] = c.toDataURL();
+    this.itemUrls = {};
+    for (const [k, c] of Object.entries(game.sprites.itemIcons)) this.itemUrls[k] = c.toDataURL();
     this.armorUrls = {};
     for (const set of SET_IDS) for (const slot of SLOTS) this.armorUrls[set + slot] = game.sprites.armor[set][slot].toDataURL();
     this.mapUrl = game.sprites.items.mapIcon.toDataURL();
@@ -239,7 +241,7 @@ export class UI {
       <div class="ingr">${ingr}<button data-act="brew" title="Brew potions and food (Z)">Brew (Z)</button></div>${this.weaponLine(GUN[run.gun])}
       <p class="label">Supplies</p><div class="spec"><p>Dirt ${run.dirt}/${g.dirtMax} · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Grenades ${UTIL_IDS.map((id) => `${UTILITY[id].short.toLowerCase()} ${run.utility?.[id] || 0}`).join(' · ')} · E throws</p><p>Spare armour ${(run.spareArmor || []).length} · Blueprints ${(run.blueprints || []).length}</p></div>
       <p class="label">Golden chest items</p>${(run.items || []).length
-        ? `<div class="chips">${run.items.map((id) => ITEM[id]).filter(Boolean).map((it) => `<span class="chip" style="--c:${it.color}" title="${esc(it.name)}: ${esc(it.text)}">${esc(it.name)}</span>`).join('')}</div>`
+        ? `<div class="chips">${run.items.map((id) => ITEM[id]).filter(Boolean).map((it) => `<span class="chip" style="--c:${it.color}" title="${esc(it.name)}: ${esc(it.text)}"><img src="${this.itemUrls[it.id]}" alt="">${esc(it.name)}</span>`).join('')}</div>`
         : '<p class="muted">None yet. Each dungeon has one golden chest.</p>'}`;
   }
 

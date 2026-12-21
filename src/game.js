@@ -7,6 +7,7 @@ import { Intro } from './intro.js';
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ENEMIES, PHASE_BOSS, pickEnemy, difficultyFor } from './enemies.js';
 import { ITEM, itemStats, rollItem } from './items.js';
+import { drawItemIcons } from './itemicons.js';
 import { UTILITY, UTIL_IDS, UTIL_MAX, UTIL_DROP, TICK, rollUtility, blastArea } from './utility.js';
 import { SETS, SLOTS, SET_IDS, SPARE_MAX, SET_EXTRA, pieceName, gearStats, randomPiece } from './armor.js';
 import {
@@ -60,6 +61,7 @@ function buildSprites() {
   for (const [id, e] of Object.entries(ENEMIES)) s.humans[id] = [0, 1, 2].map((f) => drawHuman(e.look, f));
   s.turret = drawTurretBase();
   s.items = drawItems();
+  s.itemIcons = drawItemIcons();
   s.armor = Object.fromEntries(SET_IDS.map((id) => [id, drawArmor(SETS[id])]));
   s.ammo = Object.fromEntries(GUNS.map((g) => [g.id, drawAmmo(g.color)]));
   s.weapons = drawWeapons();
@@ -3028,11 +3030,9 @@ export class Game {
       else if (it.kind === 'item') {
         ctx.globalAlpha = 0.35 + 0.2 * Math.sin(t * 6);
         ctx.fillStyle = '#ffd23f';
-        ctx.fillRect(Math.round(k.x) - 3, Math.round(k.y + bob) - 3, 14, 14);
+        ctx.fillRect(Math.round(k.x) - 4, Math.round(k.y + bob) - 4, 16, 16);
         ctx.globalAlpha = 1;
-        this.sprite(S.items.itemOrb, k.x, k.y + bob);
-        ctx.fillStyle = ITEM[it.id].color;
-        ctx.fillRect(Math.round(k.x) + 3, Math.round(k.y + bob) + 3, 2, 2);
+        this.sprite(S.itemIcons[it.id] || S.items.itemOrb, k.x - 3, k.y - 3 + bob);
       }
       else if (it.kind === 'fmj') {
         ctx.fillStyle = '#1a1220';
