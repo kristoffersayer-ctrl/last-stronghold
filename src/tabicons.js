@@ -20,13 +20,14 @@ const ICONS = {
     R(2, 9, 1, 2, '#3a3424'); R(9, 9, 1, 2, '#3a3424'); R(3, 11, 6, 1, '#3a3424'); // chin strap
     R(5, 4, 2, 2, '#c8b98a'); // badge
   },
-  // Skills: a calculator in rainbow bands, to match Sergeant Sprinkles's fatigues (Kris)
+  // Skills: a cream calculator with rainbow keys, to match Sergeant Sprinkles (Kris)
   skills(R) {
     const RB = ['#e8403a', '#f08a2a', '#f2d23a', '#4ab84a', '#3a8ae0', '#8a4ac8'];
-    for (let y = 0; y < 14; y++) R(1, y, 12, 1, RB[Math.min(5, Math.floor((y * 6) / 14))]); // case
+    R(1, 0, 12, 14, '#f4ecd8'); R(1, 13, 12, 1, '#c8b98a'); // case
     R(2, 1, 10, 3, '#1f3a2a'); R(5, 2, 6, 1, '#7dff9a'); // screen
-    for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) R(2 + k * 3, 5 + r * 3, 2, 2, '#ffffff'); // keys
-    R(11, 5, 1, 5, '#ffffff'); R(11, 11, 1, 2, '#ffffff'); // + and = keys
+    let n = 0;
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) R(2 + k * 3, 5 + r * 3, 2, 2, RB[n++ % 6]); // keys
+    R(11, 5, 1, 8, RB[5]); // + and = key
   },
   // Options: a steel cog
   settings(R, D) {
