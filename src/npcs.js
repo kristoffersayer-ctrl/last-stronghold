@@ -84,10 +84,12 @@ export const BARKS = [
 export const SARGE = {
   id: 'sarge', name: 'Sergeant Sprinkles', species: 'bunny', do: 'stand',
   barks: ['COME TALK TO ME PRIVATE!', '!!'],
-  hello: 'Private! Over here! Welcome to the front. Two skills will keep you alive in there, and nobody ever explains them to the new recruits. So: which one do you want to hear about?',
+  hello: 'Private! Over here! Welcome to the front. Nobody ever briefs the new recruits, so I do. Ask me how to push through this war, how to work your kit, or about the two skills that keep you alive. Well? Speak up!',
   pages: {
+    advance: 'Here is the drill, private. Every phase has five stops around this camp: Dungeon 1, the puzzle room, Dungeon 2, Barty\'s shop and the Gate dungeon. Walk up to a door and press E. Clear Dungeon 1 first, then BOTH the puzzle room and Dungeon 2, and the shop and the Gate open up. In a dungeon, find the key (the compass marks it), unlock the exit door and stand in it until it swings open. A boss waits past the Gate. Beat it and we march on to the next phase!',
+    menus: 'Your kit is on the right, private. PACK: your guns (5-8 or the mouse wheel), your brews (1-4), ingredients and supplies. GEAR: armour, guns, grenades, map and compass. SKILLS: your six skills and their levels. OPTIONS: sound, display, exit level and every control. The box under the screen is the log. When someone talks, your answers show up there: click one, or pick with the arrow keys and press Enter. M opens the map, P or Esc pauses.',
     arcana: 'ARCANA is nature magic, private. In the levels, pick up herbs, berries, mushrooms, flowers, roots and glow moss (digging dirt sometimes turns up a root). Press Z anywhere, or use the cauldron here at camp, to brew potions and cook food. What you make goes in your 4 Arcana slots: press 1-4 to use it. Brewing and gathering raise Arcana, which unlocks new recipes and makes potions last longer.',
-    engineering: 'ENGINEERING is for diggers and builders. Digging, opening chests and unlocking gates raise it. It makes you dig faster, lets you break clay at level 10 and concrete at level 20 (concrete only shows up in the Castle and the Dungeon). At the workbench here at camp you can do gunsmithing: build guns from blueprints (sidearms 5, shotguns 8, SMGs 10, rifles 15, heavy 25), press scrap into ammo and grenades, and fit scopes and grips.',
+    engineering: 'ENGINEERING is for diggers and builders. Digging, opening chests, picking locks and unlocking exit doors raise it. It makes you dig faster, lets you break clay and secret-room bricks at level 10 and concrete at level 20 (concrete only shows up in the Castle and the Dungeon). At the workbench here at camp you can do gunsmithing: build guns from blueprints (sidearms 5, shotguns 8, SMGs 10, rifles 15, heavy 25), press scrap into ammo and grenades, and fit scopes and grips.',
   },
 };
 

@@ -716,7 +716,8 @@ export class Sandbox {
   sargeTalk(n, page = null) {
     const g = this.g, key = n.portrait || `npc-${n.species}`;
     const text = page ? SARGE.pages[page] : SARGE.hello;
-    const opts = ['arcana', 'engineering'].filter((p) => p !== page).map((p) => ({ label: p === 'arcana' ? 'Arcana?' : 'Engineering?', fn: () => this.sargeTalk(n, p) }));
+    const ask = { advance: 'How do I advance?', menus: 'The menus?', arcana: 'Arcana?', engineering: 'Engineering?' };
+    const opts = Object.keys(ask).filter((p) => p !== page).map((p) => ({ label: ask[p], fn: () => this.sargeTalk(n, p) }));
     opts.push({ label: 'Yes, Sergeant!', fn: () => { n.talking = false; g.setDialog(null); } });
     sfx('select');
     g.setDialog({ who: { id: key, name: n.name, kind: n.kind }, text, options: opts, sel: 0, speak: true });
