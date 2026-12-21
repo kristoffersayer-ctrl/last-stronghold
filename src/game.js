@@ -49,6 +49,8 @@ function lockPortrait(chest) {
   return c.toDataURL();
 }
 const CONCRETE_DIG = 1.6;
+const SECRET_DIG = 1; // secret bricks dig like clay
+const SECRET_DIG_ENG = 10; // Engineering needed to dig through secret bricks
 const DIRT_SHOTS = [6, 7]; // bullets to break a natural dirt tile (Kris)
 const CONCRETE_BLASTS = 3; // frag/rocket blasts to break a concrete tile (Kris) // seconds to break a concrete tile, before Engineering speeds it up
 const GRAV = 900;
@@ -1377,14 +1379,15 @@ export class Game {
     sfx('select');
   }
 
-  digColor(c) { return c === T.CONCRETE ? '#9a9aa2' : c === T.CLAY ? this.theme.clay : this.theme.dirt; }
+  digColor(c) { return c === T.SECRET ? this.theme.rockHi : c === T.CONCRETE ? '#9a9aa2' : c === T.CLAY ? this.theme.clay : this.theme.dirt; }
 
   // (concrete: CONCRETE_DIG seconds before the Engineering speed-up)
   // Seconds to dig a tile for this animal, or null if it can't.
   digTime(c) {
     const a = this.animal;
     const base = c === T.DIRT ? a.dig.dirt : c === T.CLAY ? (a.dig.clay ?? (this.fx.clay ? 1 : null))
-      : c === T.CONCRETE ? (this.fx.concrete ? CONCRETE_DIG : null) : null;
+      : c === T.CONCRETE ? (this.fx.concrete ? CONCRETE_DIG : null)
+      : c === T.SECRET ? (this.lv.engineering >= SECRET_DIG_ENG ? SECRET_DIG : null) : null;
     return base ? base * this.fx.digTime * (this.items?.dig ?? 1) : null;
   }
 
@@ -1463,7 +1466,7 @@ export class Game {
     else {
       tx = Math.floor((way === 'right' ? p.x + p.w + 2 : p.x - 2) / TILE);
       // dig whatever is in the way: middle first, then feet, then head
-      const soft = (y) => [T.DIRT, T.CLAY, T.CONCRETE].includes(this.tile(tx, Math.floor(y / TILE)));
+      const soft = (y) => [T.DIRT, T.CLAY, T.CONCRETE, T.SECRET].includes(this.tile(tx, Math.floor(y / TILE)));
       const row = [p.y + p.h / 2, p.y + p.h - 2, p.y + 1].find(soft) ?? p.y + p.h / 2;
       ty = Math.floor(row / TILE);
     }
@@ -1474,6 +1477,7 @@ export class Game {
       if (input.hit('dig')) {
         if (c === T.CLAY) this.warnOnce('clay', 'This clay is too hard for you. Dogs and foxes can dig it, and so can anyone with Engineering 10.');
         else if (c === T.CONCRETE) this.warnOnce('concrete', `Reinforced concrete. Only Engineering ${CONCRETE_ENG} breaks it (yours is ${this.lv.engineering}).`);
+        else if (c === T.SECRET) this.warnOnce('secret', `These bricks look loose. Shoot them, or dig them out with Engineering ${SECRET_DIG_ENG} (yours is ${this.lv.engineering}).`);
         else if (c === T.ROCK || c === T.BRICK) this.warnOnce('rock', 'Solid stone. Nobody can dig through that.');
         else if (c === T.GATE) this.warnOnce('gate', 'An iron gate. You need its key.');
       }
@@ -1491,7 +1495,8 @@ export class Game {
         this.pocketDirt(tx * TILE + 8, ty * TILE);
         if (Math.random() < ROOT_FROM_DIRT) this.gather('root', tx * TILE + 8, ty * TILE - 8);
       }
-      if (!wasPlaced) this.addXp('engineering', c === T.CONCRETE ? 25 : c === T.CLAY ? 12 : 6);
+      if (c === T.SECRET) { this.secretHp?.delete(idx); this.secretOpened(tx, ty); }
+      if (!wasPlaced) this.addXp('engineering', c === T.CONCRETE ? 25 : c === T.CLAY || c === T.SECRET ? 12 : 6);
       if (Math.random() < 0.06) this.spawnPickup({ kind: 'scrap', amount: 1 }, tx * TILE + 8, ty * TILE + 8);
       p.dig = null;
     }
@@ -2785,6 +2790,11 @@ export class Game {
     this.setTile(tx, ty, T.AIR);
     this.burst(tx * TILE + 8, ty * TILE + 8, this.theme.rockDk, 12, 90);
     sfx('hit');
+    this.secretOpened(tx, ty);
+  }
+
+  // A secret brick at tx,ty just went: if it was the last one in its doorway, announce the room.
+  secretOpened(tx, ty) {
     const sc = (this.lvl.secrets || []).find((s) => s.door.some(([x, y]) => x === tx && y === ty));
     if (sc && sc.door.every(([x, y]) => this.tile(x, y) !== T.SECRET)) {
       sfx('rare');
