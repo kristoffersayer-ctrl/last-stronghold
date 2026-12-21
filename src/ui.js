@@ -3,7 +3,7 @@
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ITEM } from './items.js';
 import { INGREDIENTS, RECIPE } from './arcana.js';
-import { GUNS, GUN, CLASSES, SLOT_CLASSES, SLOT_LABELS, maxAmmo, magSize, dps, extCost } from './loot.js';
+import { GUNS, GUN, CLASSES, SLOT_CLASSES, SLOT_LABELS, slotOf, maxAmmo, magSize, dps, extCost } from './loot.js';
 import { phaseName } from './theme.js';
 import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } from './armor.js';
 import { TILE, CW, CH } from './levelgen.js';
@@ -199,11 +199,11 @@ export class UI {
     const fire = g.fire === 'burst' ? 'semi/burst' : g.fire === 'auto' ? 'full-auto' : 'semi-auto';
     return `<div class="spec"><p class="gname" style="color:${g.color}">${esc(g.name)}</p>
       <p>${CLASSES[g.cls].label} · ${CLASSES[g.cls].rarity.toLowerCase()} · ${fire}</p>
-      <p>Dmg ${g.dmg} · ${dps(g)}/s${g.pierce ? ' · pierces' : ''}${g.splash ? ' · explodes' : ''}</p>
+      <p>Dmg ${g.dmg}${g.pellets ? ` x${g.pellets} pellets` : ''} · ${dps(g)}/s${g.pellets ? ' · short range' : ''}${g.pierce ? ' · pierces' : ''}${g.splash ? ' · explodes' : ''}</p>
       <p>${st ? `Mag ${st.mag}/${magSize(run, g.id)} · Ammo ${run.ammo[g.id] || 0}/${maxAmmo(g.id)}` : `Mag ${g.mag} · Ammo max ${maxAmmo(g.id)}`}</p></div>`;
   }
 
-  // Pack: four gun slots, one per class: Pistol, SMG, Assault, Heavy (keys 5-8),
+  // Pack: four gun slots: Sidearm (pistols, shotguns), SMG, Assault, Heavy (keys 5-8),
   // and four Arcana slots (keys 1-4). Scroll over the guns to switch; click a
   // gun slot to choose among the guns of that class you've found (a small
   // number shows how many); click a potion or food to use it.
@@ -213,10 +213,10 @@ export class UI {
     const slots = run.slots.map((id, i) => {
       const gun = GUN[id], st = id && run.guns[id], cls = SLOT_CLASSES[i];
       const mods = st ? [st.ext && 'extended mag', st.scope && 'scope', st.grip && 'grip'].filter(Boolean).join(', ') : '';
-      const count = Object.keys(run.guns).filter((k) => GUN[k].cls === cls).length;
+      const count = Object.keys(run.guns).filter((k) => slotOf(k) === i).length;
       return gun
         ? `<button class="slot${id === run.gun ? ' on' : ''}" data-act="equip" data-i="${i}" style="--c:${gun.color}" title="${SLOT_LABELS[cls]}: ${esc(gun.name)} (${i + 5})${mods ? ` · ${mods}` : ''}${count > 1 ? ` · click to choose from your ${count}` : ''}"><img src="${this.gunUrls[id]}" alt=""><small>${i + 5}</small>${count > 1 ? `<b class="cnt">${count}</b>` : mods ? '<b class="cnt">+</b>' : ''}<i class="cls">${SLOT_LABELS[cls]}</i></button>`
-        : `<span class="slot empty" title="${SLOT_LABELS[cls]} slot: no ${CLASSES[cls].label.toLowerCase()} found yet"><small>${i + 5}</small><i class="cls">${SLOT_LABELS[cls]}</i></span>`;
+        : `<span class="slot empty" title="${SLOT_LABELS[cls]} slot: nothing found for it yet"><small>${i + 5}</small><i class="cls">${SLOT_LABELS[cls]}</i></span>`;
     });
     const arc = (run.arcana || []).map((a, i) => {
       const r = a && RECIPE[a.id];

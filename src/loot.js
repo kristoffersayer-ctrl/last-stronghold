@@ -5,18 +5,22 @@ import { EXTENDED_MAG } from './prices.js';
 import { fullSet, SET_EXTRA } from './armor.js';
 
 export const CLASSES = {
-  pistol: { label: 'Pistol', maxAmmo: 45, rarity: 'Common', odds: 80 },
+  pistol: { label: 'Pistol', maxAmmo: 45, rarity: 'Common', odds: 72 },
+  shotgun: { label: 'Shotgun', maxAmmo: 60, rarity: 'Uncommon', odds: 8 },
   smg: { label: 'SMG', maxAmmo: 300, rarity: 'Uncommon', odds: 5 },
   rifle: { label: 'Rifle', maxAmmo: 250, rarity: 'Uncommon', odds: 13 },
   heavy: { label: 'Heavy', maxAmmo: 1000, rarity: 'Rare', odds: 2 },
 };
 
-// The four gun slots, one per class (keys 5-8). The pistol slot is never
-// empty. Every gun you pick up is kept; click a slot to choose which of that
-// class's guns sits in it.
-export const SLOT_CLASSES = ['pistol', 'smg', 'rifle', 'heavy'];
-export const SLOT_LABELS = { pistol: 'Pistol', smg: 'SMG', rifle: 'Assault', heavy: 'Heavy' };
-export const slotOf = (id) => SLOT_CLASSES.indexOf(GUN[id].cls);
+// The four gun slots (keys 5-8): Sidearm (pistols and shotguns), SMG,
+// Assault (rifles) and Heavy. The sidearm slot is never empty. Every gun you
+// pick up is kept; click a slot to choose which of your guns sits in it.
+export const SLOT_CLASSES = ['side', 'smg', 'rifle', 'heavy'];
+export const SLOT_LABELS = { side: 'Sidearm', smg: 'SMG', rifle: 'Assault', heavy: 'Heavy' };
+const SLOT_OF_CLASS = { pistol: 'side', shotgun: 'side', smg: 'smg', rifle: 'rifle', heavy: 'heavy' };
+export const slotOf = (id) => SLOT_CLASSES.indexOf(SLOT_OF_CLASS[GUN[id].cls]);
+export const slotLabel = (id) => SLOT_LABELS[SLOT_CLASSES[slotOf(id)]];
+const CLASS_ORDER = ['pistol', 'shotgun', 'smg', 'rifle', 'heavy']; // roughly weakest to strongest
 
 // dmg per bullet; rate = seconds between shots; reload in seconds; spread in radians.
 // ext = magazine size with an extended magazine fitted (bought from hostages for scrap).
@@ -25,6 +29,10 @@ export const GUNS = [
   { id: 'revolver', name: 'Revolver', cls: 'pistol', mag: 6, ext: 8, dmg: 2.4, rate: 0.36, reload: 1.6, speed: 340, spread: 0.02, fire: 'semi', color: '#e8c27a', weight: 24 },
   { id: 'nine', name: '9mm Pistol', cls: 'pistol', mag: 9, ext: 15, dmg: 1.2, rate: 0.2, reload: 1.0, speed: 330, spread: 0.03, fire: 'semi', color: '#d8dde6', weight: 30 },
   { id: 'fortyfive', name: '.45 Pistol', cls: 'pistol', mag: 9, ext: 13, dmg: 1.7, rate: 0.27, reload: 1.1, speed: 330, spread: 0.03, fire: 'semi', color: '#9cc8ff', weight: 24 },
+  // Shotguns (sidearm slot): a spread of pellets that only carries a short way.
+  // The pump holds more; the double-barrel fires its two shells faster.
+  { id: 'pump', name: 'Pump Shotgun', short: 'Pump', cls: 'shotgun', mag: 5, ext: 8, dmg: 0.6, pellets: 6, life: 0.45, rate: 0.75, reload: 2.2, speed: 300, spread: 0.22, fire: 'semi', color: '#c0583a', weight: 5 },
+  { id: 'double', name: 'Double-Barrel Shotgun', short: 'Double-Barrel', cls: 'shotgun', mag: 2, ext: 4, dmg: 0.65, pellets: 7, life: 0.4, rate: 0.3, reload: 1.7, speed: 290, spread: 0.28, fire: 'semi', color: '#a8783a', weight: 4 },
   // SMGs: fire faster than the full-auto assault rifle, but the bullets are
   // slower and weaker. The MPK is a slightly better Tommy Gun, and rarer.
   { id: 'tommy', name: 'Tommy Gun', cls: 'smg', mag: 30, ext: 50, dmg: 0.7, rate: 0.075, reload: 2.0, speed: 290, spread: 0.1, fire: 'auto', color: '#c8884a', weight: 6 },
@@ -45,31 +53,32 @@ export const magSize = (run, id) => {
   return fullSet(run.worn) === 'standard' ? Math.round(base * SET_EXTRA.standard.mag) : base;
 };
 export const shortName = (id) => GUN[id].short || GUN[id].name;
-export const dps = (g) => ((g.dmg * (g.fire === 'burst' ? 3 : 1)) / (g.fire === 'burst' ? g.rate + g.burstGap * 2 : g.rate)).toFixed(1);
+export const dps = (g) => ((g.dmg * (g.pellets || 1) * (g.fire === 'burst' ? 3 : 1)) / (g.fire === 'burst' ? g.rate + g.burstGap * 2 : g.rate)).toFixed(1);
 export const extCost = (id) => EXTENDED_MAG[GUN[id].cls]; // prices live in src/prices.js
 
 // Rounds in one ammo pickup for a gun.
 export function ammoPack(id) {
   const g = GUN[id];
-  return g.cls === 'heavy' ? (id === 'rockets' ? 2 : 50) : g.cls === 'rifle' ? (id === 'hunting' ? 6 : 15) : g.cls === 'smg' ? 20 : g.mag;
+  return g.cls === 'heavy' ? (id === 'rockets' ? 2 : 50) : g.cls === 'rifle' ? (id === 'hunting' ? 6 : 15) : g.cls === 'smg' ? 20 : g.cls === 'shotgun' ? 6 : g.mag;
 }
 
-export const GUN_SLOTS = SLOT_CLASSES.length; // pistol, SMG, assault, heavy (keys 5-8)
+export const GUN_SLOTS = SLOT_CLASSES.length; // sidearm, SMG, assault, heavy (keys 5-8)
 
 export function newArsenal() {
   return { gun: STARTER, guns: { [STARTER]: { mag: GUN[STARTER].mag, ext: false } }, slots: [STARTER, null, null, null], ammo: { [STARTER]: 27 }, fireMode: 'burst' };
 }
 
-// Make sure run.slots holds one owned gun per class (older saves had any
-// guns in any slot), with a pistol always there.
+// Make sure run.slots holds one owned gun per slot (older saves had any
+// guns in any slot), with a sidearm always there.
 export function fixSlots(run) {
-  if (!Object.keys(run.guns).some((id) => GUN[id]?.cls === 'pistol')) {
+  for (const id of Object.keys(run.guns)) if (!GUN[id]) delete run.guns[id];
+  if (!Object.keys(run.guns).some((id) => slotOf(id) === 0)) {
     run.guns[STARTER] = { mag: GUN[STARTER].mag, ext: false };
     run.ammo[STARTER] = Math.max(run.ammo[STARTER] || 0, 18);
   }
   const old = run.slots || [];
-  run.slots = SLOT_CLASSES.map((cls) => {
-    const mine = Object.keys(run.guns).filter((id) => GUN[id]?.cls === cls);
+  run.slots = SLOT_CLASSES.map((_, i) => {
+    const mine = Object.keys(run.guns).filter((id) => slotOf(id) === i);
     return [run.gun, ...old].find((id) => mine.includes(id)) || mine[0] || null;
   });
   if (!run.slots.includes(run.gun)) run.gun = run.slots[0];
@@ -89,7 +98,7 @@ const rand = Math.random;
 // full-auto guns are the hardest to find. Deeper levels and luck nudge the odds
 // up a little, but heavy guns stay rare.
 export function rollGun({ level = 1, luck = 0, minClass = 'pistol' } = {}) {
-  const order = SLOT_CLASSES;
+  const order = CLASS_ORDER;
   const nudge = 1 + Math.min(0.4, 0.03 * (level - 1) + 0.08 * luck);
   const cw = order.map((c, i) => (i < order.indexOf(minClass) ? 0 : CLASSES[c].odds * (i ? nudge : 1)));
   let r = rand() * cw.reduce((a, b) => a + b, 0), cls = order[0];

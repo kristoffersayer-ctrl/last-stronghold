@@ -4,7 +4,7 @@ import { GUNS, GUN, maxAmmo, rollGun, newArsenal } from '../src/loot.js';
 
 test('gun roster matches the design', () => {
   const mags = Object.fromEntries(GUNS.map((g) => [g.id, g.mag]));
-  assert.deepEqual(mags, { revolver: 6, nine: 9, fortyfive: 9, tommy: 30, mpk: 30, hunting: 6, arburst: 15, arauto: 20, rockets: 3, mg: 100 });
+  assert.deepEqual(mags, { revolver: 6, nine: 9, fortyfive: 9, pump: 5, double: 2, tommy: 30, mpk: 30, hunting: 6, arburst: 15, arauto: 20, rockets: 3, mg: 100 });
   // SMGs fire faster than the full-auto AR, with slower bullets; the MPK edges out the Tommy Gun
   assert.ok(GUN.tommy.rate < GUN.arauto.rate && GUN.tommy.speed < GUN.arauto.speed);
   assert.ok(GUN.mpk.rate <= GUN.tommy.rate && GUN.mpk.dmg >= GUN.tommy.dmg && GUN.mpk.speed >= GUN.tommy.speed);
@@ -17,7 +17,7 @@ test('gun roster matches the design', () => {
 });
 
 test('pistols common, rifles uncommon, heavy rare', () => {
-  const n = { pistol: 0, rifle: 0, heavy: 0 };
+  const n = { pistol: 0, shotgun: 0, smg: 0, rifle: 0, heavy: 0 };
   for (let i = 0; i < 20000; i++) n[GUN[rollGun({ level: 1 })].cls]++;
   assert.ok(n.pistol > n.rifle * 2 && n.rifle > n.heavy * 3, JSON.stringify(n));
   assert.ok(n.heavy / 20000 < 0.04);
@@ -50,7 +50,7 @@ test('old saves: one gun per class slot, all guns kept, a pistol always slotted'
   const run = { gun: 'mg', ammo: {}, guns: Object.fromEntries(['revolver', 'nine', 'fortyfive', 'hunting', 'arburst', 'mg'].map((id) => [id, { mag: 1 }])) };
   fixSlots(run);
   assert.equal(run.slots.length, GUN_SLOTS);
-  assert.deepEqual(run.slots.map((id) => id && GUN[id].cls), ['pistol', null, 'rifle', 'heavy']);
+  assert.deepEqual(run.slots.map((id) => id && GUN[id].cls), ['pistol', null, 'rifle', 'heavy']); // sidearm, SMG, assault, heavy
   assert.equal(run.slots[3], 'mg');
   assert.equal(Object.keys(run.guns).length, 6);
   const noPistol = { gun: 'hunting', ammo: {}, guns: { hunting: { mag: 1 } } };

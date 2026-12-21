@@ -10,7 +10,7 @@ import { UTILITY, UTIL_IDS, UTIL_MAX, UTIL_DROP, TICK, rollUtility, blastArea } 
 import { SETS, SLOTS, SET_IDS, SPARE_MAX, SET_EXTRA, pieceName, gearStats, randomPiece } from './armor.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
-  GUN_SLOTS, SLOT_CLASSES, SLOT_LABELS, slotOf, fixSlots, SCOPE_DAMAGE, GRIP_RATE, GRIP_SPREAD, BLUEPRINT_DROP,
+  GUN_SLOTS, SLOT_CLASSES, SLOT_LABELS, slotOf, slotLabel, fixSlots, SCOPE_DAMAGE, GRIP_RATE, GRIP_SPREAD, BLUEPRINT_DROP,
 } from './loot.js';
 import { INGREDIENT, INGREDIENTS, RECIPE, RECIPES, ROOT_FROM_DIRT, CHEST_INGREDIENT, GATHER_XP, STACK, rollIngredient, stash, buffStats, canBrew, needsText } from './arcana.js';
 import {
@@ -1481,9 +1481,9 @@ export class Game {
       return;
     }
     if (!this.shooting || p.shootCd > 0 || p.climb || p.dodgeT > 0) return;
-    if (p.cling && g.cls !== 'pistol' && this.animal.wallClimb && this.gear?.full !== 'tactical') {
-      // a climbing raccoon only has a free paw for a pistol (a full Tactical set fixes that)
-      this.warnOnce('wallgun', 'A climbing raccoon can only fire pistols. A full Tactical set lets it use any gun on a wall.');
+    if (p.cling && slotOf(g.id) !== 0 && this.animal.wallClimb && this.gear?.full !== 'tactical') {
+      // a climbing raccoon only has a free paw for its sidearm (a full Tactical set fixes that)
+      this.warnOnce('wallgun', 'A climbing raccoon can only fire its sidearm (pistol or shotgun, key 5). A full Tactical set lets it use any gun on a wall.');
       return;
     }
     if (state.mag <= 0) {
@@ -1551,12 +1551,17 @@ export class Game {
     const p = this.player, run = this.run, w = this.gun;
     if (!run.infinite?.[run.gun]) run.guns[run.gun].mag--; // dev-picked guns never run dry
     const mods = run.guns[run.gun], spread = w.spread * (mods.grip ? GRIP_SPREAD : 1);
-    const ang = this.aim + rnd(-spread, spread);
-    this.bullets.push({
-      x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * w.speed * this.items.bulletSpeed, vy: Math.sin(ang) * w.speed * this.items.bulletSpeed,
-      dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage * (mods.scope ? SCOPE_DAMAGE : 1), pierce: w.pierce, splash: w.splash, friendly: true, t: w.splash ? 2 : 0.9, hit: new Set(), color: w.color,
-      air: !p.onGround && !p.climb, // jumping or falling: a kill with this shot scores double
-    });
+    // shotguns fire a spread of pellets that only carry a short way
+    for (let k = 0; k < (w.pellets || 1); k++) {
+      const ang = this.aim + rnd(-spread, spread);
+      const sp = w.speed * this.items.bulletSpeed * (w.pellets ? rnd(0.85, 1.1) : 1);
+      this.bullets.push({
+        x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+        dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage * (mods.scope ? SCOPE_DAMAGE : 1), pierce: w.pierce, splash: w.splash, friendly: true, t: w.life || (w.splash ? 2 : 0.9), hit: new Set(), color: w.color,
+        air: !p.onGround && !p.climb, // jumping or falling: a kill with this shot scores double
+      });
+    }
+    if (w.pellets) p.vx -= Math.cos(this.aim) * 30; // a little kick
     if (p.fmjArmed && !w.splash && run.fmj > 0) {
       const b = this.bullets[this.bullets.length - 1];
       b.fmj = true;
@@ -2071,7 +2076,7 @@ export class Game {
         this.popup(g.name, x, y - 8, g.color);
         this.log(slotted
           ? `You found ${anA(g.name)} ${g.name} (${g.mag} rounds). Press ${key} to use it.`
-          : `You found ${anA(g.name)} ${g.name}. It's kept with your guns: click the ${SLOT_LABELS[g.cls]} slot in the Pack tab to swap it in.`, g.color);
+          : `You found ${anA(g.name)} ${g.name}. It's kept with your guns: click the ${slotLabel(g.id)} slot in the Pack tab to swap it in.`, g.color);
         sfx(g.cls === 'pistol' ? 'pickup' : 'rare');
         if (g.cls !== 'pistol') this.burst(x, y, g.color, 16, 110);
       }
@@ -2186,7 +2191,7 @@ export class Game {
 
   // Engineering needed to build each class of gun.
   buildLevel(id) {
-    return { pistol: 5, smg: 10, rifle: 15, heavy: 25 }[GUN[id].cls];
+    return { pistol: 5, shotgun: 8, smg: 10, rifle: 15, heavy: 25 }[GUN[id].cls];
   }
 
   benchPay(cost, back, fn) {
@@ -2213,7 +2218,7 @@ export class Game {
             if (run.guns[id]) { run.ammo[id] = maxAmmo(id); return `You already carry one, so you strip the new ${GUN[id].name} for a full load of ammo.`; }
             const { key, slotted } = this.addGun(id);
             this.addXp('engineering', 60 + cost / 2);
-            return slotted ? `You built ${anA(GUN[id].name)} ${GUN[id].name}. Press ${key} to use it.` : `You built ${anA(GUN[id].name)} ${GUN[id].name}. Click the ${SLOT_LABELS[GUN[id].cls]} slot in the Pack tab to swap it in.`;
+            return slotted ? `You built ${anA(GUN[id].name)} ${GUN[id].name}. Press ${key} to use it.` : `You built ${anA(GUN[id].name)} ${GUN[id].name}. Click the ${slotLabel(id)} slot in the Pack tab to swap it in.`;
           });
         },
       };
@@ -2294,7 +2299,7 @@ export class Game {
   // one goes in the slot (the level pauses); otherwise just take it in hand.
   gunSlotClick(i) {
     const run = this.run, cls = SLOT_CLASSES[i];
-    const mine = this.ownedGuns().filter((id) => GUN[id].cls === cls);
+    const mine = this.ownedGuns().filter((id) => slotOf(id) === i);
     if (mine.length <= 1 || this.dialog) {
       if (run.slots[i]) this.switchGun(run.slots[i]);
       return;
@@ -2305,7 +2310,7 @@ export class Game {
       fn: () => { this.setDialog(null); run.slots[i] = id; this.switchGun(id); this.changed(); },
     }));
     opts.push({ label: 'Cancel', fn: () => this.setDialog(null) });
-    this.setDialog({ who: { id: a.id, name: a.name }, title: `${SLOT_LABELS[cls]} slot`, text: `Which ${cls === 'smg' ? 'SMG' : CLASSES[cls].label.toLowerCase()} goes in this slot?`, options: opts, sel: Math.max(0, mine.indexOf(run.slots[i])) });
+    this.setDialog({ who: { id: a.id, name: a.name }, title: `${SLOT_LABELS[cls]} slot`, text: `Which gun goes in your ${SLOT_LABELS[cls]} slot?`, options: opts, sel: Math.max(0, mine.indexOf(run.slots[i])) });
   }
 
   // A piece of armour: wear it if the slot is empty, else keep it as a spare.
