@@ -911,6 +911,8 @@ export class Game {
       sfx('hurt');
       // the blast cracks player-placed dirt around it
       for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.solid(x + dx, y + dy)) this.damageBlock(x + dx, y + dy, 10);
+      // and blows open secret-room bricks it touches (Kris)
+      for (const [x, y] of tiles) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.tile(x + dx, y + dy) === T.SECRET) this.breakSecret(x + dx, y + dy);
     } else if (g.type === 'stun') {
       this.burst(g.x, g.y, '#ffffff', 18, 140);
       this.shake = 0.15;
@@ -1637,7 +1639,7 @@ export class Game {
     if (this.state === 'play' && Math.hypot(p.x + 5 - b.x, p.y + p.h / 2 - b.y) < b.blast + 6) this.hurt(b.dmg);
   }
 
-  explode(x, y, r, dmg, air = false) {
+  explode(x, y, r, dmg, air = false, friendly = false) {
     this.burst(x, y, '#ffb030', 22, 160);
     this.burst(x, y, '#ff5a2e', 12, 100);
     this.shake = 0.25;
@@ -1650,6 +1652,11 @@ export class Game {
     for (let ty = t0y; ty <= t1y; ty++)
       for (let tx = t0x; tx <= t1x; tx++)
         if (this.tile(tx, ty) === T.DIRT && !this.placed.has(ty * this.lvl.width + tx) && Math.hypot(tx * TILE + 8 - x, ty * TILE + 8 - y) < r + 4) this.setTile(tx, ty, T.AIR);
+    // your rockets also blow open secret-room bricks (Kris)
+    if (friendly)
+      for (let ty = t0y - 1; ty <= t1y + 1; ty++)
+        for (let tx = t0x - 1; tx <= t1x + 1; tx++)
+          if (this.tile(tx, ty) === T.SECRET && Math.hypot(tx * TILE + 8 - x, ty * TILE + 8 - y) < r + 12) this.breakSecret(tx, ty);
     this.blastBlocks(x, y);
   }
 
@@ -2499,7 +2506,7 @@ export class Game {
       }
       if (dead) {
         if (b.blast) this.enemyBlast(b);
-        else if (b.splash) this.explode(b.x, b.y, b.splash, b.dmg, b.air);
+        else if (b.splash) this.explode(b.x, b.y, b.splash, b.dmg, b.air, b.friendly);
         else if (b.t > 0) this.burst(b.x, b.y, b.friendly ? b.color : '#ff5a4a', 3, 50);
         this.bullets.splice(i, 1);
       }
@@ -2723,6 +2730,11 @@ export class Game {
   }
 
   // ---- secret rooms: their doorway is two odd-looking bricks you shoot out
+  breakSecret(tx, ty) { // a blast breaks a secret brick outright
+    (this.secretHp ??= new Map()).set(ty * this.lvl.width + tx, 1);
+    this.hitSecret(tx, ty);
+  }
+
   hitSecret(tx, ty) {
     const i = ty * this.lvl.width + tx, hp = (this.secretHp ??= new Map());
     const left = (hp.get(i) ?? SECRET_HITS) - 1;
