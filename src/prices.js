@@ -29,6 +29,7 @@ export const HOSTAGE_TRADE = {
 // Extended magazines (shop and hostages), by gun class
 export const EXTENDED_MAG = {
   pistol: 15,
+  smg: 20,
   rifle: 25,
   heavy: 40,
 };
@@ -44,8 +45,8 @@ export const RANSOM = {
 // Guns need a blueprint (rare, from chests and enemies; used up when you
 // build). Guns and attachments are meant to be expensive.
 export const GUNSMITH = {
-  build: { revolver: 90, nine: 80, fortyfive: 100, hunting: 180, arburst: 220, arauto: 300, rockets: 400, mg: 450 },
-  ammo: { pistol: 8, rifle: 15, heavy: 30 }, // one magazine's worth of rounds for a gun
+  build: { revolver: 90, nine: 80, fortyfive: 100, tommy: 240, mpk: 270, hunting: 180, arburst: 220, arauto: 300, rockets: 400, mg: 450 },
+  ammo: { pistol: 8, smg: 12, rifle: 15, heavy: 30 }, // one magazine's worth of rounds for a gun
   frag: 40, // grenades from scrap
   stun: 35,
   gas: 50,

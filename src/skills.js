@@ -3,7 +3,7 @@ export const SKILLS = [
   { id: 'attack', name: 'Attack', color: '#ff6b5a', does: 'More weapon damage.' },
   { id: 'defense', name: 'Defense', color: '#6fb6ff', does: 'More hearts. Sometimes blocks a hit.' },
   { id: 'agility', name: 'Agility', color: '#9cf0a0', does: 'Faster running, higher jumps.' },
-  { id: 'engineering', name: 'Engineering', color: '#ffb030', does: 'Faster digging. Breaks clay from level 10. Gunsmithing at the sandbox workbench: build guns from blueprints (pistols 5, rifles 15, heavy 25), scope 10, grip 8.' },
+  { id: 'engineering', name: 'Engineering', color: '#ffb030', does: 'Faster digging. Breaks clay from level 10. Gunsmithing at the sandbox workbench: build guns from blueprints (pistols 5, SMGs 10, rifles 15, heavy 25), scope 10, grip 8.' },
   { id: 'stealth', name: 'Stealth', color: '#c46bff', does: 'Guards spot you from closer. Bonus damage on unaware guards.' },
   { id: 'arcana', name: 'Arcana', color: '#5ad2c0', does: 'Brew potions and food from gathered ingredients. Higher levels unlock recipes, make potions last longer and sometimes find a second ingredient.' },
 ];

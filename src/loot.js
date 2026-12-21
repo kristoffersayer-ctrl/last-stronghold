@@ -5,10 +5,18 @@ import { EXTENDED_MAG } from './prices.js';
 import { fullSet, SET_EXTRA } from './armor.js';
 
 export const CLASSES = {
-  pistol: { label: 'Pistol', maxAmmo: 45, rarity: 'Common', odds: 84 },
-  rifle: { label: 'Rifle', maxAmmo: 250, rarity: 'Uncommon', odds: 14 },
+  pistol: { label: 'Pistol', maxAmmo: 45, rarity: 'Common', odds: 80 },
+  smg: { label: 'SMG', maxAmmo: 300, rarity: 'Uncommon', odds: 5 },
+  rifle: { label: 'Rifle', maxAmmo: 250, rarity: 'Uncommon', odds: 13 },
   heavy: { label: 'Heavy', maxAmmo: 1000, rarity: 'Rare', odds: 2 },
 };
+
+// The four gun slots, one per class (keys 5-8). The pistol slot is never
+// empty. Every gun you pick up is kept; click a slot to choose which of that
+// class's guns sits in it.
+export const SLOT_CLASSES = ['pistol', 'smg', 'rifle', 'heavy'];
+export const SLOT_LABELS = { pistol: 'Pistol', smg: 'SMG', rifle: 'Assault', heavy: 'Heavy' };
+export const slotOf = (id) => SLOT_CLASSES.indexOf(GUN[id].cls);
 
 // dmg per bullet; rate = seconds between shots; reload in seconds; spread in radians.
 // ext = magazine size with an extended magazine fitted (bought from hostages for scrap).
@@ -17,6 +25,10 @@ export const GUNS = [
   { id: 'revolver', name: 'Revolver', cls: 'pistol', mag: 6, ext: 8, dmg: 2.4, rate: 0.36, reload: 1.6, speed: 340, spread: 0.02, fire: 'semi', color: '#e8c27a', weight: 24 },
   { id: 'nine', name: '9mm Pistol', cls: 'pistol', mag: 9, ext: 15, dmg: 1.2, rate: 0.2, reload: 1.0, speed: 330, spread: 0.03, fire: 'semi', color: '#d8dde6', weight: 30 },
   { id: 'fortyfive', name: '.45 Pistol', cls: 'pistol', mag: 9, ext: 13, dmg: 1.7, rate: 0.27, reload: 1.1, speed: 330, spread: 0.03, fire: 'semi', color: '#9cc8ff', weight: 24 },
+  // SMGs: fire faster than the full-auto assault rifle, but the bullets are
+  // slower and weaker. The MPK is a slightly better Tommy Gun, and rarer.
+  { id: 'tommy', name: 'Tommy Gun', cls: 'smg', mag: 30, ext: 50, dmg: 0.7, rate: 0.075, reload: 2.0, speed: 290, spread: 0.1, fire: 'auto', color: '#c8884a', weight: 6 },
+  { id: 'mpk', name: 'MPK', cls: 'smg', mag: 30, ext: 40, dmg: 0.75, rate: 0.07, reload: 1.6, speed: 310, spread: 0.09, fire: 'auto', color: '#a0a8b8', weight: 4 },
   { id: 'hunting', name: 'Hunting Rifle', cls: 'rifle', mag: 6, ext: 10, dmg: 4.5, rate: 0.85, reload: 2.0, speed: 500, spread: 0, fire: 'semi', pierce: true, color: '#d49a5a', weight: 14 },
   { id: 'arburst', name: 'Assault Rifle (semi/burst)', short: 'AR semi/burst', cls: 'rifle', mag: 15, ext: 25, dmg: 1.5, rate: 0.3, burstGap: 0.07, reload: 1.7, speed: 400, spread: 0.04, fire: 'burst', color: '#6fdc6f', weight: 12 },
   { id: 'arauto', name: 'Assault Rifle (full-auto)', short: 'AR full-auto', cls: 'rifle', mag: 20, ext: 30, dmg: 0.95, rate: 0.1, reload: 1.8, speed: 400, spread: 0.08, fire: 'auto', color: '#b6f07a', weight: 4 },
@@ -39,26 +51,28 @@ export const extCost = (id) => EXTENDED_MAG[GUN[id].cls]; // prices live in src/
 // Rounds in one ammo pickup for a gun.
 export function ammoPack(id) {
   const g = GUN[id];
-  return g.cls === 'heavy' ? (id === 'rockets' ? 2 : 50) : g.cls === 'rifle' ? (id === 'hunting' ? 6 : 15) : g.mag;
+  return g.cls === 'heavy' ? (id === 'rockets' ? 2 : 50) : g.cls === 'rifle' ? (id === 'hunting' ? 6 : 15) : g.cls === 'smg' ? 20 : g.mag;
 }
 
-export const GUN_SLOTS = 4; // guns you can carry at once (keys 5-8)
+export const GUN_SLOTS = SLOT_CLASSES.length; // pistol, SMG, assault, heavy (keys 5-8)
 
 export function newArsenal() {
   return { gun: STARTER, guns: { [STARTER]: { mag: GUN[STARTER].mag, ext: false } }, slots: [STARTER, null, null, null], ammo: { [STARTER]: 27 }, fireMode: 'burst' };
 }
 
-// Make sure run.slots matches the guns you carry (older saves had up to 8).
+// Make sure run.slots holds one owned gun per class (older saves had any
+// guns in any slot), with a pistol always there.
 export function fixSlots(run) {
-  let slots = (run.slots || []).filter((id) => id && run.guns[id]);
-  for (const g of GUNS) if (run.guns[g.id] && !slots.includes(g.id)) slots.push(g.id);
-  if (slots.length > GUN_SLOTS) {
-    const keep = [run.gun, ...slots.filter((id) => id !== run.gun)].slice(0, GUN_SLOTS);
-    for (const id of slots) if (!keep.includes(id)) delete run.guns[id];
-    slots = slots.filter((id) => keep.includes(id));
+  if (!Object.keys(run.guns).some((id) => GUN[id]?.cls === 'pistol')) {
+    run.guns[STARTER] = { mag: GUN[STARTER].mag, ext: false };
+    run.ammo[STARTER] = Math.max(run.ammo[STARTER] || 0, 18);
   }
-  run.slots = [...slots, ...Array(GUN_SLOTS).fill(null)].slice(0, GUN_SLOTS);
-  if (!run.guns[run.gun]) run.gun = slots[0];
+  const old = run.slots || [];
+  run.slots = SLOT_CLASSES.map((cls) => {
+    const mine = Object.keys(run.guns).filter((id) => GUN[id]?.cls === cls);
+    return [run.gun, ...old].find((id) => mine.includes(id)) || mine[0] || null;
+  });
+  if (!run.slots.includes(run.gun)) run.gun = run.slots[0];
 }
 
 // Gunsmith attachments on a gun: scope = more damage, grip = faster and steadier.
@@ -75,7 +89,7 @@ const rand = Math.random;
 // full-auto guns are the hardest to find. Deeper levels and luck nudge the odds
 // up a little, but heavy guns stay rare.
 export function rollGun({ level = 1, luck = 0, minClass = 'pistol' } = {}) {
-  const order = ['pistol', 'rifle', 'heavy'];
+  const order = SLOT_CLASSES;
   const nudge = 1 + Math.min(0.4, 0.03 * (level - 1) + 0.08 * luck);
   const cw = order.map((c, i) => (i < order.indexOf(minClass) ? 0 : CLASSES[c].odds * (i ? nudge : 1)));
   let r = rand() * cw.reduce((a, b) => a + b, 0), cls = order[0];
@@ -87,7 +101,7 @@ export function rollGun({ level = 1, luck = 0, minClass = 'pistol' } = {}) {
 }
 
 const pickOwned = (run) => {
-  const ids = Object.keys(run.guns);
+  const ids = run.slots.filter(Boolean); // ammo for the guns in your slots
   // favour the gun in hand, then whichever is lowest on ammo
   if (rand() < 0.5) return run.gun;
   return ids[Math.floor(rand() * ids.length)];
@@ -110,10 +124,10 @@ export function turretDrops(run, luck, level) {
   return out;
 }
 
-// Plain chests hold a gun or two ammo boxes; hidden clay caches always hold a rifle or heavier.
+// Plain chests hold a gun or two ammo boxes; hidden clay caches always hold an SMG or heavier.
 export function chestDrops(run, luck, level, cache = false) {
   const out = [{ kind: 'scrap', amount: 3 + Math.floor(rand() * 4) + luck }, { kind: 'ammo', gun: pickOwned(run) }];
-  if (cache || rand() < 0.4) out.push({ kind: 'gun', gun: rollGun({ level, luck, minClass: cache ? 'rifle' : 'pistol' }) });
+  if (cache || rand() < 0.4) out.push({ kind: 'gun', gun: rollGun({ level, luck, minClass: cache ? 'smg' : 'pistol' }) });
   else out.push({ kind: 'ammo', gun: pickOwned(run) });
   return out;
 }

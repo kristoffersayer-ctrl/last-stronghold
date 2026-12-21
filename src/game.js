@@ -10,7 +10,7 @@ import { UTILITY, UTIL_IDS, UTIL_MAX, UTIL_DROP, TICK, rollUtility, blastArea } 
 import { SETS, SLOTS, SET_IDS, SPARE_MAX, SET_EXTRA, pieceName, gearStats, randomPiece } from './armor.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
-  GUN_SLOTS, fixSlots, SCOPE_DAMAGE, GRIP_RATE, GRIP_SPREAD, BLUEPRINT_DROP,
+  GUN_SLOTS, SLOT_CLASSES, SLOT_LABELS, slotOf, fixSlots, SCOPE_DAMAGE, GRIP_RATE, GRIP_SPREAD, BLUEPRINT_DROP,
 } from './loot.js';
 import { INGREDIENT, INGREDIENTS, RECIPE, RECIPES, ROOT_FROM_DIRT, CHEST_INGREDIENT, GATHER_XP, STACK, rollIngredient, stash, buffStats, canBrew, needsText } from './arcana.js';
 import {
@@ -47,6 +47,7 @@ const PH = 18, DUCK_H = 9;
 const DOOR_TIME = 0.8, DOOR_START = 0.4;
 const MAXFALL = 480;
 const rnd = (a, b) => a + Math.random() * (b - a);
+const anA = (name) => (/^([AEIOU]|MPK)/.test(name) ? 'an' : 'a'); // "an MPK", "a Machine Gun"
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 function buildSprites() {
@@ -1522,14 +1523,15 @@ export class Game {
     sfx('select');
     this.popup('Empty', p.x + 5, p.y - 12, '#ff6b81');
     this.warnOnce('ammo-' + run.gun, `Your ${this.gun.name} is out of ammo. Guards and chests drop ammo boxes, and hostages sell them.`);
-    // swap to a gun that still has rounds
-    const next = Object.keys(run.guns).find((id) => run.guns[id].mag + (run.ammo[id] || 0) > 0);
+    // swap to a slotted gun that still has rounds
+    const next = run.slots.find((id) => id && run.guns[id].mag + (run.ammo[id] || 0) > 0);
     if (next) this.switchGun(next);
   }
 
   switchGun(id) {
     const run = this.run, p = this.player;
     if (!run.guns[id] || run.gun === id) return;
+    run.slots[slotOf(id)] = id; // (a gun from your collection takes its class's slot)
     run.gun = id;
     p.reload = null;
     p.burst = 0;
@@ -2065,9 +2067,11 @@ export class Game {
         this.log(`Another ${g.name}. You take its rounds${n > 0 ? '' : ' (your ammo is full, so you strip it for scrap)'}.`, g.color);
         sfx('pickup');
       } else {
-        const slot = this.addGun(g.id, x, y) + 1;
+        const { key, slotted } = this.addGun(g.id);
         this.popup(g.name, x, y - 8, g.color);
-        this.log(`You found a ${g.name} (${g.mag} rounds). Press ${slot} to use it.`, g.color);
+        this.log(slotted
+          ? `You found ${anA(g.name)} ${g.name} (${g.mag} rounds). Press ${key} to use it.`
+          : `You found ${anA(g.name)} ${g.name}. It's kept with your guns: click the ${SLOT_LABELS[g.cls]} slot in the Pack tab to swap it in.`, g.color);
         sfx(g.cls === 'pistol' ? 'pickup' : 'rare');
         if (g.cls !== 'pistol') this.burst(x, y, g.color, 16, 110);
       }
@@ -2182,7 +2186,7 @@ export class Game {
 
   // Engineering needed to build each class of gun.
   buildLevel(id) {
-    return { pistol: 5, rifle: 15, heavy: 25 }[GUN[id].cls];
+    return { pistol: 5, smg: 10, rifle: 15, heavy: 25 }[GUN[id].cls];
   }
 
   benchPay(cost, back, fn) {
@@ -2207,9 +2211,9 @@ export class Game {
           this.benchPay(cost, (m) => this.benchBuild(m), () => {
             run.blueprints.splice(run.blueprints.indexOf(id), 1);
             if (run.guns[id]) { run.ammo[id] = maxAmmo(id); return `You already carry one, so you strip the new ${GUN[id].name} for a full load of ammo.`; }
-            const slot = this.addGun(id) + 1;
+            const { key, slotted } = this.addGun(id);
             this.addXp('engineering', 60 + cost / 2);
-            return `You built a ${GUN[id].name}. It's in gun slot ${slot}.`;
+            return slotted ? `You built ${anA(GUN[id].name)} ${GUN[id].name}. Press ${key} to use it.` : `You built ${anA(GUN[id].name)} ${GUN[id].name}. Click the ${SLOT_LABELS[GUN[id].cls]} slot in the Pack tab to swap it in.`;
           });
         },
       };
@@ -2220,7 +2224,7 @@ export class Game {
 
   benchAmmo(note) {
     const run = this.run;
-    const opts = run.slots.filter(Boolean).map((id) => {
+    const opts = this.ownedGuns().map((id) => {
       const g = GUN[id], cost = GUNSMITH.ammo[g.cls], n = g.mag;
       return {
         label: `${g.mag} ${shortName(id)} rounds: ${cost} scrap (have ${run.ammo[id] || 0}/${maxAmmo(id)})`,
@@ -2249,7 +2253,7 @@ export class Game {
 
   benchAttach(note, id = this.run.gun) {
     const run = this.run, st = run.guns[id], eng = run.dev ? 99 : this.lv.engineering;
-    const carried = run.slots.filter(Boolean);
+    const carried = this.ownedGuns();
     const fit = (key, cost, need, name, does) => ({
       label: st[key] ? `${name}: fitted` : `${name} (${does}): ${cost} scrap${eng < need ? ` (needs Engineering ${need})` : ''}`,
       fn: () => {
@@ -2268,27 +2272,40 @@ export class Game {
     this.setDialog({ ...this.dialog, title: `Attachments: ${GUN[id].name}`, text: note || `You have ${run.scrap} scrap.`, options: opts, sel: 0 });
   }
 
-  // Put a new gun in a free slot. With all four full it takes the place of
-  // the gun in your hand, which drops where you stand (walk off and back to
-  // swap again). Returns the slot index.
-  addGun(id, x = 0, y = 0) {
-    const run = this.run, g = GUN[id];
-    let i = run.slots.indexOf(null);
-    if (i < 0) {
-      i = run.slots.indexOf(run.gun);
-      const old = run.gun;
-      delete run.guns[old];
-      if (this.state === 'play') {
-        this.spawnPickup({ kind: 'gun', gun: old }, x, y);
-        this.pickups[this.pickups.length - 1].dropped = true;
-      }
-      this.log(`Your pack holds ${GUN_SLOTS} guns, so you ${this.state === 'play' ? 'drop' : 'leave behind'} the ${GUN[old].name}.`, '#c9ced8');
-    }
-    run.slots[i] = id;
+  // Every gun you pick up is kept. It goes straight into its class's slot
+  // (pistol, SMG, assault, heavy) if that slot is empty; otherwise it waits in
+  // your collection until you click the slot and choose it.
+  addGun(id) {
+    const run = this.run, g = GUN[id], i = slotOf(id);
     run.guns[id] = { mag: g.mag, ext: false };
     run.ammo[id] = Math.min(maxAmmo(id), (run.ammo[id] || 0) + ammoPack(id));
+    const slotted = !run.slots[i];
+    if (slotted) run.slots[i] = id;
     if (!run.guns[run.gun]) { run.gun = id; this.player && (this.player.reload = null); }
-    return i;
+    return { key: i + 5, slotted };
+  }
+
+  // Every gun you own, in roster order.
+  ownedGuns() {
+    return GUNS.map((g) => g.id).filter((id) => this.run.guns[id]);
+  }
+
+  // Clicking a gun slot: with more than one gun of that class, choose which
+  // one goes in the slot (the level pauses); otherwise just take it in hand.
+  gunSlotClick(i) {
+    const run = this.run, cls = SLOT_CLASSES[i];
+    const mine = this.ownedGuns().filter((id) => GUN[id].cls === cls);
+    if (mine.length <= 1 || this.dialog) {
+      if (run.slots[i]) this.switchGun(run.slots[i]);
+      return;
+    }
+    const a = this.animal;
+    const opts = mine.map((id) => ({
+      label: `${GUN[id].name} (${run.guns[id].mag} + ${run.ammo[id] || 0} rounds)${id === run.slots[i] ? ' · in the slot' : ''}`,
+      fn: () => { this.setDialog(null); run.slots[i] = id; this.switchGun(id); this.changed(); },
+    }));
+    opts.push({ label: 'Cancel', fn: () => this.setDialog(null) });
+    this.setDialog({ who: { id: a.id, name: a.name }, title: `${SLOT_LABELS[cls]} slot`, text: `Which ${cls === 'smg' ? 'SMG' : CLASSES[cls].label.toLowerCase()} goes in this slot?`, options: opts, sel: Math.max(0, mine.indexOf(run.slots[i])) });
   }
 
   // A piece of armour: wear it if the slot is empty, else keep it as a spare.
@@ -2513,7 +2530,7 @@ export class Game {
     this.addScore(3, h.x + 12, h.y);
     this.player.hp = this.maxHp;
     this.changed();
-    this.spawnPickup({ kind: 'gun', gun: rollGun({ level: run.level + 2, luck: this.luck, minClass: 'rifle' }) }, h.x + 12, h.y);
+    this.spawnPickup({ kind: 'gun', gun: rollGun({ level: run.level + 2, luck: this.luck, minClass: 'smg' }) }, h.x + 12, h.y);
     this.burst(h.x + 12, h.y + 10, '#ffd23f', 20, 120);
     sfx('rare');
     this.say(`${d.name} joins your band! +3 score, your luck improves and your hearts are restored.`);

@@ -4,7 +4,10 @@ import { GUNS, GUN, maxAmmo, rollGun, newArsenal } from '../src/loot.js';
 
 test('gun roster matches the design', () => {
   const mags = Object.fromEntries(GUNS.map((g) => [g.id, g.mag]));
-  assert.deepEqual(mags, { revolver: 6, nine: 9, fortyfive: 9, hunting: 6, arburst: 15, arauto: 20, rockets: 3, mg: 100 });
+  assert.deepEqual(mags, { revolver: 6, nine: 9, fortyfive: 9, tommy: 30, mpk: 30, hunting: 6, arburst: 15, arauto: 20, rockets: 3, mg: 100 });
+  // SMGs fire faster than the full-auto AR, with slower bullets; the MPK edges out the Tommy Gun
+  assert.ok(GUN.tommy.rate < GUN.arauto.rate && GUN.tommy.speed < GUN.arauto.speed);
+  assert.ok(GUN.mpk.rate <= GUN.tommy.rate && GUN.mpk.dmg >= GUN.tommy.dmg && GUN.mpk.speed >= GUN.tommy.speed);
   assert.equal(maxAmmo('nine'), 45);
   assert.equal(maxAmmo('hunting'), 250);
   assert.equal(maxAmmo('mg'), 1000);
@@ -42,11 +45,15 @@ test('armour sets add their bonus only when complete', () => {
   assert.equal(mixed.armor, 1.5);
 });
 
-test('old saves with more than four guns keep four, including the one in hand', async () => {
+test('old saves: one gun per class slot, all guns kept, a pistol always slotted', async () => {
   const { fixSlots, GUN_SLOTS } = await import('../src/loot.js');
-  const run = { gun: 'mg', guns: Object.fromEntries(['revolver', 'nine', 'fortyfive', 'hunting', 'arburst', 'mg'].map((id) => [id, { mag: 1 }])) };
+  const run = { gun: 'mg', ammo: {}, guns: Object.fromEntries(['revolver', 'nine', 'fortyfive', 'hunting', 'arburst', 'mg'].map((id) => [id, { mag: 1 }])) };
   fixSlots(run);
   assert.equal(run.slots.length, GUN_SLOTS);
-  assert.ok(run.slots.includes('mg'));
-  assert.equal(Object.keys(run.guns).length, 4);
+  assert.deepEqual(run.slots.map((id) => id && GUN[id].cls), ['pistol', null, 'rifle', 'heavy']);
+  assert.equal(run.slots[3], 'mg');
+  assert.equal(Object.keys(run.guns).length, 6);
+  const noPistol = { gun: 'hunting', ammo: {}, guns: { hunting: { mag: 1 } } };
+  fixSlots(noPistol);
+  assert.ok(noPistol.slots[0] && GUN[noPistol.slots[0]].cls === 'pistol');
 });

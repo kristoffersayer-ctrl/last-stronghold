@@ -1,6 +1,6 @@
 // Keyboard and mouse state with "just pressed" tracking, plus on-screen touch buttons.
 // WASD moves (W jumps), Space dodges, the arrow keys aim and shoot, and the mouse aims (hold the button to shoot).
-// 1-4 or the mouse wheel switch guns, 5-8 use Arcana slots, Z brews, R reloads, V toggles semi/burst.
+// 1-4 use Arcana slots, 5-8 or the mouse wheel switch gun slots (pistol, SMG, assault, heavy), Z brews, R reloads, V toggles semi/burst.
 const MAP = {
   KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down',
   ArrowLeft: 'aimLeft', ArrowRight: 'aimRight', ArrowUp: 'aimUp', ArrowDown: 'aimDown',
