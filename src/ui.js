@@ -111,9 +111,15 @@ export class UI {
     this.log('Welcome to Last Stronghold.', '#ffd23f');
   }
 
-  log(text, color = '#e8e0d0') {
+  // speaker: optional "Name: " shown first in the same gold as the welcome line
+  log(text, color = '#e8e0d0', speaker = null) {
     const div = document.createElement('div');
-    div.textContent = text;
+    if (speaker) {
+      const who = document.createElement('span');
+      who.textContent = speaker;
+      who.style.color = '#ffd23f';
+      div.append(who, document.createTextNode(text));
+    } else div.textContent = text;
     div.style.color = color;
     this.logEl.append(div);
     while (this.logEl.childElementCount > MAX_LOG) this.logEl.firstChild.remove();

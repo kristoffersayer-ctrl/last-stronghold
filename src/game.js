@@ -95,8 +95,8 @@ export class Game {
     this.ui = null; // set by main.js; owns the log box and side panels
   }
 
-  log(text, color) {
-    this.ui?.log(text, color);
+  log(text, color, speaker) {
+    this.ui?.log(text, color, speaker);
   }
 
   changed() {
@@ -105,7 +105,7 @@ export class Game {
 
   setDialog(d) {
     this.dialog = d;
-    if (d && d.speak) this.log(`${(d.who || this.hostage.data).name}: ${d.text}`, '#ffe9a8');
+    if (d && d.speak) this.log(d.text, '#ffe9a8', `${(d.who || this.hostage.data).name}: `); // speaker's name in the log's title gold
     this.ui?.showDialog(d);
   }
 
