@@ -42,3 +42,30 @@ export function drawSkillIcons() {
   }
   return out;
 }
+
+// Pack-grid icons for supplies with no sprite of their own: dirt clod, FMJ round, blueprint.
+const SUPPLY = {
+  dirt(R) {
+    R(2, 2, 6, 1, '#b07a48'); R(1, 3, 8, 5, '#8a5a30'); R(2, 8, 6, 1, '#6a4020');
+    R(2, 3, 2, 1, '#c8925a'); R(5, 5, 1, 1, '#5a3418'); R(3, 6, 1, 1, '#5a3418'); R(7, 4, 1, 1, '#6a4020');
+  },
+  fmj(R) {
+    R(4, 0, 2, 1, '#d8dce6'); R(3, 1, 4, 2, '#d8dce6'); R(3, 1, 1, 2, '#ffffff'); // steel jacket tip
+    R(3, 3, 4, 5, '#ffd23f'); R(3, 3, 1, 5, '#fff2a0'); R(3, 8, 4, 2, '#b08020');
+  },
+  blueprint(R) {
+    R(0, 1, 9, 8, '#3a8ae0'); R(0, 1, 9, 1, '#7fc0ff'); R(9, 2, 1, 7, '#2a58c0');
+    R(2, 3, 5, 1, '#d8ecff'); R(2, 5, 3, 1, '#d8ecff'); R(5, 5, 1, 2, '#d8ecff'); R(2, 7, 4, 1, '#d8ecff');
+  },
+};
+
+export function drawSupplyIcons() {
+  const out = {};
+  for (const [id, fn] of Object.entries(SUPPLY)) {
+    const [c, x] = makeCanvas(12, 12);
+    x.translate(1, 1);
+    fn(painter(x).R);
+    out[id] = c;
+  }
+  return out;
+}

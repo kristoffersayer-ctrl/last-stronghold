@@ -10,7 +10,7 @@ import { TILE, CW, CH } from './levelgen.js';
 import { W as VIEW_W, HPX } from './game.js';
 import { toggleMute } from './sfx.js';
 import { drawTabIcons } from './tabicons.js';
-import { drawSkillIcons } from './skillicons.js';
+import { drawSkillIcons, drawSupplyIcons } from './skillicons.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
 import { UTILITY, UTIL_IDS, UTIL_MAX } from './utility.js';
 
@@ -93,6 +93,7 @@ export class UI {
 
     this.skillIcons = Object.fromEntries(Object.entries(drawSkillIcons()).map(([k, c]) => [k, c.toDataURL()]));
     this.skillSel = 'attack';
+    this.supplyUrls = Object.fromEntries(Object.entries(drawSupplyIcons()).map(([k, c]) => [k, c.toDataURL()]));
     const tabIcons = drawTabIcons();
     for (const b of document.querySelectorAll('[data-tab]')) {
       const ic = tabIcons[b.dataset.tab];
@@ -106,6 +107,14 @@ export class UI {
         b.blur();
       });
     this.bodyEl.addEventListener('click', (e) => this.onPanelClick(e));
+    // Pack: hovering anything fills the info box at the bottom
+    this.bodyEl.addEventListener('mouseover', (e) => {
+      const el = e.target.closest('[data-t]');
+      const info = this.bodyEl.querySelector('.inv-info');
+      if (!info) return;
+      this.packHover = el ? { t: el.dataset.t, d: el.dataset.d } : null;
+      info.innerHTML = this.packInfo();
+    });
     // scrolling over the gun slots cycles through your guns
     let wheelAt = 0;
     this.bodyEl.addEventListener('wheel', (e) => {
@@ -167,6 +176,8 @@ export class UI {
     if (act === 'skill') this.skillSel = i;
     if (act === 'brew' && !g.dialog && g.run) g.brewMenu();
     if (act === 'wear') g.wearSpare(+i);
+    if (act === 'wearset') g.equipSet(i);
+    if (act === 'util' && g.run?.utility?.[i] > 0) { g.run.util = i; g.changed(); }
     if (act === 'mute') this.muted = toggleMute();
     if (act === 'display' || act === 'options') this.optView = act === 'display' ? 'display' : null;
     if (act === 'exitlevel') g.askExitLevel();
@@ -229,40 +240,62 @@ export class UI {
   // and four Arcana slots (keys 1-4). Scroll over the guns to switch; click a
   // gun slot to choose among the guns of that class you've found (a small
   // number shows how many); click a potion or food to use it.
+  // Pack (Kris's pick): hotbars for guns (5-8) and brews (1-4), then everything
+  // else in one inventory grid; hovering anything describes it in the box below.
   inventory() {
     const g = this.g, run = g.run;
     if (!run) return '<p class="muted">Start a run to collect guns.</p>';
-    const slots = run.slots.map((id, i) => {
-      const gun = GUN[id], st = id && run.guns[id], cls = SLOT_CLASSES[i];
-      const mods = st ? [st.ext && 'extended mag', st.scope && 'scope', st.grip && 'grip'].filter(Boolean).join(', ') : '';
+    const attr = (t, d) => `data-t="${esc(t)}" data-d="${esc(d)}"`;
+    const fire = (w) => (w.fire === 'burst' ? 'semi/burst' : w.fire === 'auto' ? 'full-auto' : 'semi-auto');
+    const guns = run.slots.map((id, i) => {
+      const gun = GUN[id], cls = SLOT_CLASSES[i];
+      if (!gun) return `<span class="inv-s empty" ${attr(`${SLOT_LABELS[cls]} slot`, 'Nothing found for it yet.')}><small>${i + 5}</small></span>`;
+      const st = run.guns[id];
+      const mods = [st.ext && 'extended mag', st.scope && 'scope', st.grip && 'grip'].filter(Boolean);
       const count = Object.keys(run.guns).filter((k) => slotOf(k) === i).length;
-      return gun
-        ? `<button class="slot${id === run.gun ? ' on' : ''}" data-act="equip" data-i="${i}" style="--c:${gun.color}" title="${SLOT_LABELS[cls]}: ${esc(gun.name)} (${i + 5})${mods ? ` · ${mods}` : ''}${count > 1 ? ` · click to choose from your ${count}` : ''}"><img src="${this.gunUrls[id]}" alt=""><small>${i + 5}</small>${count > 1 ? `<b class="cnt">${count}</b>` : mods ? '<b class="cnt">+</b>' : ''}<i class="cls">${SLOT_LABELS[cls]}</i></button>`
-        : `<span class="slot empty" title="${SLOT_LABELS[cls]} slot: nothing found for it yet"><small>${i + 5}</small><i class="cls">${SLOT_LABELS[cls]}</i></span>`;
-    });
+      const d = `${SLOT_LABELS[cls]} · ${fire(gun)} · damage ${gun.dmg}${gun.pellets ? ` x${gun.pellets}` : ''} · ${dps(gun)}/s · mag ${st.mag}/${magSize(run, id)} · ammo ${run.infinite?.[id] ? 'unlimited' : `${run.ammo[id] || 0}/${maxAmmo(id)}`}${mods.length ? ` · ${mods.join(', ')}` : ''}${count > 1 ? `. Click to choose from your ${count}.` : '.'}`;
+      return `<button class="inv-s${id === run.gun ? ' on' : ''}" data-act="equip" data-i="${i}" style="--c:${gun.color}" ${attr(gun.name, d)}><img class="gun" src="${this.gunUrls[id]}" alt=""><small>${i + 5}</small>${count > 1 ? `<b>${count}</b>` : mods.length ? '<b>+</b>' : ''}</button>`;
+    }).join('');
     const arc = (run.arcana || []).map((a, i) => {
       const r = a && RECIPE[a.id];
       return r
-        ? `<button class="slot aslot" data-act="arc" data-i="${i}" style="--c:${r.color}" title="${esc(r.name)}: ${esc(r.text)} (${i + 1})"><img src="${this.brewUrls[r.id]}" alt=""><small>${i + 1}</small><b class="cnt">${a.n}</b></button>`
-        : `<span class="slot empty" title="Arcana slot: potions and food you brew go here"><small>${i + 1}</small></span>`;
-    });
-    const have = INGREDIENTS.filter((ig) => run.ingr?.[ig.id]);
-    const ingr = have.length
-      ? have.map((ig) => `<span class="ing" title="${esc(ig.name)}"><img src="${this.ingrUrls[ig.id]}" alt="">${run.ingr[ig.id]}</span>`).join('')
-      : '<span class="muted small">Gather herbs, berries and more in the levels</span>';
-    return `<div class="grid guns" title="Scroll to switch guns">${slots.join('')}</div>
-      <div class="grid guns arcs">${arc.join('')}</div>
-      <div class="ingr">${ingr}<button data-act="brew" title="Brew potions and food (Z)">Brew (Z)</button></div>${this.weaponLine(GUN[run.gun])}
-      <p class="label">Supplies</p><div class="spec"><p>Dirt ${run.dirt}/${g.dirtMax} · right click places it</p><p>FMJ rounds ${run.fmj} · X loads one</p><p>Grenades ${UTIL_IDS.map((id) => `${UTILITY[id].short.toLowerCase()} ${run.utility?.[id] || 0}`).join(' · ')} · E throws</p><p>Spare armour ${(run.spareArmor || []).length} · Blueprints ${(run.blueprints || []).length}</p></div>
-      <p class="label">Golden chest items</p>${(run.items || []).length
-        ? `<div class="chips">${run.items.map((id) => ITEM[id]).filter(Boolean).map((it) => `<span class="chip" style="--c:${it.color}" title="${esc(it.name)}: ${esc(it.text)}"><img src="${this.itemUrls[it.id]}" alt="">${esc(it.name)}</span>`).join('')}</div>`
-        : '<p class="muted">None yet. Each dungeon has one golden chest.</p>'}`;
+        ? `<button class="inv-s" data-act="arc" data-i="${i}" style="--c:${r.color}" ${attr(r.name, `${r.text}. Press ${i + 1} or click to use. ${a.n} left.`)}><img src="${this.brewUrls[r.id]}" alt=""><small>${i + 1}</small><b>${a.n}</b></button>`
+        : `<span class="inv-s empty" ${attr('Empty brew slot', 'Potions and food you brew go here.')}><small>${i + 1}</small></span>`;
+    }).join('');
+    const cur = GUN[run.gun], cst = run.guns[run.gun];
+    const cells = [
+      { img: this.supplyUrls.dirt, n: `${run.dirt}`, t: `Dirt pouch ${run.dirt}/${g.dirtMax}`, d: 'Right click places a block next to you; hold F and right click to place it farther away. Dig dirt to fill it.' },
+      { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press X to load one: your next shot goes through dirt and clay.', dim: !run.fmj },
+      ...UTIL_IDS.map((id) => ({ img: this.utilUrls[id], n: run.utility?.[id] || 0, act: 'util', i: id, on: id === run.util && run.utility?.[id] > 0, dim: !run.utility?.[id], c: UTILITY[id].color,
+        t: UTILITY[id].name, d: `E throws, T switches.${id === run.util ? ' Ready to throw.' : run.utility?.[id] ? ' Click to get it ready.' : ' None left.'}` })),
+      ...(run.blueprints || []).map((id) => ({ img: this.supplyUrls.blueprint, t: `${GUN[id].name} blueprint`, d: 'Build it at the workbench in the sandbox camp (Engineering).' })),
+      ...(run.spareArmor || []).map((a, k) => ({ img: this.armorUrls[a.set + a.slot], act: 'wear', i: k, c: SETS[a.set].color, t: pieceName(a.set, a.slot), d: `Spare ${SETS[a.set].name} armour. Click to wear it.` })),
+      ...INGREDIENTS.filter((ig) => run.ingr?.[ig.id]).map((ig) => ({ img: this.ingrUrls[ig.id], n: run.ingr[ig.id], t: ig.name, d: 'Arcana ingredient. Brew with Z, or at the cauldron in camp.' })),
+      ...(run.items || []).map((id) => ITEM[id]).filter(Boolean).map((it) => ({ img: this.itemUrls[it.id], c: it.color, t: it.name, d: `${it.text}. Golden chest item: lasts the whole run.` })),
+    ];
+    const n = cells.length;
+    while (cells.length < 15 || cells.length % 5) cells.push(null);
+    const grid = cells.map((c) => {
+      if (!c) return '<span class="inv-i blank"></span>';
+      const tag = c.act ? 'button' : 'span', act = c.act ? ` data-act="${c.act}" data-i="${c.i}"` : '';
+      return `<${tag} class="inv-i${c.on ? ' on' : ''}${c.dim ? ' dim' : ''}"${act} style="--c:${c.c || 'var(--edge)'}" ${attr(c.t, c.d)}><img src="${c.img}" alt="">${c.n !== undefined && c.n !== '' ? `<b>${c.n}</b>` : ''}</${tag}>`;
+    }).join('');
+    return `<p class="kh">Guns <span>5-8 · scroll to switch</span></p><div class="inv-bar guns">${guns}</div>
+      <p class="inv-now"><b style="color:${cur.color}">${esc(cur.name)}</b><span>${cst.mag}/${magSize(run, cur.id)} · ${run.infinite?.[cur.id] ? '∞' : `${run.ammo[cur.id] || 0} left`}</span></p>
+      <p class="kh">Brews <span>1-4 to use <button data-act="brew" title="Brew potions and food (Z)">Brew (Z)</button></span></p><div class="inv-bar">${arc}</div>
+      <p class="kh">Inventory <span>${n} thing${n === 1 ? '' : 's'}</span></p><div class="inv-grid kbox">${grid}</div>
+      <div class="inv-info kbox">${this.packInfo()}</div>`;
+  }
+
+  packInfo() {
+    const h = this.packHover;
+    return h ? `<b>${esc(h.t)}</b><br>${esc(h.d)}` : '<span class="muted">Hover over anything to see what it is.</span>';
   }
 
   equipment() {
     const run = this.g.run;
     if (!run) return '<p class="muted">Nothing equipped yet.</p>';
-    const gun = GUN[run.gun], st = run.guns[run.gun];
+    const gun = GUN[run.gun];
     const worn = run.worn || {}, gs = gearStats(worn);
     // in dev runs every slot is a button that opens a picker
     const dev = !!run.dev, tag = dev ? 'button' : 'span';
@@ -277,22 +310,40 @@ export class UI {
     const g = this.g, inLevel = g.state === 'play' || g.state === 'clear' || g.state === 'dead';
     const kit = (id, have, url, name, color) => `<${tag} class="slot kslot${have ? '' : ' empty'}" style="--c:${have ? color : 'var(--inset)'}" title="${name}${have ? '' : ' (not found yet)'}"${pick(id)}><img src="${url}" alt=""></${tag}>`;
     const kits = `<div class="kits">${kit('map', inLevel && g.hasMap, this.mapUrl, 'Level map', '#7fd8ff')}${kit('compass', inLevel && g.hasCompass, this.compassUrl, 'Compass', '#ffd23f')}</div>`;
-    const spares = (run.spareArmor || []).map((a, i) => `<button class="slot aslot" data-act="wear" data-i="${i}" style="--c:${SETS[a.set].color}" title="Wear ${esc(pieceName(a.set, a.slot))}"><img src="${this.armorUrls[a.set + a.slot]}" alt=""></button>`).join('');
-    const bonus = gs.full ? `<span style="color:#ffd23f">${esc(SETS[gs.full].name)} set: ${SETS[gs.full].bonusText}</span>` : '<span class="muted">Wear all four of one set for its bonus.</span>';
     // worn gear laid out like a body: head, body, legs and boots down the middle,
-    // the gun on the left and a spare slot (not used yet) on the right
+    // the gun on the left and the Utility slot (grenades) on the right
     const gunSlot = `<${tag} class="slot gslot" style="grid-area:gun;--c:${gun.color}" title="${esc(gun.name)}"${pick('gun')}><img src="${this.gunUrls[gun.id]}" alt=""><small>Gun${run.infinite?.[gun.id] ? ' ∞' : ''}</small></${tag}>`;
     // utility: the grenade type ready to throw (G); click to switch type (T)
     const ut = run.util && run.utility?.[run.util] > 0 ? run.util : null;
     const spareSlot = ut
       ? `<button class="slot uslot" style="grid-area:tbd;--c:${UTILITY[ut].color}" title="${UTILITY[ut].name} x${run.utility[ut]} (E throws, click or T to switch)" data-act="${dev ? 'devpick' : 'utilnext'}" data-i="util"><img src="${this.utilUrls[ut]}" alt=""><small>Utility</small><b class="cnt">${run.utility[ut]}</b></button>`
       : `<${tag} class="slot empty" style="grid-area:tbd" title="Utility: grenades you find go here"${pick('util')}><small>Utility</small></${tag}>`;
+    // Kris's pick: damage meters, a tracker per armour set (click a set you hold
+    // all four pieces of to wear it), what the next full set gives, spare armour
+    const cut = Math.round((1 - gs.hurt) * 100), dmg = Math.round((gs.dmg - 1) * 100);
+    const meters = `<div class="gr-meters"><div class="kbox" title="Armour ${gs.armor}: each point is 10% less damage, up to 60%"><b style="color:#6fb6ff">-${cut}%</b><span>DAMAGE TAKEN</span><div class="bar"><i style="width:${Math.round(cut / 0.6)}%;background:#6fb6ff"></i></div></div>
+      <div class="kbox"><b style="color:#ff6b5a">+${dmg}%</b><span>DAMAGE DEALT</span><div class="bar"><i style="width:${Math.min(100, Math.round(dmg / 0.4))}%;background:#ff6b5a"></i></div></div></div>`;
+    const spare = run.spareArmor || [];
+    const sets = SET_IDS.map((id) => {
+      const s = SETS[id], worn = SLOTS.filter((sl) => run.worn[sl] === id).length;
+      const ready = SLOTS.every((sl) => run.worn[sl] === id || spare.some((a) => a.set === id && a.slot === sl));
+      const canWear = ready && worn < 4;
+      const pips = SLOTS.map((sl) => `<i class="${run.worn[sl] === id ? 'on' : spare.some((a) => a.set === id && a.slot === sl) ? 'have' : ''}" title="${esc(pieceName(id, sl))}${run.worn[sl] === id ? ' (worn)' : ''}"></i>`).join('');
+      const tag = canWear ? 'button' : 'div';
+      return `<${tag} class="gr-set kbox${worn === 4 ? ' full' : ''}${canWear ? ' can' : ''}" style="--c:${s.color}"${canWear ? ` data-act="wearset" data-i="${id}"` : ''} title="Full set: ${esc(s.bonusText)}">
+        <span class="nm" style="color:${s.color}">${s.name}<span class="tx">${worn}/4${canWear ? ' · click to wear all' : worn === 4 ? ' · full set' : ''}</span></span><span class="pips">${pips}</span></${tag}>`;
+    }).join('');
+    const best = gs.full || SET_IDS.reduce((a, b) => (SLOTS.filter((sl) => run.worn[sl] === b).length > SLOTS.filter((sl) => run.worn[sl] === a).length ? b : a));
+    const bestN = SLOTS.filter((sl) => run.worn[sl] === best).length;
+    const next = gs.full
+      ? `<div class="gr-next kbox"><b style="color:#ffd23f">Full ${esc(SETS[gs.full].name)} set:</b> ${esc(SETS[gs.full].bonusText)}.</div>`
+      : `<div class="gr-next kbox"><b style="color:${SETS[best].color}">${4 - bestN} more ${esc(SETS[best].name)}</b> for its full set: ${esc(SETS[best].bonusText)}.</div>`;
+    const spares = spare.map((a, k) => `<button class="slot" data-act="wear" data-i="${k}" style="--c:${SETS[a.set].color}" title="Wear ${esc(pieceName(a.set, a.slot))}"><img src="${this.armorUrls[a.set + a.slot]}" alt=""></button>`).join('');
     return `<div class="doll">${slots}${kits}${gunSlot}${spareSlot}</div>${dev ? this.devPicker() : ''}
-      ${this.weaponLine(gun)}
-      <p class="small">${st.ext ? `Extended magazine (${gun.ext})` : `<span class="muted">Hostages and the shop fit extended mags.</span>`}</p>
-      <div class="spec"><p>Armour ${gs.armor} (${Math.round((1 - gs.hurt) * 100)}% less damage taken) · Damage +${Math.round((gs.dmg - 1) * 100)}%</p><p>${bonus}</p></div>
-      <p class="label">Spare armour <span class="muted small">${(run.spareArmor || []).length}/${SPARE_MAX} · click to wear</span></p>
-      ${spares ? `<div class="grid spares">${spares}</div>` : '<p class="muted small">Enemies and chests drop armour; the shop sells it.</p>'}`;
+      ${meters}
+      <p class="kh">Armour sets <span>4 of a set = bonus</span></p>${sets}${next}
+      <p class="kh">Spare armour <span>${spare.length}/${SPARE_MAX} · click to wear</span></p>
+      ${spares ? `<div class="grid gr-spares">${spares}</div>` : '<p class="muted small">Enemies and chests drop armour; the shop sells it.</p>'}`;
   }
 
   // Dev runs: the choices for the slot you clicked on the Gear tab.

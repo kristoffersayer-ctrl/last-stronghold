@@ -2459,6 +2459,23 @@ export class Game {
     this.armorChanged();
   }
 
+  // Gear tab: click an armour set you hold all four pieces of (worn or spare)
+  // to put the whole set on; what you had on goes to your spare armour (Kris).
+  equipSet(set) {
+    const run = this.run, spare = run.spareArmor;
+    const missing = SLOTS.filter((slot) => run.worn[slot] !== set);
+    if (!missing.length || !missing.every((slot) => spare.some((a) => a.set === set && a.slot === slot))) return;
+    for (const slot of missing) {
+      const i = spare.findIndex((a) => a.set === set && a.slot === slot), old = run.worn[slot];
+      run.worn[slot] = set;
+      if (old) spare[i] = { set: old, slot };
+      else spare.splice(i, 1);
+    }
+    this.log(`You put on the whole ${SETS[set].name} set.`, SETS[set].color);
+    sfx('select');
+    this.armorChanged();
+  }
+
   armorChanged() {
     const before = this.gear?.full;
     this.calcGear();
