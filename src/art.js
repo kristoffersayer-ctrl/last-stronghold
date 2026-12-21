@@ -61,12 +61,14 @@ export function drawCritter(look, frame, gun = true, gear = null) {
   }
 
   // legs
-  const legs = [[[9, 20, 3], [13, 20, 3]], [[7, 20, 3], [14, 19, 3]], [[10, 20, 3], [12, 20, 3]], [[8, 19, 2], [14, 18, 2]]][frame];
+  // frames: 0 stand, 1-2 walk, 3 jump, 4 wall slide (facing the wall, knees tucked, paws braced on it)
+  const legs = [[[9, 20, 3], [13, 20, 3]], [[7, 20, 3], [14, 19, 3]], [[10, 20, 3], [12, 20, 3]], [[8, 19, 2], [14, 18, 2]], [[9, 19, 3]]][frame];
   for (const [lx, ly, lh] of legs) {
     R(lx, ly, 2, lh, dark);
     R(lx, ly + lh - 1, look.bigFeet ? 4 : 3, 1, dark);
   }
 
+  if (frame === 4) { R(13, 18, 6, 2, dark); R(19, 15, 2, 5, dark); } // back leg kicked out, foot flat on the wall
   if (gear) drawGearLower(R, gear, legs, look);
 
   // body
@@ -104,7 +106,10 @@ export function drawCritter(look, frame, gun = true, gear = null) {
   if (gear?.head) KIT[gear.head].head(R, by, gear.full === gear.head);
   if (gear?.full) KIT[gear.full].extra?.(R);
 
-  if (gun) {
+  if (frame === 4) {
+    // both forepaws up against the wall in front
+    R(14, 14, 5, 2, dark); R(19, 11, 2, 5, dark);
+  } else if (gun) {
     R(13, 15, 4, 2, dark);
     R(16, 14, 6, 3, '#4a4f5a');
     R(17, 14, 3, 1, '#8d96a8');

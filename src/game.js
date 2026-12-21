@@ -84,7 +84,7 @@ const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h 
 
 function buildSprites() {
   const s = { animals: {}, hostages: {} };
-  for (const a of ANIMALS) s.animals[a.id] = [0, 1, 2, 3].map((f) => drawCritter(a.look, f, false));
+  for (const a of ANIMALS) s.animals[a.id] = [0, 1, 2, 3, 4].map((f) => drawCritter(a.look, f, false));
   for (const h of [...HOSTAGES, SHOPKEEPER]) s.hostages[h.id] = [0, 1, 2, 3].map((f) => drawCritter(h.look, f, false));
   s.humans = {};
   for (const [id, e] of Object.entries(ENEMIES)) s.humans[id] = [0, 1, 2].map((f) => drawHuman(e.look, f));
@@ -2958,7 +2958,7 @@ export class Game {
     const full = gearStats(w).full;
     const key = `${a.id}|${SLOTS.map((k) => w[k] || '-').join(',')}`;
     this.outfits ??= new Map();
-    if (!this.outfits.has(key)) this.outfits.set(key, [0, 1, 2, 3].map((f) => drawCritter(a.look, f, false, { ...w, full })));
+    if (!this.outfits.has(key)) this.outfits.set(key, [0, 1, 2, 3, 4].map((f) => drawCritter(a.look, f, false, { ...w, full })));
     return this.outfits.get(key);
   }
 
@@ -3320,7 +3320,7 @@ export class Game {
       this.sprite(S.hostages[f.id][fr], f.x + 5 - 12, f.y + Math.sin(t * 3 + i) * 2, f.face < 0);
     });
     if (this.state !== 'dead' && !(p.inv > 0 && p.dodgeT <= 0 && Math.floor(t * 20) % 2)) {
-      const fr = p.climb || p.cling || p.slide || p.hang ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
+      const fr = p.climb || p.cling || p.hang ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
       const feet = p.y + p.h;
       ctx.save();
       if (p.dodgeT > 0) {
@@ -3335,9 +3335,16 @@ export class Game {
         ctx.scale(1, 0.65);
         ctx.translate(0, -feet);
       }
-      const gun = p.climb || p.dodgeT > 0 ? null : this.run.gun;
+      // wall slide: its own pose, gun put away (the raccoon and full Tactical cling instead, gun out)
+      const gun = p.climb || p.dodgeT > 0 || p.slide ? null : this.run.gun;
+      const pose = p.dodgeT > 0 ? 3 : p.slide ? 4 : fr;
       const sx = p.x + 5 - 12, sy = (p.duck ? feet : p.y + p.h) - 24;
-      this.critter(this.playerFrames(), p.dodgeT > 0 ? 3 : fr, sx, sy, p.face < 0, gun, 1, this.aim ?? (p.face > 0 ? 0 : Math.PI));
+      if (p.slide) {
+        // pressed flat to the wall, with a little scraping judder on the way down
+        ctx.translate(p.slide > 0 ? 1 : -1, Math.floor(t * 24) % 3 === 0 ? 1 : 0);
+        if (Math.random() < 0.35) this.particles.push({ x: p.slide > 0 ? p.x + p.w + 1 : p.x - 1, y: p.y + 3 + Math.random() * 4, vx: -p.slide * 6, vy: -12, t: 0.2, color: '#e8e0d0' });
+      }
+      this.critter(this.playerFrames(), pose, sx, sy, p.slide ? p.slide < 0 : p.face < 0, gun, 1, this.aim ?? (p.face > 0 ? 0 : Math.PI));
       if (p.dodgeT <= 0) this.drawGearFx(Math.round(sx), Math.round(sy), p.face < 0);
       ctx.restore();
     }
