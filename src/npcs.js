@@ -47,6 +47,8 @@ export const SPECIES = {
   rabbit: { kind: 'Rabbit', look: look('rabbit') },
   bear: { kind: 'Bear', look: look('bear') },
   beaver: { kind: 'Beaver', look: look('shopkeeper') },
+  // the drill sergeant at the phase 1 camp: white bunny in rainbow fatigues (gear: KIT.rainbow in src/art.js)
+  bunny: { kind: 'Rabbit', look: { fur: '#f6f4f8', dark: '#b8b0c0', belly: '#ffffff', ear: 'long', snout: 'short', tail: 'puff' }, gear: { head: 'rainbow', body: 'rainbow', legs: 'rainbow', feet: 'rainbow' } },
 };
 
 // Humans who gave up. In the animals' world they do the chores now.
@@ -75,6 +77,19 @@ export const BARKS = [
   ['HOLD THE LINE!', 'POLISH THAT ARMOUR', 'THE MARSHAL WAITS', 'STEW IS ON!', 'TORCHES LIT!', 'LONG LIVE THE PACK', 'EYES ON THE KEEP', 'MARCH! MARCH!', 'WHO LEFT THIS HELM?', 'ONE MORE PUSH'],
   ['DRIP... DRIP...', 'MIND THE RATS', 'KEEP IT DOWN', 'THE KING IS BELOW', 'COLD IN HERE', 'STAY CLOSE', 'WHO GOES THERE?', 'DIG, DIG, DIG', 'ALMOST OVER', 'LIGHT A TORCH'],
 ];
+
+// The drill sergeant who greets you at the phase 1 camp and explains Arcana
+// and Engineering. She stands right by where you start and calls out one of
+// her barks every 6-9 ticks.
+export const SARGE = {
+  id: 'sarge', name: 'Sergeant Sprinkles', species: 'bunny', do: 'stand',
+  barks: ['COME TALK TO ME PRIVATE!', '!!'],
+  hello: 'Private! Over here! Welcome to the front. Two skills will keep you alive in there, and nobody ever explains them to the new recruits. So: which one do you want to hear about?',
+  pages: {
+    arcana: 'ARCANA is nature magic, private. In the levels, pick up herbs, berries, mushrooms, flowers, roots and glow moss (digging dirt sometimes turns up a root). Press Z anywhere, or use the cauldron here at camp, to brew potions and cook food. What you make goes in your 4 Arcana slots: press 1-4 to use it. Brewing and gathering raise Arcana, which unlocks new recipes and makes potions last longer.',
+    engineering: 'ENGINEERING is for diggers and builders. Digging, opening chests and unlocking gates raise it. It makes you dig faster, lets you break clay at level 10 and concrete at level 20 (concrete only shows up in the Castle and the Dungeon). At the workbench here at camp you can do gunsmithing: build guns from blueprints (sidearms 5, shotguns 8, SMGs 10, rifles 15, heavy 25), press scrap into ammo and grenades, and fit scopes and grips.',
+  },
+};
 
 export const CAST = [
   // ---------------------------------------------------------------- 1 The Meadow

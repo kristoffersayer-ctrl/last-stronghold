@@ -188,6 +188,21 @@ const KIT = {
   },
 };
 
+// Rainbow fatigues (only the phase 1 drill sergeant wears them).
+const RAINBOW = ['#e8403a', '#f08a2a', '#f2d23a', '#4ab84a', '#3a8ae0', '#8a4ac8'];
+KIT.rainbow = {
+  head: (R, by) => { // patrol cap in rainbow bands, ears poking through
+    R(9, 5 + by, 9, 1, RAINBOW[0]); R(9, 6 + by, 9, 1, RAINBOW[2]); R(8, 7 + by, 1, 1, RAINBOW[4]); R(17, 6 + by, 3, 1, RAINBOW[5]);
+  },
+  body: (R) => {
+    for (let i = 0; i < 6; i++) R(8, 13 + i, 8, 1, RAINBOW[i]);
+    R(9, 15, 2, 2, '#ffffff'); R(12, 12, 3, 1, RAINBOW[5]); R(13, 15, 1, 1, '#ffd23f'); // patch, collar, badge
+  },
+  legs: (R, lx, ly, lh) => { for (let k = 0; k < lh - 1; k++) R(lx, ly + k, 2, 1, RAINBOW[(k + 3) % 6]); },
+  hips: (R) => R(9, 19, 6, 1, RAINBOW[4]),
+  feet: (R, lx, ly, lh, fw) => { R(lx, ly + lh - 2, 2, 1, '#2a2030'); R(lx, ly + lh - 1, fw, 1, '#2a2030'); },
+};
+
 function drawGearLower(R, gear, legs, look) {
   const fw = look.bigFeet ? 4 : 3;
   if (gear.legs) { KIT[gear.legs].hips(R); for (const [lx, ly, lh] of legs) KIT[gear.legs].legs(R, lx, ly, lh); }

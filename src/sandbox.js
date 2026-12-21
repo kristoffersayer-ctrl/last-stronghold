@@ -12,7 +12,7 @@ import { NODES, canVisit, nodeTitle, difficulty } from './worldmap.js';
 import { levelSize, CW, CH } from './levelgen.js';
 import { drawText, textWidth } from './font.js';
 import { makeCanvas, painter, outline, drawCritter, drawHuman } from './art.js';
-import { CAST, CROWD, BARKS, CROWD_NAMES, CROWD_LINES, SPECIES, HUMANS } from './npcs.js';
+import { CAST, CROWD, BARKS, CROWD_NAMES, CROWD_LINES, SPECIES, HUMANS, SARGE } from './npcs.js';
 import { SHOPKEEPER } from './animals.js';
 import { input } from './input.js';
 import { sfx } from './sfx.js';
@@ -122,13 +122,6 @@ const PROPS = {
     R(23, 0, 2, 44, d);
   } },
   campfire: { w: 1, h: 1, cw: 16, ch: 16, ox: 0, oy: 0, art(R) { R(1, 10, 14, 5, '#6a6a70'); R(3, 11, 10, 3, '#2a2018'); R(3, 9, 10, 2, '#6a4a2a'); R(6, 7, 4, 3, '#8a5a30'); } },
-  // the big notice board at the phase 1 camp (Arcana and Engineering tips)
-  guide: { w: 3, h: 1, cw: 48, ch: 44, ox: 0, oy: -28, art(R) {
-    R(6, 20, 3, 24, '#6a4a2a'); R(39, 20, 3, 24, '#6a4a2a'); R(7, 20, 1, 24, '#8a6a40'); R(40, 20, 1, 24, '#8a6a40');
-    R(0, 0, 48, 32, '#c89020'); R(1, 1, 46, 30, '#ffd23f'); R(3, 3, 42, 26, '#f4e8c8'); R(3, 3, 42, 1, '#fff8e0');
-    R(0, 31, 48, 1, '#8a5a10');
-    R(2, 2, 2, 2, '#8a5a10'); R(44, 2, 2, 2, '#8a5a10'); R(2, 28, 2, 2, '#8a5a10'); R(44, 28, 2, 2, '#8a5a10');
-  } },
   flag: { w: 1, h: 1, cw: 16, ch: 40, ox: 0, oy: -24, outline: false, art(R) { R(7, 0, 2, 40, '#d8d0c0'); R(6, 37, 4, 3, '#8a8a90'); } },
   well: { w: 2, h: 2, cw: 32, ch: 46, ox: 0, oy: -14, art(R, D, P) {
     R(3, 2, 2, 30, '#6a4a2a'); R(27, 2, 2, 30, '#6a4a2a'); for (let i = 0; i < 10; i += 2) R(i, 2 + i / 2, 32 - i * 2, 2, i % 4 ? '#a03a30' : '#b8483a');
@@ -231,10 +224,6 @@ const PROPS = {
   } },
 };
 
-// What the phase 1 notice board says.
-const GUIDE_ARCANA = 'ARCANA is nature magic. In the levels, pick up herbs, berries, mushrooms, flowers, roots and glow moss (digging dirt sometimes turns up a root). Press Z anywhere, or use the cauldron here at camp, to brew potions and cook food. What you make goes in your 4 Arcana slots: press 1-4 to use it. Brewing and gathering raise Arcana, which unlocks new recipes and makes potions last longer.';
-const GUIDE_ENGINEERING = 'ENGINEERING is for diggers and builders. Digging, opening chests and unlocking gates raise it. It makes you dig faster, lets you break clay at level 10 and concrete at level 20 (concrete only shows up in the Castle and the Dungeon). At the workbench here at camp you can do gunsmithing: build guns from blueprints (sidearms 5, shotguns 8, SMGs 10, rifles 15, heavy 25), press scrap into ammo and grenades, and fit scopes and grips.';
-
 const propArt = new Map();
 function artFor(type, phase, v) {
   const key = `${type}|${phase}|${v}`;
@@ -258,8 +247,8 @@ function framesFor(species) {
     const [a, b] = [0, 1].map((i) => drawHuman(look, i));
     f = { idle: a, walk: [b, a] };
   } else {
-    const look = SPECIES[species].look;
-    const fr = [0, 1, 2].map((i) => drawCritter(look, i, false));
+    const { look, gear } = SPECIES[species];
+    const fr = [0, 1, 2].map((i) => drawCritter(look, i, false, gear));
     f = { idle: fr[0], walk: [fr[1], fr[2]] };
   }
   npcArt.set(species, f);
@@ -366,14 +355,13 @@ export class Sandbox {
           else this.light((tx + 1) * ST, ty * ST, 34, 0.02);
         }
         this.reserve(cx - 2, cy, 5, 3);
-        // Phase 1: a big notice board right by where you start, explaining
-        // Arcana and Engineering (E to read it).
+        // Phase 1: the drill sergeant bunny stands right by where you start
+        // (Arcana and Engineering tips; SARGE in src/npcs.js)
         if (phase === 1) {
-          const spots = [[cx - 1, cy + 3], [cx + 2, cy + 3], [cx - 4, cy + 3], [cx - 1, cy + 4]];
-          const at = spots.find(([x, y]) => this.free(x, y, 3, 1)) || spots[0];
-          const q = this.place('guide', at[0], at[1]);
-          this.guide = { q, x: (at[0] + 1.5) * ST, y: (at[1] + 1) * ST };
-          this.reserve(at[0] - 1, at[1] + 1, 5, 1); // keep the spot in front of it clear
+          const spots = [[cx + 2, cy + 2], [cx - 2, cy + 2], [cx, cy + 3], [cx + 2, cy + 3], [cx - 2, cy + 3]];
+          const at = spots.find(([x, y]) => this.free(x, y, 1, 1)) || spots[0];
+          this.sargeAt = [(at[0] + 0.5) * ST, (at[1] + 0.5) * ST + 4];
+          this.reserve(at[0], at[1], 1, 1);
         }
         continue;
       }
@@ -559,6 +547,8 @@ export class Sandbox {
     // Barty minds his shop
     const sh = this.stops.sh;
     if (sh) addNpc({ id: 'barty', name: SHOPKEEPER.name, kind: SHOPKEEPER.kind, species: 'beaver', do: 'stand', portrait: 'shopkeeper', barks: ['SCRAP ONLY!', 'FRESH STOCK!', 'BEST PRICES!'] }, sh.p.tx * ST + 4, sh.door.y + 10);
+    // the drill sergeant bunny by the phase 1 camp
+    if (this.sargeAt) Object.assign(addNpc(SARGE, ...this.sargeAt), { barkT: 0.6 });
     // the crowd
     const crowd = CROWD[phase - 1], names = [...CROWD_NAMES];
     for (let i = 0; i < crowd.count; i++) {
@@ -623,7 +613,8 @@ export class Sandbox {
     Object.assign(this.player, { x: s.spawn.x, y: s.spawn.y, moving: false, roll: null });
     if (this.blocked(this.player.x, this.player.y, 5, 3)) { const [x, y] = this.freeNear([Math.floor(s.spawn.x / ST), Math.floor(s.spawn.y / ST)]); this.player.x = x; this.player.y = y; }
     this.notes = [];
-    if (this.guide && !this.guide.read && (id || 'start') === 'start') this.g.log('A big notice board stands right by the camp. Walk up to it and press E to read about Arcana and Engineering.', '#ffd23f');
+    const sarge = this.npcs.find((n) => n.id === SARGE.id);
+    if (sarge && !sarge.talked && (id || 'start') === 'start') this.g.log(`${SARGE.name} is waving at you from right by the camp. Walk up and press E to talk.`, '#ffd23f');
   }
 
   // ------------------------------------------------------------- movement
@@ -712,34 +703,23 @@ export class Sandbox {
     return (this.stations || []).find((st) => Math.abs(p.x - st.x) < 20 && p.y > st.y - 6 && p.y < st.y + 18) || null;
   }
 
-  nearGuide() {
-    const p = this.player, gd = this.guide;
-    return gd && Math.abs(p.x - gd.x) < 30 && p.y > gd.y - 30 && p.y < gd.y + 22 ? gd : null;
-  }
-
-  // The notice board's pages.
-  readGuide(page = 'arcana') {
-    const g = this.g;
-    this.guide.read = true;
-    if (g.ui && !g.ui.portraits.guide) g.ui.portraits.guide = artFor('guide', this.phase, 0).toDataURL();
-    const text = page === 'arcana' ? GUIDE_ARCANA : GUIDE_ENGINEERING;
-    const opts = [
-      page === 'arcana' ? { label: 'Engineering', fn: () => this.readGuide('engineering') } : { label: 'Arcana', fn: () => this.readGuide('arcana') },
-      { label: 'Done', fn: () => g.setDialog(null) },
-    ];
-    sfx('select');
-    g.setDialog({ who: { id: 'guide', name: 'Notice board', kind: 'sign' }, title: page === 'arcana' ? 'Notice board: Arcana' : 'Notice board: Engineering', text, options: opts, sel: 0 });
-    g.log(`Notice board, ${page === 'arcana' ? 'Arcana' : 'Engineering'}: ${text}`, '#ffe9a8');
-  }
-
   interact() {
-    if (this.nearGuide()) return this.readGuide();
     const s = this.nearDoor();
     if (s) return this.tryEnter(s.id);
     const st = this.nearStation();
     if (st) return st.kind === 'bench' ? this.g.benchMenu() : this.g.brewMenu();
     const n = this.nearNpc();
     if (n) this.talk(n);
+  }
+
+  // The sergeant explains Arcana and Engineering, one page each.
+  sargeTalk(n, page = null) {
+    const g = this.g, key = n.portrait || `npc-${n.species}`;
+    const text = page ? SARGE.pages[page] : SARGE.hello;
+    const opts = ['arcana', 'engineering'].filter((p) => p !== page).map((p) => ({ label: p === 'arcana' ? 'Arcana?' : 'Engineering?', fn: () => this.sargeTalk(n, p) }));
+    opts.push({ label: 'Yes, Sergeant!', fn: () => { n.talking = false; g.setDialog(null); } });
+    sfx('select');
+    g.setDialog({ who: { id: key, name: n.name, kind: n.kind }, text, options: opts, sel: 0, speak: true });
   }
 
   lockedText(id) {
@@ -765,6 +745,7 @@ export class Sandbox {
     n.flip = this.player.x < n.x;
     let text;
     const opts = [];
+    if (n.id === SARGE.id) return this.sargeTalk(n);
     if (n.id === 'barty') {
       const open = canVisit('sh', g.run.cleared);
       text = open ? 'Back again? The shop is open. Scrap only, mind.' : 'Shop is shut until you clear the puzzle room and the second dungeon. Then we talk scrap.';
@@ -789,6 +770,11 @@ export class Sandbox {
     const p = this.player, rng = this.rng;
     for (const n of this.npcs) {
       n.bub && (n.bub.t -= dt) <= 0 && (n.bub = null);
+      // the sergeant calls out on her own clock: every 6-9 ticks
+      if (n.id === SARGE.id && !n.talking && (n.barkT -= dt) <= 0) {
+        n.bub = { text: rng.pick(n.barks), t: 2.4 };
+        n.barkT = (6 + rng.next() * 3) * 0.6;
+      }
       n.moving = false;
       const dp = Math.hypot(n.x - p.x, n.y - p.y);
       if (n.talking) { n.flip = p.x < n.x; continue; }
@@ -823,7 +809,7 @@ export class Sandbox {
     if ((this.barkIn -= dt) <= 0) {
       this.barkIn = 0.9 + rng.next() * 1.6;
       const cam = this.cam || { x: 0, y: 0, w: 400, h: 216 };
-      const seen = this.npcs.filter((n) => !n.bub && !n.talking && n.x > cam.x + 10 && n.x < cam.x + cam.w - 10 && n.y > cam.y + 40 && n.y < cam.y + cam.h - 20);
+      const seen = this.npcs.filter((n) => n.id !== SARGE.id && !n.bub && !n.talking && n.x > cam.x + 10 && n.x < cam.x + cam.w - 10 && n.y > cam.y + 40 && n.y < cam.y + cam.h - 20);
       if (seen.length && this.npcs.filter((n) => n.bub).length < 3) {
         const n = rng.pick(seen), pool = n.barks || BARKS[this.phase - 1];
         n.bub = { text: rng.pick(pool), t: 2.6 };
@@ -991,22 +977,16 @@ export class Sandbox {
     // signs over the stops, speech bubbles and prompts
     for (const s of Object.values(this.stops)) if (s.p) this.drawSign(ctx, s, ox, oy, W);
     for (const n of this.npcs) {
-      if (n.bub) this.bubble(ctx, n.bub.text, n.x + ox, n.y + oy - (n.human ? 32 : 30), '#1a1220', '#f4f0e6');
-      else if (!n.crowd && !n.talked && !n.caged && n.id !== 'barty') {
-        const bob = Math.round(Math.sin(t * 4) * 1.5);
-        drawText(ctx, '!', Math.round(n.x + ox - 1), Math.round(n.y + oy - 32 + bob), '#ffd23f');
+      if (n.bub) {
+        if (n.id === SARGE.id) this.bubble(ctx, n.bub.text, n.x + ox, n.y + oy - 34, '#1a1220', '#ffd23f');
+        else this.bubble(ctx, n.bub.text, n.x + ox, n.y + oy - (n.human ? 32 : 30), '#1a1220', '#f4f0e6');
       }
-    }
-    if (this.guide && !this.guide.read && !this.nearGuide()) {
-      const bob = Math.round(Math.sin(t * 4) * 2);
-      drawText(ctx, '!', Math.round(this.guide.x + ox - 1), Math.round(this.guide.y + oy - 54 + bob), '#ffd23f', 2);
     }
     for (const nt of this.notes) this.bubble(ctx, nt.text, nt.x + ox, nt.y + oy, nt.color === '#9cf0a0' ? '#1a3a1a' : '#3a1a1a', nt.color);
     if (!g.dialog) {
       const door = this.nearDoor(), st = door ? null : this.nearStation();
       const n = door || st ? null : this.nearNpc();
-      if (this.nearGuide()) this.bubble(ctx, 'E: READ', this.guide.x + ox, this.guide.y + oy - 52 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
-      else if (st) this.bubble(ctx, st.kind === 'bench' ? 'E: GUNSMITHING' : 'E: BREW', st.x + ox, st.y + oy - 34 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
+      if (st) this.bubble(ctx, st.kind === 'bench' ? 'E: GUNSMITHING' : 'E: BREW', st.x + ox, st.y + oy - 34 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
       if (door) {
         const ok = canVisit(door.id, run.cleared);
         if (ok) this.bubble(ctx, `E: GO IN`, door.door.x + ox, door.door.y + oy - 20 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
@@ -1100,13 +1080,6 @@ export class Sandbox {
     if (q.type === 'flag') { const wv = Math.sin(t * 6 + q.tx); for (let i = 0; i < 12; i++) R(x + 9 + i, y - 24 + Math.round(Math.sin(t * 6 + i * 0.5) * 1.5), 1, 8, i < 6 ? '#d0503a' : '#f2e2bc'); void wv; }
     if (q.type === 'fountain' || q.type === 'bigfountain') { const w = this.P.w2; R(x + d.w * 8 - 10 + fl(4) * 2, y + d.h * 8 + 4, 3, 1, w); R(x + d.w * 8 + 6 - fl(3) * 3, y + d.h * 8 + 10, 4, 1, w); }
     if (q.stop) this.drawStopLive(R, q, ox, oy);
-    if (q.type === 'guide') {
-      const c = this.g.ctx, bx = x + ox, by = y + d.oy + oy;
-      const line = (s, yy, col) => drawText(c, s, Math.round(bx + 24 - textWidth(s) / 2), Math.round(by + yy), col, 1, null);
-      line('READ ME', 5, '#c0302a');
-      line('ARCANA', 14, '#2a8a7a');
-      line('ENGINEERING', 21, '#b06a10');
-    }
   }
 
   // Door states: boarded up while locked, open when you can go in.
@@ -1163,6 +1136,13 @@ export class Sandbox {
     const img = n.moving ? frames.walk[Math.floor(n.anim * 8) % 2] : frames.idle;
     const bob = n.do === 'work' && !n.talking && Math.sin(this.t * 6 + n.bob) > 0.7 ? 1 : 0;
     R(n.x - 6, n.y - 1, 12, 3, 'rgba(0,0,0,0.22)');
+    if (n.id === SARGE.id) { // a slowly turning rainbow ring at her feet, so she's easy to spot
+      const cols = ['#e8403a', '#f08a2a', '#f2d23a', '#4ab84a', '#3a8ae0', '#8a4ac8'];
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2;
+        R(Math.round(n.x + Math.cos(a) * 12), Math.round(n.y + Math.sin(a) * 5), 2, 1, cols[Math.floor(i / 28 * 6 + this.t * 1.5) % 6]);
+      }
+    }
     this.g.sprite(img, Math.round(n.x - img.width / 2 + ox), Math.round(n.y - img.height + 1 + oy - bob), n.flip);
   }
 
