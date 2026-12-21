@@ -33,6 +33,7 @@ export function setViewWidth(w) {
 }
 // Locked chests (Kris): a combo of 3/4/5 numbers (1-3) for tiers 1/2/3,
 // 5 tries before the lock scrambles, and Engineering XP for opening one.
+export const EXIT_UNLOCK_XP = 2000; // Engineering XP for unlocking a dungeon's exit door (Kris)
 export const LOCK_CHANCE = 0.25; // share of plain chests that are locked
 export const LOCK_DIGITS = [0, 3, 4, 5];
 export const LOCK_XP = [0, 500, 1000, 2000];
@@ -407,6 +408,7 @@ export class Game {
     this.door = null;
     this.doorT = 0;
     this.doorHint = false;
+    this.lockedHint = false;
     this.boss = null;
     this.lvl = lvl;
     this.grid = lvl.tiles; // Uint8Array, changes as you dig and open gates
@@ -462,7 +464,7 @@ export class Game {
         }
         case 'key': this.keys.push({ x: px + 3, y: foot - 10, w: 11, h: 7, id: e.id, taken: false }); break;
         case 'flag': this.flags.push({ x: px + 4, y: foot - 20, w: 8, h: 20, up: false }); break;
-        case 'exit': this.door = { x: px, y: foot - 32, w: 16, h: 32 }; break;
+        case 'exit': this.door = { x: px, y: foot - 32, w: 16, h: 32, locked: !!lvl.exitKey }; break;
         case 'hostage': {
           const data = HOSTAGES[(n - 1) % HOSTAGES.length];
           const freed = run.companions.includes(data.id);
@@ -1687,7 +1689,8 @@ export class Game {
         this.keysHeld.add(k.id);
         this.run.score++;
         this.popup('Key found!', k.x + 5, k.y - 6, '#ffd23f');
-        this.log('You found a gate key. Somewhere an iron gate is waiting for it.', '#ffd23f');
+        if (this.lvl.exitKey && k.id === this.lvl.exitKey.id) this.log('You found the exit key. The exit door won\'t open without it.', '#ffd23f');
+        else this.log('You found a gate key. Somewhere an iron gate is waiting for it.', '#ffd23f');
         sfx('rare');
         this.changed();
       }
@@ -1734,7 +1737,24 @@ export class Game {
     if (this.nearHostage && input.hit('talk')) this.openDialog();
     // standing in the exit makes it grow; once it's full size you go through
     // (step out and it shrinks back)
-    if (this.door) {
+    if (this.door?.locked && overlap(p, this.door)) {
+      // the exit is locked (Kris): its key opens it, and unlocking it trains Engineering
+      const id = this.lvl.exitKey.id;
+      if (this.keysHeld.has(id)) {
+        this.door.locked = false;
+        this.openedGates.add(id);
+        this.popup(`Door unlocked! +${EXIT_UNLOCK_XP} XP`, this.door.x + 8, this.door.y - 16, '#9cf0a0');
+        this.log(`The key turns and the exit door unlocks. +${EXIT_UNLOCK_XP} Engineering XP.`, '#9cf0a0');
+        this.addXp('engineering', EXIT_UNLOCK_XP, true);
+        sfx('rare');
+        this.changed();
+      } else if (!this.lockedHint) {
+        this.lockedHint = true;
+        this.log('The exit door is locked. Its key is hidden somewhere in a side room (the compass marks it).', '#ff9a9a');
+        sfx('hit');
+      }
+    }
+    if (this.door && !this.door.locked) {
       const inDoor = overlap(p, this.door);
       if (inDoor && !this.doorHint) { this.doorHint = true; this.log('Stay in the doorway while it opens...', '#ffd23f'); }
       this.doorT = inDoor ? Math.min(DOOR_TIME, (this.doorT || 0) + dt) : Math.max(0, (this.doorT || 0) - dt * 2);
@@ -3063,7 +3083,14 @@ export class Game {
       box(1, 2, 14, 30);
       ctx.fillStyle = '#ffd23f';
       box(3, 6, 10, 26);
-      drawText(ctx, 'EXIT', d.x - 1, Math.round(by - 42 * k), '#ffd23f');
+      drawText(ctx, 'EXIT', d.x - 1, Math.round(by - 42 * k) - (d.locked ? 13 : 0), '#ffd23f');
+      if (d.locked) { // a big padlock on the locked exit
+        const lx = d.x + 3, ly = d.y + 21; // over the small (not yet opening) doorway
+        ctx.fillStyle = '#1a1220'; ctx.fillRect(lx - 1, ly - 5, 12, 15);
+        ctx.fillStyle = '#c9ced8'; ctx.fillRect(lx + 2, ly - 4, 6, 1); ctx.fillRect(lx + 2, ly - 4, 1, 4); ctx.fillRect(lx + 7, ly - 4, 1, 4);
+        ctx.fillStyle = '#8d96a8'; ctx.fillRect(lx, ly, 10, 9);
+        ctx.fillStyle = '#1a1220'; ctx.fillRect(lx + 4, ly + 3, 2, 4);
+      }
     }
     for (const f of this.flags) {
       if (!vis(f)) continue;

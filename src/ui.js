@@ -410,6 +410,7 @@ export class UI {
       };
       mark(lvl.exitCell, '#ffd23f');
       for (const gt of lvl.gates) if (!g.keysHeld.has(gt.id)) mark(gt.keyCell, '#ff9a2e');
+      if (lvl.exitKey && !g.keysHeld.has(lvl.exitKey.id)) mark(lvl.exitKey.keyCell, '#ff9a2e');
     }
     if (g.hasMap && g.hasCompass && lvl.adj) {
       // map + compass: a yellow dot on every doorway between two rooms

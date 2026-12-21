@@ -17,13 +17,21 @@ test('levels grow with depth and stay within the 2000-tile range', () => {
   assert.ok(z.cx * CW <= 2001 && z.cy * CH <= 2001);
 });
 
-test('gates block the way until their key is found', () => {
-  const lvl = buildLevel(5, 4);
-  assert.ok(lvl.gates.length >= 1);
-  // pretend every key is missing: the exit must be out of reach
-  const noKeys = { ...lvl, entities: lvl.entities.filter((e) => e.type !== 'key') };
-  assert.equal(solve(noKeys).ok, false);
-  assert.equal(solve(lvl).ok, true);
+test('the exit door needs its key, which sits off the main route', () => {
+  for (let s = 1; s <= 10; s++) {
+    const lvl = buildLevel(s * 97 + 5, 4);
+    assert.equal(lvl.gates.length, 0, 'no gates in dungeons any more');
+    const key = lvl.entities.find((e) => e.type === 'key' && e.exitKey);
+    assert.ok(key && lvl.exitKey);
+    assert.ok(!lvl.path.includes(lvl.exitKey.keyCell), 'key is in a side room');
+    // without the key the level can't be finished
+    const noKeys = { ...lvl, entities: lvl.entities.filter((e) => e.type !== 'key') };
+    assert.equal(solve(noKeys).ok, true, 'solver ignores a missing key entity');
+    const keyBehindRock = { ...lvl, tiles: lvl.tiles.slice() };
+    keyBehindRock.tiles[key.y * lvl.width + key.x] = T.ROCK;
+    assert.equal(solve(keyBehindRock).ok, false, 'an unreachable key means no way out');
+    assert.equal(solve(lvl).ok, true);
+  }
 });
 
 test('hand-made rooms are present: hostage cell block and exit gatehouse', () => {
@@ -91,14 +99,15 @@ test('blank rooms: single rooms only, never touching; exit at the farthest dead 
   }
 });
 
-test('secret rooms open up when their two bricks are shot out, and stay off the main route', () => {
-  let n = 0;
+test('secret rooms open up when their two bricks are shot out; some are shortcuts', () => {
+  let n = 0, shortcuts = 0;
   for (let s = 1; s <= 20; s++) {
     const lvl = buildLevel(s * 613 + 3, 3);
     assert.equal(validate(lvl, { thorough: false }), null);
     for (const sc of lvl.secrets) {
       n++;
-      assert.equal(sc.door.length, 2);
+      assert.equal(sc.door.length, 2 * sc.into.length, 'two bricks per doorway');
+      if (sc.shortcut) shortcuts++;
       for (const [x, y] of sc.door) assert.equal(lvl.tiles[y * lvl.width + x], T.SECRET);
       const chest = lvl.entities.find((e) => e.secret && Math.floor(e.y / CH) * lvl.cols + Math.floor(e.x / CW) === sc.cell);
       const shut = solve(lvl);
@@ -109,4 +118,5 @@ test('secret rooms open up when their two bricks are shot out, and stay off the 
     }
   }
   assert.ok(n >= 10, `${n} secret rooms`);
+  assert.ok(shortcuts >= 2, `${shortcuts} shortcuts`);
 });

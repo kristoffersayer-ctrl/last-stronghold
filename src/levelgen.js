@@ -6,8 +6,9 @@
 // any two rooms. Rock can't be dug, so the route from the start (0,0) to the
 // exit is the level's one and only solution, wherever the exit ends up.
 //
-// Passages can be open, plugged with dirt (dig through), vertical shafts with
-// ladders (climb), or locked gates whose key sits in a side branch. Side rooms
+// Passages can be open, plugged with dirt (dig through) or vertical shafts
+// with ladders (climb). The exit door is locked and its key sits in a side
+// branch. Some rooms are blank (solid), a few of them secret. Side rooms
 // hold chests, high ledges (easier for jumpers and climbers) and clay caches
 // (only diggers can break clay). Two rooms are hand-made and never change:
 // the hostage cell block and the exit gatehouse.
@@ -71,6 +72,7 @@ export const FIXED_ROOMS = { HOSTAGE_ROOM, GATEHOUSE };
 export const BLANK_SHARE = 0.2; // about this share of rooms is blank
 export const SECRET_CHANCE = 0.35; // a blank room next to 2+ rooms may be a secret room
 export const SECRET_HITS = 2; // shots to break one secret brick
+export const SHORTCUT_CHANCE = 0.6; // a secret room between two side rooms opens into both
 
 function pickBlanks(rng, cx, cy, start) {
   const N = cx * cy, blank = new Uint8Array(N);
@@ -175,34 +177,22 @@ export function buildLevel(seed, level, phase = 1) {
   for (let c = exit; c !== -1; c = parent[c]) path.unshift(c);
   const onPath = new Set(path);
 
-  // Locked gates along the main path, each with its key in a side branch.
-  const gateCount = Math.min(1 + Math.floor((level - 1) / 4), 3);
+  // The exit door is locked (Kris): its key sits in the side room farthest
+  // from the start (a dead end if possible). No more gates in dungeons.
   const gates = [];
   const used = new Set([start, exit]);
-  for (let g = 0; g < gateCount; g++) {
-    const j = Math.max(1, Math.floor(((g + 1) * (path.length - 1)) / (gateCount + 1)));
-    if (j >= path.length - 1 || gates.some((x) => x.j >= j)) continue;
-    gates.push({ id: gates.length, a: path[j], b: path[j + 1], j });
+  let keyCell = -1;
+  for (const leafOnly of [true, false]) {
+    for (let i = 0; i < dist.length; i++)
+      if (dist[i] > 0 && !onPath.has(i) && !used.has(i) && (!leafOnly || adj[i].length === 1) && (keyCell < 0 || dist[i] > dist[keyCell])) keyCell = i;
+    if (keyCell >= 0) break;
   }
-  for (let g = 0; g < gates.length; g++) {
-    const blocked = new Set(gates.slice(g).map((x) => edgeKey(x.a, x.b)));
-    const { dist: d } = walk(adj, start, blocked);
-    let best = -1;
-    for (let i = 0; i < d.length; i++)
-      if (d[i] > 0 && !onPath.has(i) && !used.has(i) && (best < 0 || d[i] > d[best])) best = i;
-    if (best < 0) {
-      gates.splice(g, gates.length - g); // no side branch left: drop this gate and later ones
-      break;
-    }
-    gates[g].keyCell = best;
-    used.add(best);
-  }
-  gates.forEach((g, i) => (g.id = i));
+  if (keyCell < 0) keyCell = path[Math.max(1, Math.floor(path.length / 2))] ?? start; // tiny level: on the way
+  used.add(keyCell);
   const gateEdges = new Map(gates.map((g) => [edgeKey(g.a, g.b), g]));
 
-  // Hostage room: a dead end off the main path, before the first gate if possible.
-  const firstBlock = gates.length ? new Set([edgeKey(gates[0].a, gates[0].b)]) : null;
-  const { dist: early } = walk(adj, start, firstBlock);
+  // Hostage room: a dead end off the main path, not too close to the start.
+  const early = dist;
   const leaves = [];
   for (let i = 0; i < adj.length; i++) if (adj[i].length === 1 && !onPath.has(i) && !used.has(i)) leaves.push(i);
   const earlyLeaves = leaves.filter((i) => early[i] >= 2);
@@ -345,9 +335,9 @@ export function buildLevel(seed, level, phase = 1) {
   const sx = (start % cx) * CW, sy = Math.floor(start / cx) * CH;
   stamp(exit, GATEHOUSE);
   if (hostageCell >= 0) stamp(hostageCell, HOSTAGE_ROOM);
-  for (const g of gates) {
-    const kx = (g.keyCell % cx) * CW, ky = Math.floor(g.keyCell / cx) * CH;
-    put('key', kx + 9, ky + CH - 1, { id: g.id });
+  {
+    const kx = (keyCell % cx) * CW, ky = Math.floor(keyCell / cx) * CH;
+    put('key', kx + 9, ky + CH - 1, { id: 0, exitKey: true });
   }
   for (const sp of specials) {
     const sx2 = (sp.cell % cx) * CW, sy2 = Math.floor(sp.cell / cx) * CH;
@@ -355,9 +345,9 @@ export function buildLevel(seed, level, phase = 1) {
   }
 
   // Secret rooms (Kris): a blank room next to two or more rooms may be
-  // hollowed out, with a doorway into one side-by-side neighbour sealed by two
-  // SECRET bricks that look a little off. Shoot them to get in. It's a dead
-  // end with a good chest, so the level still has one route.
+  // hollowed out, its doorway into a side-by-side neighbour sealed by two
+  // SECRET bricks that look a little off. Shoot them to get in. With rooms on
+  // both sides it can be a shortcut (Kris: fine, since the exit needs its key).
   const secretSide = new Set(); // "cell,dx": that room has a secret doorway on that side
   const secrets = [];
   for (let c = 0; c < adj.length; c++) {
@@ -365,16 +355,20 @@ export function buildLevel(seed, level, phase = 1) {
     const open = nbs(c).filter((k) => !blank[k]);
     const side = open.filter((k) => Math.floor(k / cx) === Math.floor(c / cx) && k !== exit && k !== hostageCell && !buildRooms.has(k) && groupOf[k] < 0);
     if (open.length < 2 || !side.length || !rng.chance(SECRET_CHANCE)) continue;
-    const nb = rng.pick(side), dx = nb > c ? 1 : -1;
+    // with rooms on both sides it is often a shortcut: sealed doorways into both
+    const both = side.length === 2 && rng.chance(SHORTCUT_CHANCE);
+    const into = both ? side : [rng.pick(side)];
     const x0 = (c % cx) * CW, y0 = Math.floor(c / cx) * CH;
     for (let y = y0 + 1; y < y0 + CH; y++) for (let x = x0 + 1; x < x0 + CW; x++) set(x, y, T.AIR);
-    const wx = dx > 0 ? x0 + CW : x0;
-    const door = [[wx, y0 + CH - 2], [wx, y0 + CH - 1]];
-    for (const [x, y] of door) set(x, y, T.SECRET);
+    const door = [];
+    for (const nb of into) {
+      const dx = nb > c ? 1 : -1, wx = dx > 0 ? x0 + CW : x0;
+      for (const y of [y0 + CH - 2, y0 + CH - 1]) { set(wx, y, T.SECRET); door.push([wx, y]); }
+      secretSide.add(`${nb},${-dx}`);
+    }
     blank[c] = 2; // 2 = secret room (carved), 1 = blank (solid)
-    secretSide.add(`${nb},${-dx}`);
-    secrets.push({ cell: c, from: nb, door });
-    put('chest', dx > 0 ? x0 + 3 : x0 + 8, y0 + CH - 1, { tier: 2, cache: true, secret: true });
+    secrets.push({ cell: c, from: into[0], into, door, shortcut: both });
+    put('chest', x0 + 6, y0 + CH - 1, { tier: 2, cache: true, secret: true });
   }
   // the rest of the blank rooms: solid fill in the background colour
   for (let c = 0; c < adj.length; c++) {
@@ -441,10 +435,9 @@ export function buildLevel(seed, level, phase = 1) {
     }
     if (deadEnd && !used.has(c) && rng.chance(0.6)) put('chest', x0 + 3, floor);
   }
-  // Checkpoint (Kris): on the main route, in the room just past the first
-  // gate, or halfway to the exit when there is no gate.
+  // Checkpoint (Kris): on the main route, about halfway to the exit.
   {
-    const j = gates.length ? Math.min(path.length - 2, gates[0].j + 1) : Math.floor(path.length / 2);
+    const j = Math.floor(path.length / 2);
     const order = [j, j + 1, j - 1, j + 2, j - 2].filter((k) => k > 0 && k < path.length - 1 && path[k] !== hostageCell);
     let placed = false;
     for (const k of order) {
@@ -464,7 +457,7 @@ export function buildLevel(seed, level, phase = 1) {
     seed, level, width: W, height: H, cols: cx, rows: cy, tiles, entities: clean,
     start: { x: sx + 3, y: sy + CH - 1 }, startCell: start, exitCell: exit, hostageCell,
     gates, gateCells, passages, path, adj, builds, crawlAir, groups: groups.map((g) => [...g]),
-    blank: [...blank.keys()].filter((i) => blank[i] === 1), secrets,
+    blank: [...blank.keys()].filter((i) => blank[i] === 1), secrets, exitKey: { id: 0, keyCell },
   };
 }
 
@@ -548,7 +541,8 @@ export function solve(lvl, extraSolid = null) {
   const W = lvl.width;
   for (;;) {
     const r = reach(lvl, open, extraSolid);
-    if (r.has(exit.y * W + exit.x)) return { ok: true, reach: r, open };
+    const exitKey = keys.find((k) => k.exitKey);
+    if (r.has(exit.y * W + exit.x) && (!exitKey || r.has(exitKey.y * W + exitKey.x))) return { ok: true, reach: r, open };
     let progressed = false;
     for (const k of keys)
       if (!open.has(k.id) && r.has(k.y * W + k.x)) {
