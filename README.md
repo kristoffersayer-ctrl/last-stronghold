@@ -6,7 +6,9 @@ The whole game is about 90 KB: plain JavaScript and a canvas, no engine, no buil
 
 ## Play
 
-Open `index.html` through any static web server:
+**Offline, no install:** double-click `FinalDawn-offline.html` (it's in the repo, so it's also in GitHub's Download ZIP). It is the whole game in one file and runs from disk in Chrome, Edge or Firefox. It's a snapshot: rebuild it with `npm run offline` after changes (needs Node; esbuild comes through npx). Saves in the offline file are kept apart from the online version.
+
+Or open `index.html` through any static web server:
 
 ```sh
 npm start          # python3 -m http.server 8000, then open http://localhost:8000
