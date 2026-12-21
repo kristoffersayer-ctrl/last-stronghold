@@ -33,10 +33,10 @@ export function setViewWidth(w) {
 }
 // Locked chests (Kris): a combo of 3/4/5 numbers (1-3) for tiers 1/2/3,
 // 5 tries before the lock scrambles, and Engineering XP for opening one.
-export const EXIT_UNLOCK_XP = 2000; // Engineering XP for unlocking a dungeon's exit door (Kris)
+export const EXIT_UNLOCK_XP = 1000; // Engineering XP for unlocking a dungeon's exit door (Kris)
 export const LOCK_CHANCE = 0.25; // share of plain chests that are locked
 export const LOCK_DIGITS = [0, 3, 4, 5];
-export const LOCK_XP = [0, 500, 1000, 2000];
+export const LOCK_XP = [0, 250, 500, 1000];
 export const LOCK_TRIES = 5;
 // Dialogue portrait for a combination lock: the chest with a big padlock.
 function lockPortrait(chest) {
