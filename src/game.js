@@ -54,6 +54,11 @@ const SECRET_DIG_ENG = 10; // Engineering needed to dig through secret bricks
 const DIRT_SHOTS = [6, 7]; // bullets to break a natural dirt tile (Kris)
 const CONCRETE_BLASTS = 3; // frag/rocket blasts to break a concrete tile (Kris) // seconds to break a concrete tile, before Engineering speeds it up
 const GRAV = 900;
+// m:ss (or m:ss.t with tenths) for the dungeon timer
+function clock(sec = 0, tenths = false) {
+  const t = Math.floor(sec * 10), m = Math.floor(t / 600), s = Math.floor(t / 10) % 60;
+  return `${m}:${String(s).padStart(2, '0')}${tenths ? '.' + (t % 10) : ''}`;
+}
 const WALL_SLIDE = 70; // top speed sliding down a wall (px/s)
 const WALL_KICK = 0.18; // seconds after a slide-jump before you can steer back toward the wall
 const AIR_STEALTH_TIME = 1.8; // 3 ticks off the ground in a row = 1 Stealth XP (Kris)
@@ -403,6 +408,7 @@ export class Game {
   startLevel(n, id, bossRoom = false) {
     // what the run looked like at the door, so "Exit level" can put it back
     if (!bossRoom) this.levelEntry = structuredClone({ ...this.run, inLevel: null });
+    if (!bossRoom) this.levelTime = 0; // the dungeon timer (a Gate level's boss fight counts toward it)
     this.inBoss = bossRoom;
     const run = this.run;
     const node = NODES[id] || NODES.d1;
@@ -738,6 +744,7 @@ export class Game {
 
   updatePlay(dt) {
     const p = this.player;
+    this.levelTime = (this.levelTime || 0) + dt; // only runs while you play: pauses, menus and dialogs stop it
     const dir = (input.down('right') ? 1 : 0) - (input.down('left') ? 1 : 0);
     const upHeld = input.down('up'), downHeld = input.down('down');
     const vy0 = p.vy, wasGround = p.onGround;
@@ -1825,8 +1832,9 @@ export class Game {
     if (through) {
       this.state = 'clear';
       this.timer = 0;
+      this.clearTime = this.levelTime || 0;
       sfx('door');
-      this.log(`${this.levelLabel} cleared. Enemies defeated: ${this.kills}. Score: ${this.run.score}.`, '#ffd23f');
+      this.log(`${this.levelLabel} cleared in ${clock(this.clearTime, true)}. Enemies defeated: ${this.kills}. Score: ${this.run.score}.`, '#ffd23f');
     }
   }
 
@@ -3582,6 +3590,8 @@ export class Game {
     const pos = `${this.levelLabel}  X ${c.x}  Y ${c.y}`;
     const sc = `SCORE ${run.score}`;
     drawText(ctx, sc, W / 2 - textWidth(sc) / 2, 4, '#ffd23f');
+    const tm = clock(this.levelTime);
+    drawText(ctx, tm, W / 2 - textWidth(tm) / 2, 16, '#ffffff');
     if (this.boss) {
       const bw = Math.min(200, W - 120), bx = Math.round(W / 2 - bw / 2);
       ctx.fillStyle = '#20121c';
@@ -3638,6 +3648,7 @@ export class Game {
     const run = this.run;
     const seen = this.visited.reduce((s, v) => s + v, 0);
     this.panel(`${this.levelLabel} cleared!`, [
+      `Clear time: ${clock(this.clearTime, true)}`,
       `Enemies: ${this.kills}   Loot: ${this.found}   Rooms: ${seen}/${this.visited.length}`,
       `Score: ${run.score}. Back to the map to pick your next stop.`,
       this.timer > 0.8 ? 'Press Enter or click' : '',
