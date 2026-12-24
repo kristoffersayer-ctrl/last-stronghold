@@ -31,13 +31,14 @@ export const HPX = 216;
 export function setViewWidth(w) {
   W = w;
 }
-// Locked chests (Kris): a combo of 3/4/5 numbers (1-3) for tiers 1/2/3,
+// Locked chests (Kris): a combo of 3/4/5 numbers (1-5, was 1-3) for tiers 1/2/3,
 // 5 tries before the lock scrambles, and Engineering XP for opening one.
 export const EXIT_UNLOCK_XP = 1000; // Engineering XP for unlocking a dungeon's exit door (Kris)
 export const LOCK_CHANCE = 0.25; // share of plain chests that are locked
 export const LOCK_DIGITS = [0, 3, 4, 5];
 export const LOCK_XP = [0, 250, 500, 1000];
 export const LOCK_TRIES = 5;
+export const LOCK_MAX = 5; // each number is 1 to LOCK_MAX (Kris)
 // Dialogue portrait for a combination lock: the chest with a big padlock.
 function lockPortrait(chest) {
   const c = document.createElement('canvas');
@@ -2927,7 +2928,7 @@ export class Game {
   // ---- combination locks
   newCombo(c) {
     const n = LOCK_DIGITS[c.lock];
-    c.combo = { code: Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 3)), guess: Array(n).fill(1), mark: Array(n).fill(null), tries: 0, sel: 0 };
+    c.combo = { code: Array.from({ length: n }, () => 1 + Math.floor(Math.random() * LOCK_MAX)), guess: Array(n).fill(1), mark: Array(n).fill(null), tries: 0, sel: 0 };
   }
 
   openLock(c) {
@@ -2942,7 +2943,7 @@ export class Game {
     this.setDialog({
       who: { id: 'lock', name: 'Locked chest', kind: 'lock' },
       title: `Locked chest, tier ${c.lock} (${k.code.length} numbers)`,
-      text: `${note}Each number is 1, 2 or 3. Up/down changes one, left/right picks one. Green is right, red is wrong. ${left} ${left === 1 ? 'try' : 'tries'} left before it scrambles.`,
+      text: `${note}Each number is 1 to ${LOCK_MAX}. Up/down changes one, left/right picks one. Green is right, red is wrong. ${left} ${left === 1 ? 'try' : 'tries'} left before it scrambles.`,
       lock: c, sel: 0,
       options: [{ label: 'Solve', fn: () => this.solveLock(c) }, { label: 'Leave', fn: () => this.setDialog(null) }],
     });
@@ -2953,7 +2954,7 @@ export class Game {
     if (!k || i < 0 || i >= k.guess.length) return;
     k.sel = i;
     if (k.mark[i] === true) { this.ui?.showDialog(this.dialog); return; } // right numbers stay put
-    if (d) { k.guess[i] = ((k.guess[i] - 1 + d + 3) % 3) + 1; k.mark[i] = null; sfx('select'); }
+    if (d) { k.guess[i] = ((k.guess[i] - 1 + d + LOCK_MAX) % LOCK_MAX) + 1; k.mark[i] = null; sfx('select'); }
     this.ui?.showDialog(this.dialog);
   }
 
