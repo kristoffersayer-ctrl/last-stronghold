@@ -3324,7 +3324,13 @@ export class Game {
         if (this.nearLock === c && !this.dialog) drawText(ctx, 'E: PICK LOCK', c.x - 14, c.y - 12, '#ffffff');
       }
     }
-    for (const k of this.keys) if (!k.taken && vis(k)) this.sprite(S.items.key, k.x, k.y + Math.sin(t * 4) * 2);
+    for (const k of this.keys) if (!k.taken && vis(k)) {
+      // a key buried in dirt shows faintly through it until it's dug out
+      const buried = this.solidAt(k.x + 5, k.y + 6);
+      if (buried) ctx.globalAlpha = 0.45;
+      this.sprite(S.items.key, k.x, k.y + (buried ? 0 : Math.sin(t * 4) * 2));
+      ctx.globalAlpha = 1;
+    }
     // wild ingredients, with a little glint so they catch the eye
     for (const f of this.forage) if (!f.taken && vis(f)) {
       this.sprite(S.ingr[f.id], f.x, f.y);

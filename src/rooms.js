@@ -3,13 +3,13 @@
 // level object the generator makes, so the game can play it the same way.
 //
 //   # rock   B brick   d dirt   c clay   = platform   H ladder   X metal block
-//   g gate   k gate key   C chest (good loot)   W chest with a random gun   P start   E exit door
+//   g gate   k gate key   q gate key buried in dirt   C chest (good loot)   W chest with a random gun   P start   E exit door
 //   G enemy   T turret   K the boss   . air
 // Entities stand in the tile they are drawn in (feet at its bottom).
 
 import { T, CW, CH } from './levelgen.js';
 
-const TILES = { '#': T.ROCK, B: T.BRICK, d: T.DIRT, c: T.CLAY, '=': T.PLAT, H: T.LADDER, X: T.BLOCK, g: T.GATE };
+const TILES = { '#': T.ROCK, B: T.BRICK, d: T.DIRT, q: T.DIRT, c: T.CLAY, '=': T.PLAT, H: T.LADDER, X: T.BLOCK, g: T.GATE };
 
 // Build the stairs: the exit sits on a shelf 8 tiles up. Dig the dirt,
 // then place it as steps (right click).
@@ -32,8 +32,9 @@ const STEPS = [
   '################################',
 ];
 
-// Bridge the gap: the key lies at the bottom of a pit too wide to jump.
-// Fetch it, take dirt from the pit, then build a way across to the gate.
+// Bridge the gap: the key is buried in the dirt at the bottom of a pit too
+// wide to jump (Kris: dig it out). Take that dirt, build a way across, then
+// get up to the gate, which only fills the top of the wall (jump or build).
 const BRIDGE = [
   '##########################################',
   '#.................................#......#',
@@ -43,15 +44,15 @@ const BRIDGE = [
   '#.................................#......#',
   '#.................................g......#',
   '#.................................g......#',
-  '#.................................g......#',
-  '#.................................g......#',
-  '#...P.............................g..C.E.#',
+  '#.................................#......#',
+  '#.................................#......#',
+  '#...P.............................#..C.E.#',
   '#############H..............##############',
   '#############H..............##############',
   '#############H..............##############',
   '#############H..............##############',
   '#############H........ddddd.##############',
-  '#############H.....k..ddddd.##############',
+  '#############H........ddqdd.##############',
   '##########################################',
 ];
 
@@ -103,9 +104,9 @@ const THRONE = [
 // Puzzle per phase. Later phases reuse the designs with enemies added.
 const PUZZLES = [
   { map: STEPS, name: 'Build the stairs', hint: 'The exit is on a high shelf. Dig the dirt, then right click to place it as steps.' },
-  { map: BRIDGE, name: 'Bridge the gap', hint: 'The key is down in the pit. Take dirt from the pit and build a way across.' },
+  { map: BRIDGE, name: 'Bridge the gap', hint: 'The key is buried in the dirt down in the pit. Dig it out, then build a way across and up to the gate.' },
   { map: TOWER, name: 'The high key', hint: 'The key sits on a high shelf. Build up to it, then take the ladder down to the gate.' },
-  { map: BRIDGE, name: 'Bridge the gap, guarded', hint: 'The key is down in the pit, and the guards are awake.', guards: [[8, 10], [30, 10], [17, 16]] },
+  { map: BRIDGE, name: 'Bridge the gap, guarded', hint: 'The key is buried in the pit, the gate is high, and the guards are awake.', guards: [[8, 10], [30, 10], [17, 16]] },
   { map: TOWER, name: 'The high key, guarded', hint: 'Build up to the key and fight your way to the gate.', guards: [[22, 11], [10, 18], [25, 18]] },
 ];
 
@@ -119,7 +120,7 @@ function build(rows, level, extra = []) {
       const ch = row[x] ?? '#';
       tiles[y * width + x] = TILES[ch] ?? T.AIR;
       if (ch === 'g') gateCells.push({ x, y, id: 0 });
-      else if (ch === 'k') { entities.push({ type: 'key', x, y, id: 0 }); keyAt = { x, y }; }
+      else if (ch === 'k' || ch === 'q') { entities.push({ type: 'key', x, y, id: 0 }); keyAt = { x, y }; }
       else if (ch === 'C') entities.push({ type: 'chest', x, y, tier: 2, cache: true });
       else if (ch === 'W') entities.push({ type: 'chest', x, y, tier: 2, gun: true }); // practice: a random gun
       else if (ch === 'P') { start = { x, y }; entities.push({ type: 'start', x, y }); }
