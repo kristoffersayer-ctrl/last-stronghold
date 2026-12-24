@@ -777,8 +777,10 @@ export class Game {
     }
     if (!stunned) {
       if (!this.run.noclip) this.updateDig(dt, dir, upHeld, downHeld);
-      if (input.hit('place')) this.placeDirt();
-      else if (input.down('place') && mouse.right) this.placeDirt(true);
+      // holding right click keeps placing, one block per tick (Kris)
+      p.placeCd = Math.max(0, (p.placeCd || 0) - dt);
+      if (input.hit('place')) { this.placeDirt(); p.placeCd = TICK; }
+      else if (input.down('place') && mouse.right && p.placeCd <= 0) { this.placeDirt(true); p.placeCd = TICK; }
       if (input.hit('fmj')) this.armFmj();
       // E throws (and still talks when you stand next to a hostage); G throws too
       if (input.hit('throw') || (input.hit('talk') && !this.nearHostage && !this.nearLock)) this.throwGrenade();
@@ -3325,11 +3327,8 @@ export class Game {
       }
     }
     for (const k of this.keys) if (!k.taken && vis(k)) {
-      // a key buried in dirt shows faintly through it until it's dug out
-      const buried = this.solidAt(k.x + 5, k.y + 6);
-      if (buried) ctx.globalAlpha = 0.45;
-      this.sprite(S.items.key, k.x, k.y + (buried ? 0 : Math.sin(t * 4) * 2));
-      ctx.globalAlpha = 1;
+      // a key buried in dirt stays hidden until it's dug out (Kris)
+      if (!this.solidAt(k.x + 5, k.y + 6)) this.sprite(S.items.key, k.x, k.y + Math.sin(t * 4) * 2);
     }
     // wild ingredients, with a little glint so they catch the eye
     for (const f of this.forage) if (!f.taken && vis(f)) {

@@ -21,7 +21,7 @@ test('puzzle rooms need placed dirt, and placed dirt solves them', () => {
   assert.ok(has(reach(l), l, at(l, 'key')), 'pit key reachable');
   place(l, [[17, 11], [21, 11], [25, 11]]);
   assert.equal(l.tiles[16 * l.width + 24], T.DIRT, 'key buried in dirt');
-  place(l, [[31, 10], [32, 10], [32, 9], [33, 10], [33, 9], [33, 8]]); // steps up to the high gate
+  place(l, [...stack(31, 10, 2), ...stack(32, 10, 4), ...stack(33, 10, 6)]); // stairs up to the high gate
   assert.ok(has(reach(l, new Set([0])), l, at(l, 'exit')), 'bridge');
   l = buildPuzzle(3, 3);
   assert.ok(has(reach(l, new Set([0])), l, at(l, 'exit')), 'tower exit once the gate is open');
