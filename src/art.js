@@ -722,6 +722,7 @@ export function drawArcana(ingredients, recipes) {
       case 'flower': R(3, 4, 1, 4, '#2f7a2e'); D(3, 2, 2, col); R(3, 2, 1, 1, '#ffd23f'); break;
       case 'root': R(2, 0, 3, 3, col); R(3, 3, 2, 2, col); R(4, 5, 1, 2, col); R(2, 5, 1, 2, col); R(5, 6, 1, 2, col); R(2, 1, 1, 1, '#8a6030'); break;
       case 'moss': D(4, 5, 3, '#2a6a4a'); R(1, 3, 2, 2, col); R(4, 2, 2, 2, col); R(5, 5, 2, 2, col); break;
+      case 'moonpetal': R(3, 5, 1, 3, '#5a8a6a'); R(3, 0, 2, 2, col); R(1, 2, 2, 2, col); R(5, 2, 2, 2, col); R(3, 4, 2, 1, col); R(3, 2, 2, 2, '#fff6b0'); R(0, 0, 1, 1, '#ffffff'); R(7, 5, 1, 1, '#ffffff'); break;
     }
     outline(c, x);
     ingr[ig.id] = c;

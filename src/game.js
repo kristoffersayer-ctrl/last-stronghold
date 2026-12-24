@@ -14,7 +14,7 @@ import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
   GUN_SLOTS, SLOT_CLASSES, SLOT_LABELS, slotOf, slotLabel, fixSlots, SCOPE_DAMAGE, GRIP_RATE, GRIP_SPREAD, BLUEPRINT_DROP,
 } from './loot.js';
-import { INGREDIENT, INGREDIENTS, RECIPE, RECIPES, ROOT_FROM_DIRT, CHEST_INGREDIENT, GATHER_XP, STACK, rollIngredient, stash, buffStats, canBrew, needsText } from './arcana.js';
+import { INGREDIENT, INGREDIENTS, RECIPE, RECIPES, ROOT_FROM_DIRT, CHEST_INGREDIENT, MOONPETAL_CHEST, GATHER_XP, STACK, rollIngredient, stash, buffStats, canBrew, needsText } from './arcana.js';
 import {
   makeCanvas, drawCritter, drawArcana, GEAR_FX, drawHuman, drawArmor, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
@@ -22,7 +22,7 @@ import { drawText, drawCentered, textWidth } from './font.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
-import { SKILLS, levelFor, startingXp, effects, XP_RATE, SKILL_XP, CONCRETE_ENG } from './skills.js';
+import { SKILLS, levelFor, startingXp, effects, XP_RATE, SKILL_XP, CONCRETE_ENG, XP_TABLE, MAX_LEVEL } from './skills.js';
 
 // The view is 216 game pixels tall (zoomed in so the animals read big);
 // its width follows the shape of the box it is shown in.
@@ -1020,6 +1020,74 @@ export class Game {
     }
     this.log(`Dev: ${slot} set to ${v}.`, '#7fd8ff');
     this.changed();
+  }
+
+  // Dev runs (Kris): set a skill straight to a level (Skills tab).
+  devSkill(id, lv) {
+    const run = this.run;
+    if (!run?.dev || !SKILLS.some((s) => s.id === id)) return;
+    lv = Math.max(1, Math.min(MAX_LEVEL, Math.round(lv)));
+    run.xp[id] = XP_TABLE[lv];
+    this.refreshSkills();
+    this.log(`Dev: ${id} set to level ${lv}.`, '#7fd8ff');
+    this.changed();
+  }
+
+  // Dev runs (Kris): give yourself anything (Pack tab > Give).
+  devGive(cat, v) {
+    const run = this.run, p = this.player || { x: 0, y: 0 };
+    if (!run?.dev) return;
+    let what = v;
+    if (cat === 'gun' && GUN[v]) {
+      if (!run.guns[v]) this.addGun(v);
+      run.ammo[v] = maxAmmo(v);
+      what = GUN[v].name;
+    } else if (cat === 'armor') {
+      if (v.startsWith('set:')) { const set = v.slice(4); for (const sl of SLOTS) run.worn[sl] = set; this.armorChanged(); what = `full ${SETS[set].name} set`; }
+      else { const [set, slot] = v.split('.'); this.takeArmor(set, slot, p.x + 5, p.y); what = pieceName(set, slot); }
+    } else if (cat === 'item' && ITEM[v]) {
+      this.takeItem(v, p.x + 5, p.y);
+      what = ITEM[v].name;
+    } else if (cat === 'util' && UTILITY[v]) {
+      run.utility[v] = this.utilMax;
+      run.util ||= v;
+      what = `${this.utilMax} ${UTILITY[v].name}`;
+    } else if (cat === 'ingr') {
+      for (const ig of INGREDIENTS) if (v === 'all' || v === ig.id) run.ingr[ig.id] = (run.ingr[ig.id] || 0) + 5;
+      what = v === 'all' ? '5 of every ingredient' : `5 ${INGREDIENT[v].name}`;
+    } else if (cat === 'brew' && RECIPE[v]) {
+      if (stash(run, v) < 0) return this.log('Dev: your Arcana slots are full.', '#7fd8ff');
+      what = RECIPE[v].name;
+    } else if (cat === 'blueprint' && GUN[v]) {
+      (run.blueprints ??= []).push(v);
+      what = `${GUN[v].name} blueprint`;
+    } else if (cat === 'supply') {
+      if (v === 'scrap100') run.scrap += 100;
+      else if (v === 'scrap1000') run.scrap += 1000;
+      else if (v === 'dirt') run.dirt = this.dirtMax;
+      else if (v === 'fmj') run.fmj = (run.fmj || 0) + 5;
+      else if (v === 'lives') run.lives += 3;
+      else if (v === 'heal' && this.player) this.player.hp = this.maxHp;
+      what = { scrap100: '100 scrap', scrap1000: '1000 scrap', dirt: 'a full dirt pouch', fmj: '5 FMJ rounds', lives: '3 lives', heal: 'full hearts' }[v] || v;
+    } else return;
+    this.log(`Dev: gave you ${what}.`, '#7fd8ff');
+    this.changed();
+  }
+
+  // What the gun does once your skills, gear, Items, potions and attachments
+  // are counted (the bottom-right gun box).
+  gunStats(id = this.run.gun) {
+    const run = this.run, w = GUN[id], st = run.guns[id] || {};
+    const mul = (this.fx?.damage ?? 1) * (this.gear?.dmg ?? 1) * (this.items?.damage ?? 1) * (st.scope ? SCOPE_DAMAGE : 1);
+    const delay = this.fireDelay(w), pellets = w.pellets || 1;
+    const burst = w.fire === 'burst' && run.fireMode === 'burst';
+    const perSec = burst ? 3 / (delay + w.burstGap * 2) : 1 / delay;
+    return {
+      dmg: w.dmg * mul, pellets, mul, perSec, dps: w.dmg * mul * pellets * perSec,
+      mag: st.mag ?? 0, magMax: magSize(run, id), ammo: run.infinite?.[id] ? Infinity : run.ammo[id] || 0, ammoMax: maxAmmo(id),
+      reload: w.reload * this.animal.rate, range: Math.round((w.speed * (w.life || (w.splash ? 2 : 0.9))) / TILE),
+      spread: Math.round(w.spread * (st.grip ? GRIP_SPREAD : 1) * 180 / Math.PI), mods: [st.ext && 'Extended mag', st.scope && 'Scope', st.grip && 'Grip'].filter(Boolean),
+    };
   }
 
   // Dev free-roam (P): fly through the walls inside the level, but never past its rock border.
@@ -2220,7 +2288,7 @@ export class Game {
     this.setDialog({
       who: { id: a.id, name: a.name }, title: `Brewing (Arcana ${lv})`,
       text: note || `You have ${have}.${next ? ` Next recipe at Arcana ${next.lvl}: ${next.name}.` : ''}`,
-      options: opts, sel: Math.min(this.dialog?.sel ?? 0, opts.length - 1),
+      options: opts, sel: Math.min(this.dialog?.sel ?? 0, opts.length - 1), compact: true,
     });
   }
 
@@ -2245,9 +2313,10 @@ export class Game {
     if (r.heal && !r.buff && p.hp >= this.maxHp) return this.popup('Hearts full', p.x + 5, p.y - 12, '#ff6b81');
     if (r.warp) {
       // teleport potions: to the key you still need, or to the exit door
-      const k = this.keys.find((q) => !q.taken), d = this.door;
-      const to = r.warp === 'key' ? k && { x: k.x, y: k.y + 10 } : d && { x: d.x + 3, y: d.y + 32 };
-      if (!to) return this.popup(r.warp === 'key' ? 'No key to find' : 'No exit yet', p.x + 5, p.y - 12, '#9a93a8');
+      // checkpoint draught: to the level's checkpoint flag (reached or not)
+      const k = this.keys.find((q) => !q.taken), d = this.door, f = this.flags[0];
+      const to = r.warp === 'key' ? k && { x: k.x, y: k.y + 10 } : r.warp === 'checkpoint' ? f && { x: f.x - 1, y: f.y + 20 } : d && { x: d.x + 3, y: d.y + 32 };
+      if (!to) return this.popup(r.warp === 'key' ? 'No key to find' : r.warp === 'checkpoint' ? 'No checkpoint here' : 'No exit yet', p.x + 5, p.y - 12, '#9a93a8');
       if (--s.n <= 0) run.arcana[i] = null;
       this.burst(p.x + 5, p.y + 6, r.color, 16, 90);
       if (p.duck) this.unduck(true);
@@ -2790,6 +2859,7 @@ export class Game {
       if (Math.random() < (c.cache ? UTIL_DROP.cache : UTIL_DROP.chest)) this.spawnPickup({ kind: 'util', type: rollUtility() }, c.x + 7, c.y);
       if (this.lvl.puzzle) for (let i = 0; i < 2; i++) this.spawnPickup({ kind: 'fmj', amount: 1 }, c.x + 7, c.y); // puzzle prize
       if (Math.random() < CHEST_INGREDIENT) this.spawnPickup({ kind: 'ingr', id: rollIngredient(this.run.phase), n: 1 + (Math.random() < 0.4 ? 1 : 0) }, c.x + 7, c.y);
+      if (Math.random() < (c.cache ? MOONPETAL_CHEST.cache : MOONPETAL_CHEST.chest)) this.spawnPickup({ kind: 'ingr', id: 'moonpetal', n: 1 }, c.x + 7, c.y);
       if (Math.random() < (c.cache ? BLUEPRINT_DROP.cache : BLUEPRINT_DROP.chest)) this.spawnPickup({ kind: 'blueprint', gun: rollGun({ level: this.run.level, luck: this.luck }) }, c.x + 7, c.y);
     }
   }
@@ -3594,6 +3664,12 @@ export class Game {
       x += 20;
     }
     if (this.keysHeld.size > this.openedGates.size) { ctx.drawImage(S.items.key, x, 15); x += 14; }
+    const hq = this.hostage?.quest;
+    if (hq && this.hostage.state === 'caged' && hq.got > 0) { // troop job progress (was in the status box)
+      const jt = `JOB ${hq.got}/${hq.need}`;
+      drawText(ctx, jt, x, 16, '#9cf0a0');
+      x += textWidth(jt) + 8;
+    }
     for (const b of run.buffs) { // potions running, with seconds left
       ctx.drawImage(S.brew[b.id], x, 13);
       drawText(ctx, `${Math.ceil(b.t)}`, x + 12, 16, RECIPE[b.id].color);
@@ -3835,6 +3911,12 @@ export class Game {
     drawText(ctx, PHASES[run.phase - 1].sub, 6, 12, '#e8e0d0');
     const sc = `SCORE ${run.score}`;
     drawText(ctx, sc, W - 6 - textWidth(sc), 4, '#ffd23f');
+    // lives and scrap (moved here from the old status box)
+    const lt = `x${run.lives}`, st = String(run.scrap), mx = Math.round(W / 2 - (12 + textWidth(lt) + 14 + 12 + textWidth(st)) / 2);
+    ctx.drawImage(this.sprites.items.heart, mx, 7);
+    drawText(ctx, lt, mx + 11, 8, '#ffffff');
+    ctx.drawImage(this.sprites.items.scrap, mx + 11 + textWidth(lt) + 14, 7);
+    drawText(ctx, st, mx + 11 + textWidth(lt) + 26, 8, '#c9ced8');
     for (let i = 0; i < PHASE_COUNT; i++) {
       ctx.fillStyle = i < run.phase - 1 ? '#5ad24a' : i === run.phase - 1 ? '#ffd23f' : '#4a2f48';
       ctx.fillRect(W - 6 - (PHASE_COUNT - i) * 8, 13, 6, 5);

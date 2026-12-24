@@ -43,8 +43,13 @@ export function drawSkillIcons() {
   return out;
 }
 
-// Pack-grid icons for supplies with no sprite of their own: dirt clod, FMJ round, blueprint.
+// Pack-grid icons for supplies with no sprite of their own: scrap cog, dirt clod, FMJ round, blueprint.
 const SUPPLY = {
+  scrap(R) {
+    R(3, 1, 4, 8, '#c9ced8'); R(1, 3, 8, 4, '#c9ced8'); R(2, 2, 6, 6, '#c9ced8'); // cog body
+    R(4, 0, 2, 1, '#c9ced8'); R(4, 9, 2, 1, '#c9ced8'); R(0, 4, 1, 2, '#c9ced8'); R(9, 4, 1, 2, '#c9ced8'); // teeth
+    R(3, 3, 4, 4, '#8d96a8'); R(4, 4, 2, 2, '#2b2e36'); R(3, 2, 3, 1, '#f2f4f8');
+  },
   dirt(R) {
     R(2, 2, 6, 1, '#b07a48'); R(1, 3, 8, 5, '#8a5a30'); R(2, 8, 6, 1, '#6a4020');
     R(2, 3, 2, 1, '#c8925a'); R(5, 5, 1, 1, '#5a3418'); R(3, 6, 1, 1, '#5a3418'); R(7, 4, 1, 1, '#6a4020');

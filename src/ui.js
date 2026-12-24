@@ -1,9 +1,9 @@
 // The panels around the game screen: game log / dialogue box (bottom left),
 // tabbed side panel (inventory, equipment, skills, settings) and a status box.
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
-import { ITEM } from './items.js';
-import { INGREDIENTS, RECIPE } from './arcana.js';
-import { GUNS, GUN, CLASSES, SLOT_CLASSES, SLOT_LABELS, slotOf, maxAmmo, magSize, dps, extCost } from './loot.js';
+import { ITEM, ITEMS } from './items.js';
+import { INGREDIENTS, RECIPE, RECIPES } from './arcana.js';
+import { GUNS, GUN, CLASSES, SLOT_CLASSES, SLOT_LABELS, slotOf, maxAmmo, magSize, dps, extCost, shortName } from './loot.js';
 import { phaseName } from './theme.js';
 import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } from './armor.js';
 import { TILE, CW, CH } from './levelgen.js';
@@ -157,6 +157,7 @@ export class UI {
     }
     const h = d.who || this.g.hostage.data;
     el.hidden = false;
+    el.classList.toggle('compact', !!d.compact);
     this.logEl.hidden = true;
     const k = d.lock?.combo;
     const dials = k ? `<div class="lock">${k.guess.map((g, i) => `<div class="dial${i === k.sel ? ' sel' : ''}${k.mark[i] === true ? ' ok' : k.mark[i] === false ? ' bad' : ''}"><button data-lk="${i}" data-d="1" aria-label="Up">&#9650;</button><b>${g}</b><button data-lk="${i}" data-d="-1" aria-label="Down">&#9660;</button></div>`).join('')}</div>` : '';
@@ -184,6 +185,9 @@ export class UI {
     if (act === 'utilnext') g.nextUtility();
     if (act === 'devpick') this.devPick = i && i !== this.devPick ? i : null;
     if (act === 'devset') { const [slot, v] = i.split('|'); g.devSet(slot, v); }
+    if (act === 'devgivecat') this.devGive = i === this.devGive ? null : i;
+    if (act === 'devgive') { const [cat, v] = i.split('|'); g.devGive(cat, v); }
+    if (act === 'devlvl') { const [id, v] = i.split('|'); const cur = g.lv?.[id] ?? 1; g.devSkill(id, v === 'max' ? MAX_LEVEL : v === 'min' ? 1 : cur + +v); }
     if (act === 'look') { setLook(i); this.mapDirty = true; }
     if (act === 'quit') {
       if (this.confirmQuit) { g.state = 'title'; g.setDialog(null); this.confirmQuit = false; this.log('You retreat to the title screen.'); }
@@ -264,6 +268,7 @@ export class UI {
     }).join('');
     const cur = GUN[run.gun], cst = run.guns[run.gun];
     const cells = [
+      { img: this.supplyUrls.scrap, n: run.scrap, c: '#c9ced8', t: `Scrap ${run.scrap}`, d: 'What everything costs: the shop, hostage trades and ransoms, and the workbench in camp.' },
       { img: this.supplyUrls.dirt, n: `${run.dirt}`, t: `Dirt pouch ${run.dirt}/${g.dirtMax}`, d: 'Right click places a block next to you; hold F and right click to place it farther away. Dig dirt to fill it.' },
       { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press X to load one: your next shot goes through dirt and clay.', dim: !run.fmj },
       ...UTIL_IDS.map((id) => ({ img: this.utilUrls[id], n: run.utility?.[id] || 0, act: 'util', i: id, on: id === run.util && run.utility?.[id] > 0, dim: !run.utility?.[id], c: UTILITY[id].color,
@@ -284,7 +289,24 @@ export class UI {
       <p class="inv-now"><b style="color:${cur.color}">${esc(cur.name)}</b><span>${cst.mag}/${magSize(run, cur.id)} · ${run.infinite?.[cur.id] ? '∞' : `${run.ammo[cur.id] || 0} left`}</span></p>
       <p class="kh">Brews <span>1-4 to use <button data-act="brew" title="Brew potions and food (Z)">Brew (Z)</button></span></p><div class="inv-bar">${arc}</div>
       <p class="kh">Inventory <span>${n} thing${n === 1 ? '' : 's'}</span></p><div class="inv-grid kbox">${grid}</div>
-      <div class="inv-info kbox">${this.packInfo()}</div>`;
+      <div class="inv-info kbox">${this.packInfo()}</div>${run.dev ? this.devGivePicker() : ''}`;
+  }
+
+  // Dev runs (Kris): give yourself anything. Pick a kind, then click what you want.
+  devGivePicker() {
+    const cat = this.devGive, g = this.g;
+    const cats = [['gun', 'Guns'], ['armor', 'Armour'], ['item', 'Items'], ['util', 'Grenades'], ['ingr', 'Ingredients'], ['brew', 'Brews'], ['blueprint', 'Blueprints'], ['supply', 'Supplies']];
+    const head = `<p class="label">Dev: give</p><div class="devpick">${cats.map(([v, l]) => `<button data-act="devgivecat" data-i="${v}" class="${v === cat ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    if (!cat) return head;
+    let opts = [];
+    if (cat === 'gun' || cat === 'blueprint') opts = GUNS.map((w) => [w.id, w.name]);
+    else if (cat === 'armor') opts = [...SET_IDS.map((id) => ['set:' + id, `Wear full ${SETS[id].name}`]), ...SET_IDS.flatMap((id) => SLOTS.map((sl) => [`${id}.${sl}`, pieceName(id, sl)]))];
+    else if (cat === 'item') opts = ITEMS.map((it) => [it.id, it.name]);
+    else if (cat === 'util') opts = UTIL_IDS.map((id) => [id, `${UTILITY[id].name} x${g.utilMax}`]);
+    else if (cat === 'ingr') opts = [['all', 'All +5'], ...INGREDIENTS.map((ig) => [ig.id, `${ig.name} +5`])];
+    else if (cat === 'brew') opts = RECIPES.map((r) => [r.id, r.name]);
+    else opts = [['scrap100', '+100 scrap'], ['scrap1000', '+1000 scrap'], ['dirt', 'Fill dirt pouch'], ['fmj', '+5 FMJ'], ['lives', '+3 lives'], ['heal', 'Full hearts']];
+    return head + `<div class="devpick">${opts.map(([v, l]) => `<button data-act="devgive" data-i="${cat}|${v}">${esc(l)}</button>`).join('')}</div>`;
   }
 
   packInfo() {
@@ -385,6 +407,7 @@ export class UI {
         <div class="bar"><i style="width:${sel.pct}%;background:${s.color}"></i></div>
         <p class="sk-xp"><span>${sel.xp.toLocaleString()} XP</span><span>${sel.lv >= MAX_LEVEL ? 'Maxed' : `${sel.toNext.toLocaleString()} to ${sel.lv + 1}`}</span></p>
         <p class="small">${esc(s.does)}</p>
+        ${run?.dev ? `<div class="devpick sk-dev"><span class="small" style="align-self:center;color:#7fd8ff">Dev</span>${[['min', '1'], ['-5', '-5'], ['-1', '-1'], ['1', '+1'], ['5', '+5'], ['max', String(MAX_LEVEL)]].map(([v, l]) => `<button data-act="devlvl" data-i="${s.id}|${v}">${l}</button>`).join('')}</div>` : ''}
         <p class="sk-sub">How to train</p><ul class="sk-train">${s.train.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
     const band = run && run.companions.length
       ? run.companions.map((id) => { const h = HOSTAGES.find((x) => x.id === id); return `<li><img src="${this.portraits[id]}" alt="">${esc(h.name)} the ${esc(h.kind)}</li>`; }).join('')
@@ -416,16 +439,23 @@ export class UI {
   status() {
     const g = this.g, run = g.run;
     if (!run || g.state === 'title' || g.state === 'select') return '<p class="muted wide">Choose an animal to begin.</p>';
-    const a = ANIMALS[run.animal];
-    const max = g.fx ? g.fx.hearts : 3;
-    const hp = g.player ? Math.max(0, g.player.hp) : max;
-    const keys = g.keysHeld ? g.keysHeld.size - g.openedGates.size : 0;
-    const h = g.hostage;
-    const job = h && h.quest && h.state === 'caged' ? `<p>Job: ${h.quest.got}/${h.quest.need} troops</p>` : '';
-    return `<img class="portrait" src="${this.portraits[a.id]}" alt="">
-      <div><p class="wname">${esc(g.levelLabel || '')} <span class="muted small">${phaseName(run.phase || 1)}</span></p>
-      <p><span class="hearts">${'♥'.repeat(Math.floor(hp))}${hp % 1 ? '<span style="opacity:.55">♥</span>' : ''}<span class="muted">${'♥'.repeat(Math.max(0, max - Math.ceil(hp)))}</span></span> · Lives ${run.lives}</p>
-      <p class="small"><span style="color:#ffd23f">Score ${run.score ?? 0}</span> · Scrap ${run.scrap}${keys > 0 ? ' · Key ×' + keys : ''}${g.hasMap ? ' · <span style="color:#7fd8ff">Map</span>' : ''}${g.hasCompass ? ' · <span style="color:#ffd23f">Compass</span>' : ''}</p>${job}</div>`;
+    // the gun in your hands (Kris): what it really does with your bonuses
+    const w = GUN[run.gun], st = g.gunStats();
+    const fire = w.fire === 'burst' ? (run.fireMode === 'burst' ? 'burst' : 'semi') + ' (V)' : w.fire === 'auto' ? 'full-auto' : 'semi-auto';
+    const n1 = (v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1).replace(/\.0$/, ''));
+    const bonus = Math.round((st.mul - 1) * 100);
+    const row = (k, v, t = '') => `<span class="gk"${t ? ` title="${esc(t)}"` : ''}>${k}</span><span class="gv">${v}</span>`;
+    return `<p class="ghead wide"><img class="gicon" src="${this.gunUrls[w.id]}" alt=""><b style="color:${w.color}">${esc(shortName(w.id))}</b><span class="small muted">${SLOT_LABELS[SLOT_CLASSES[slotOf(w.id)]]} · ${fire}</span></p>
+      <div class="gstats wide">
+        ${row('Damage', `${n1(st.dmg)}${st.pellets > 1 ? ` x${st.pellets}` : ''}${bonus ? ` <small class="${bonus > 0 ? 'up' : 'down'}">${bonus > 0 ? '+' : ''}${bonus}%</small>` : ''}`, 'Per hit, with your Attack, gear, Items, potions and scope counted. Head x2, legs x0.6.')}
+        ${row('Fire rate', `${n1(st.perSec)}/s`)}
+        ${row('DPS', n1(st.dps), 'Damage per second if every shot lands')}
+        ${row('Mag', `${st.mag}/${st.magMax}`)}
+        ${row('Ammo', st.ammo === Infinity ? '∞' : `${st.ammo}/${st.ammoMax}`)}
+        ${row('Reload', `${n1(st.reload)} s`)}
+        ${row('Range', `${st.range} tiles`)}
+        ${row('Spread', st.spread ? `±${st.spread}°` : 'none')}
+      </div>${st.mods.length || w.pierce || w.splash ? `<p class="small wide gmods">${[...st.mods, w.pierce && 'Pierces', w.splash && 'Splash damage'].filter(Boolean).join(' · ')}</p>` : ''}`;
   }
 
   // Minimap of explored rooms. Drawn only when you enter a new room.

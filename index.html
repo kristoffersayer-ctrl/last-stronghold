@@ -95,6 +95,11 @@ td+td{text-align:end;color:var(--gold)}
 #dialog{position:absolute;inset:0;display:grid;grid-template-columns:72px 1fr;gap:10px;padding:8px 10px;overflow:auto}
 #dialog[hidden],#log[hidden]{display:none}
 #dialog .who{color:var(--gold);font-weight:600}
+#dialog.compact p{font-size:13px;margin:2px 0}
+#dialog.compact ol{gap:3px}
+#dialog.compact button{font-size:12px;padding:2px 6px;min-height:0}
+.sk-dev{margin:4px 0}
+.sk-dev button{min-height:20px;padding:1px 6px;font-size:12px}
 #dialog ol{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px}
 #dialog button.on{border-color:var(--gold);color:var(--gold)}
 #dialog .lockrow{display:flex;align-items:center;gap:16px;margin-top:4px}
@@ -114,6 +119,15 @@ td+td{text-align:end;color:var(--gold)}
 #status .wname{font-size:14px}
 .wide{grid-column:1/-1}
 #status .portrait{width:40px}
+#status .ghead{display:flex;align-items:center;gap:6px;margin:0;white-space:nowrap;overflow:hidden}
+#status .ghead b{font-size:14px;font-weight:600}
+#status .gicon{width:32px;height:16px;object-fit:contain;image-rendering:pixelated}
+#status .gstats{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:1px 8px;font-size:12px;margin-top:2px}
+#status .gk{color:var(--mute)}
+#status .gv{color:#fff;white-space:nowrap}
+#status .gv small.up{color:#9cf0a0}
+#status .gv small.down{color:#ff6b81}
+#status .gmods{color:#ffd23f;margin:0}
 .hearts{color:#ff4057}
 #minimap{flex:1;min-height:36px;width:100%;image-rendering:pixelated;border:1px solid var(--edge);display:block;cursor:crosshair}
 #minimap[hidden]{display:none}
@@ -214,30 +228,30 @@ button.gr-set{cursor:pointer;background:var(--well)}button.gr-set:hover{outline:
 <script type="importmap">{
  "imports": {
   "./src/animals.js": "./src/animals.js?v=c571e414",
-  "./src/arcana.js": "./src/arcana.js?v=7b278d7f",
+  "./src/arcana.js": "./src/arcana.js?v=bfc290c0",
   "./src/armor.js": "./src/armor.js?v=9ab1dbeb",
-  "./src/art.js": "./src/art.js?v=4483cce2",
+  "./src/art.js": "./src/art.js?v=2bab04eb",
   "./src/enemies.js": "./src/enemies.js?v=0db15029",
   "./src/font.js": "./src/font.js?v=ad3d3803",
-  "./src/game.js": "./src/game.js?v=6519ba4f",
+  "./src/game.js": "./src/game.js?v=3b87c711",
   "./src/input.js": "./src/input.js?v=3699e53e",
   "./src/intro.js": "./src/intro.js?v=55645fc6",
   "./src/itemicons.js": "./src/itemicons.js?v=f2a66cdb",
   "./src/items.js": "./src/items.js?v=9cabd964",
-  "./src/levelgen.js": "./src/levelgen.js?v=b8f1d83b",
+  "./src/levelgen.js": "./src/levelgen.js?v=8da84f55",
   "./src/loot.js": "./src/loot.js?v=e253d256",
   "./src/main.js": "./src/main.js?v=019f11f8",
-  "./src/npcs.js": "./src/npcs.js?v=d0390caf",
+  "./src/npcs.js": "./src/npcs.js?v=47596943",
   "./src/prices.js": "./src/prices.js?v=b714b533",
   "./src/rng.js": "./src/rng.js?v=837b9d86",
   "./src/rooms.js": "./src/rooms.js?v=e3d8ce6f",
   "./src/sandbox.js": "./src/sandbox.js?v=64a43574",
   "./src/sfx.js": "./src/sfx.js?v=94a67bb7",
-  "./src/skillicons.js": "./src/skillicons.js?v=cc7991ac",
+  "./src/skillicons.js": "./src/skillicons.js?v=6c530d9a",
   "./src/skills.js": "./src/skills.js?v=0d39dc7f",
   "./src/tabicons.js": "./src/tabicons.js?v=9f3c6060",
   "./src/theme.js": "./src/theme.js?v=2657ad62",
-  "./src/ui.js": "./src/ui.js?v=5165ca9b",
+  "./src/ui.js": "./src/ui.js?v=0a47ee28",
   "./src/utility.js": "./src/utility.js?v=7d7689ce",
   "./src/worldmap.js": "./src/worldmap.js?v=723a12ae"
  }

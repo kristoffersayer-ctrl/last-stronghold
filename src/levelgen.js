@@ -177,15 +177,24 @@ export function buildLevel(seed, level, phase = 1) {
   for (let c = exit; c !== -1; c = parent[c]) path.unshift(c);
   const onPath = new Set(path);
 
-  // The exit door is locked (Kris): its key sits in the side room farthest
-  // from the start (a dead end if possible). No more gates in dungeons.
+  // The exit door is locked (Kris): its key sits in a side room (a dead end if
+  // possible) on the opposite side of the start from the exit, so finding it
+  // means exploring the other half of the dungeon. Farthest such room wins.
+  // No more gates in dungeons.
   const gates = [];
   const used = new Set([start, exit]);
+  const scx = start % cx, scy = Math.floor(start / cx), ex = exit % cx - scx, ey = Math.floor(exit / cx) - scy;
+  const away = (i) => { const kx = i % cx - scx, ky = Math.floor(i / cx) - scy, n = Math.hypot(kx, ky) * Math.hypot(ex, ey); return n ? (kx * ex + ky * ey) / n : 1; };
   let keyCell = -1;
   for (const leafOnly of [true, false]) {
-    for (let i = 0; i < dist.length; i++)
-      if (dist[i] > 0 && !onPath.has(i) && !used.has(i) && (!leafOnly || adj[i].length === 1) && (keyCell < 0 || dist[i] > dist[keyCell])) keyCell = i;
-    if (keyCell >= 0) break;
+    const side = [];
+    for (let i = 0; i < dist.length; i++) if (dist[i] > 0 && !onPath.has(i) && !used.has(i) && (!leafOnly || adj[i].length === 1)) side.push(i);
+    if (!side.length) continue;
+    const opposite = side.filter((i) => away(i) < -0.1);
+    const pool = opposite.length ? opposite : side;
+    // opposite rooms: the farthest; otherwise the one pointing most away
+    keyCell = pool.reduce((b, i) => (opposite.length ? dist[i] > dist[b] : away(i) < away(b) - 1e-9 || (Math.abs(away(i) - away(b)) < 1e-9 && dist[i] > dist[b])) ? i : b);
+    break;
   }
   if (keyCell < 0) keyCell = path[Math.max(1, Math.floor(path.length / 2))] ?? start; // tiny level: on the way
   used.add(keyCell);
