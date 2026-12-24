@@ -17,12 +17,12 @@ export const MAX_LEVEL = 30; // was 50 (Kris)
 // XP multiplier on every action (was 2; Kris found that far too fast).
 export const XP_RATE = 0.4;
 // Extra multiplier for single skills, on top of XP_RATE (Kris: Engineering x3).
-// Arcana x4: brewing about 100 potions, spread evenly over the 8 recipes
-// (and gathering what they need), takes you from the starting 5 to 30.
 // Concrete (Castle and Dungeon caches only) needs this much Engineering.
 export const CONCRETE_ENG = 20;
 
-export const SKILL_XP = { engineering: 3, arcana: 4 };
+// Rebalanced 2026-12-24 so end-of-run levels come out even: agility x1.75,
+// stealth x5, arcana x2.5 (was x4).
+export const SKILL_XP = { engineering: 3, arcana: 2.5, agility: 1.75, stealth: 5 };
 
 // Total XP needed to reach each level (OSRS formula).
 export const XP_TABLE = [0, 0];

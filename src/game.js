@@ -33,11 +33,15 @@ export function setViewWidth(w) {
 }
 // Locked chests (Kris): a combo of 3/4/5 numbers (1-5, was 1-3) for tiers 1/2/3,
 // 5 tries before the lock scrambles, and Engineering XP for opening one.
-export const EXIT_UNLOCK_XP = 1000; // Engineering XP for unlocking a dungeon's exit door (Kris)
+export const EXIT_UNLOCK_XP = 100; // Engineering XP for unlocking a dungeon's exit door (Kris)
 export const LOCK_CHANCE = 0.25; // share of plain chests that are locked
 export const LOCK_DIGITS = [0, 3, 4, 5];
-export const LOCK_XP = [0, 250, 500, 1000];
+export const LOCK_XP = [0, 20, 40, 80];
 export const LOCK_TRIES = 5;
+// XP balance (2026-12-24): even end-of-run levels across skills
+export const ATTACK_PER_DMG = 1.2; // Attack XP per damage point dealt (was 4)
+export const LANDED_DEF_XP = 1.5; // Defense XP per shot that lands (was 3)
+export const CHEST_ENG_XP = 4; // Engineering XP for opening a chest (was 10)
 export const LOCK_MAX = 5; // each number is 1 to LOCK_MAX (Kris)
 // Dialogue portrait for a combination lock: the chest with a big padlock.
 function lockPortrait(chest) {
@@ -2125,7 +2129,7 @@ export class Game {
       this.popup('Sneak attack', e.x + 5, e.y - 10, '#c46bff');
     }
     if (isGuard) e.alerted = true;
-    this.addXp('attack', Math.min(dmg, e.hp) * 4);
+    this.addXp('attack', Math.min(dmg, e.hp) * ATTACK_PER_DMG);
     e.hp -= dmg;
     e.flash = 0.08;
     sfx('hit');
@@ -2619,7 +2623,7 @@ export class Game {
             // humans' heads poke a few pixels above their hitbox, so the hit area starts higher
             if (!dead && !b.hit.has(e) && b.x > e.x - 2 && b.x < e.x + e.w + 2 && b.y > e.y - (isGuard ? 4 : 2) && b.y < e.y + e.h + 2) {
               b.hit.add(e);
-              if (e.hp > 0) this.addXp('defense', 3); // landed shots train Defense too (Kris)
+              if (e.hp > 0) this.addXp('defense', LANDED_DEF_XP); // landed shots train Defense too (Kris)
               if (b.splash) dead = true;
               else {
                 let dmg = b.dmg;
@@ -2826,7 +2830,7 @@ export class Game {
   openChest(c) {
     c.open = true;
     sfx('open');
-    this.addXp('engineering', 10);
+    this.addXp('engineering', CHEST_ENG_XP);
     if (c.special) this.run.score++;
     if (c.special === 'golden') {
       // golden chest: one random Item for the rest of the run
