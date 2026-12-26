@@ -115,6 +115,8 @@ export class UI {
       this.packHover = el ? { t: el.dataset.t, d: el.dataset.d } : null;
       info.innerHTML = this.packInfo();
     });
+    this.setupTips();
+    this.setupBrewDrag();
     // scrolling over the gun slots cycles through your guns
     let wheelAt = 0;
     this.bodyEl.addEventListener('wheel', (e) => {
@@ -197,6 +199,90 @@ export class UI {
     this.dirty = true;
   }
 
+  // Pop-out tooltips (Kris): hovering anything in the side panel or the gun
+  // box shows its name and what it does in a small box by the pointer. Uses
+  // data-t / data-d, or a plain title (moved into the tooltip so the
+  // browser's own slow tooltip doesn't show as well).
+  setupTips() {
+    const tip = document.createElement('div');
+    tip.className = 'tip';
+    tip.hidden = true;
+    document.body.appendChild(tip);
+    this.tipEl = tip;
+    const show = (e) => {
+      if (this.drag) return;
+      let el = e.target.closest?.('[data-t],[title],[data-tip]');
+      if (el && el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title'); }
+      if (!el || !(el.dataset.t || el.dataset.tip)) { tip.hidden = true; return; }
+      const t = el.dataset.t || '', d = el.dataset.t ? el.dataset.d || '' : el.dataset.tip;
+      tip.innerHTML = (t ? `<b>${esc(t)}</b>` : '') + (d ? `<span>${esc(d)}</span>` : '');
+      tip.hidden = false;
+      this.placeTip(e);
+    };
+    for (const root of [this.bodyEl, this.statusEl]) {
+      root.addEventListener('mouseover', show);
+      root.addEventListener('mousemove', (e) => !tip.hidden && this.placeTip(e));
+      root.addEventListener('mouseleave', () => { tip.hidden = true; });
+    }
+  }
+
+  placeTip(e) {
+    const tip = this.tipEl, w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = e.clientX - w - 14, y = e.clientY + 14; // left of the pointer: the panel sits at the right edge
+    if (x < 4) x = e.clientX + 14;
+    if (y + h > innerHeight - 4) y = e.clientY - h - 10;
+    tip.style.left = `${Math.max(4, x)}px`;
+    tip.style.top = `${Math.max(4, y)}px`;
+  }
+
+  // Drag a brew (Kris): onto another brew slot to swap them, onto the game
+  // screen to throw it away. A plain click still drinks it.
+  setupBrewDrag() {
+    const g = this.g;
+    this.bodyEl.addEventListener('dragstart', (e) => { if (e.target.closest?.('.inv-s.brew')) e.preventDefault(); }); // no native image drag
+    this.bodyEl.addEventListener('pointerdown', (e) => {
+      const src = e.target.closest('.inv-s.brew');
+      if (!src || e.button !== 0) return;
+      this.drag = { i: +src.dataset.slot, x: e.clientX, y: e.clientY, on: false, img: src.querySelector('img')?.src };
+    });
+    document.addEventListener('pointermove', (e) => {
+      const d = this.drag;
+      if (!d) return;
+      if (!d.on && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) {
+        d.on = true;
+        this.tipEl.hidden = true;
+        d.ghost = document.createElement('div');
+        d.ghost.className = 'drag-ghost';
+        d.ghost.innerHTML = `<img src="${d.img}" alt=""><span></span>`;
+        document.body.appendChild(d.ghost);
+        document.body.classList.add('dragging');
+      }
+      if (!d.on) return;
+      d.ghost.style.left = `${e.clientX - 14}px`;
+      d.ghost.style.top = `${e.clientY - 14}px`;
+      const over = document.elementFromPoint(e.clientX, e.clientY);
+      const slot = over?.closest('[data-slot]'), screen = over?.closest('#play');
+      for (const el of this.bodyEl.querySelectorAll('[data-slot]')) el.classList.toggle('drop', el === slot && +el.dataset.slot !== d.i);
+      d.ghost.classList.toggle('bin', !!screen);
+      d.ghost.querySelector('span').textContent = screen ? 'Throw away' : '';
+    });
+    document.addEventListener('pointerup', (e) => {
+      const d = this.drag;
+      this.drag = null;
+      if (!d?.on) return;
+      d.ghost.remove();
+      document.body.classList.remove('dragging');
+      this.eatClick = true; // the click that follows a drag doesn't drink the brew
+      setTimeout(() => { this.eatClick = false; }, 0);
+      const over = document.elementFromPoint(e.clientX, e.clientY);
+      const slot = over?.closest('[data-slot]');
+      if (slot) g.swapBrews(d.i, +slot.dataset.slot);
+      else if (over?.closest('#play')) g.discardBrew(d.i);
+      this.dirty = true;
+    });
+    this.bodyEl.addEventListener('click', (e) => { if (this.eatClick) { e.stopImmediatePropagation(); e.preventDefault(); this.eatClick = false; } }, true);
+  }
+
   // Called every frame; re-renders only when something changed.
   update() {
     const g = this.g;
@@ -209,8 +295,9 @@ export class UI {
       this.lastCell = g.cell;
       this.drawMap();
     }
-    if (!this.dirty) return;
+    if (!this.dirty || this.drag?.on) return;
     this.dirty = false;
+    if (this.tipEl) this.tipEl.hidden = true; // what it pointed at is about to be replaced
     for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === this.tab);
     // on the animal picker the panel explains the highlighted animal (Options still works)
     this.bodyEl.innerHTML = g.state === 'select' && this.tab !== 'settings' ? this.animalGuide() : this[this.tab]();
@@ -264,8 +351,8 @@ export class UI {
     const arc = (run.arcana || []).map((a, i) => {
       const r = a && RECIPE[a.id];
       return r
-        ? `<button class="inv-s" data-act="arc" data-i="${i}" style="--c:${r.color}" ${attr(r.name, `${r.text}. Press ${i + 1} or click to use. ${a.n} left.`)}><img src="${this.brewUrls[r.id]}" alt=""><small>${i + 1}</small><b>${a.n}</b></button>`
-        : `<span class="inv-s empty" ${attr('Empty brew slot', 'Potions and food you brew go here.')}><small>${i + 1}</small></span>`;
+        ? `<button class="inv-s brew" data-act="arc" data-i="${i}" data-slot="${i}" style="--c:${r.color}" ${attr(r.name, `${r.text}. Press ${i + 1} or click to use. ${a.n} left. Drag it to another slot to swap, or onto the game screen to throw it away.`)}><img src="${this.brewUrls[r.id]}" alt=""><small>${i + 1}</small><b>${a.n}</b></button>`
+        : `<span class="inv-s empty" data-slot="${i}" ${attr('Empty brew slot', 'Potions and food you brew go here. Drag a brew here to move it.')}><small>${i + 1}</small></span>`;
     }).join('');
     const cur = GUN[run.gun], cst = run.guns[run.gun];
     const cells = [
@@ -276,7 +363,10 @@ export class UI {
         t: UTILITY[id].name, d: `E throws, T switches.${id === run.util ? ' Ready to throw.' : run.utility?.[id] ? ' Click to get it ready.' : ' None left.'}` })),
       ...(run.blueprints || []).map((id) => ({ img: this.supplyUrls.blueprint, t: `${GUN[id].name} blueprint`, d: 'Build it at the workbench in the sandbox camp (Engineering).' })),
       ...(run.spareArmor || []).map((a, k) => ({ img: this.armorUrls[a.set + a.slot], act: 'wear', i: k, c: SETS[a.set].color, t: pieceName(a.set, a.slot), d: `Spare ${SETS[a.set].name} armour. Click to wear it.` })),
-      ...INGREDIENTS.filter((ig) => run.ingr?.[ig.id]).map((ig) => ({ img: this.ingrUrls[ig.id], n: run.ingr[ig.id], t: ig.name, d: 'Arcana ingredient. Brew with Z, or at the cauldron in camp.' })),
+      ...INGREDIENTS.filter((ig) => run.ingr?.[ig.id]).map((ig) => {
+        const uses = RECIPES.filter((r) => r.needs[ig.id]).map((r) => r.name);
+        return { img: this.ingrUrls[ig.id], n: run.ingr[ig.id], t: ig.name, d: `Arcana ingredient${ig.rare ? ' (rare)' : ''}.${uses.length ? ` Used in: ${uses.join(', ')}.` : ''} Brew with Z, or at the cauldron in camp.` };
+      }),
       ...(run.items || []).map((id) => ITEM[id]).filter(Boolean).map((it) => ({ img: this.itemUrls[it.id], c: it.color, t: it.name, d: `${it.text}. Golden chest item: lasts the whole run.` })),
     ];
     const n = cells.length;

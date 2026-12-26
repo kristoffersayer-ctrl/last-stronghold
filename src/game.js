@@ -2726,6 +2726,25 @@ export class Game {
     this.brewMenu(`You made a ${r.name} (${r.text.toLowerCase()}). It's in slot ${slot + 5}.`);
   }
 
+  // Pack tab (Kris): drag a brew onto another slot to swap them (or move it
+  // into an empty one), or onto the game screen to throw it away.
+  swapBrews(a, b) {
+    const arc = this.run?.arcana;
+    if (!arc || a === b || !arc[a] || a < 0 || b < 0 || a >= arc.length || b >= arc.length) return;
+    [arc[a], arc[b]] = [arc[b], arc[a]];
+    sfx('select');
+    this.changed();
+  }
+
+  discardBrew(i) {
+    const arc = this.run?.arcana, s = arc?.[i];
+    if (!s) return;
+    arc[i] = null;
+    this.log(`You pour out ${s.n} ${RECIPE[s.id].name}${s.n === 1 ? '' : 's'}. Slot ${i + 1} is free.`, '#9a93a8');
+    sfx('hurt');
+    this.changed();
+  }
+
   // Keys 1-4 (or a click in the Pack tab): eat or drink what's in that Arcana slot.
   useArcana(i) {
     const run = this.run, s = run.arcana?.[i];
