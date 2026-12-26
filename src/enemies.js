@@ -69,7 +69,7 @@ export const ENEMIES = {
     look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#2a3a6a', shirtHi: '#3a4e8a', pants: '#1a2248', hat: 'helmet', hatColor: '#8d96a8', extra: 'shield', gun: 'shotgun' },
   },
   marshal: {
-    name: 'The Lord Marshal', tier: 4, role: 'heavy', hp: 180, speed: 14, chase: 14, range: 400, sight: 4,
+    name: 'The Lord Marshal', tier: 4, role: 'heavy', hp: 120, speed: 14, chase: 14, range: 400, sight: 4,
     cd: 1.35, burst: 1, dmg: 1, shot: 'boss', w: 20, h: 34, boss: true, scale: 1.6,
     fight: { fan: [7, 9], lobs: [3, 4], lob: 'shell', minions: ['riot', 'agent'], cd: [1.45, 0.95] },
     // Hit and run (Kris): drops from the ceiling on a rope, shoots (SMG or
