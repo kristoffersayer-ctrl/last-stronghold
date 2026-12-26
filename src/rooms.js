@@ -126,6 +126,27 @@ const THRONE = [
   '############################################',
 ];
 
+// The Market Warden (Kris): no platforms to camp on and no dais, just open
+// floor for his truck to ram across.
+const WARDEN_ROOM = [
+  '############################################',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..P................................K......#',
+  '############################################',
+  '############################################',
+];
+
 // Puzzle per phase. Later phases reuse the designs with enemies added.
 const PUZZLES = [
   { map: STEPS, name: 'Build the stairs', hint: 'The exit is on a high shelf. Dig the dirt, then right click to place it as steps.' },
@@ -170,8 +191,8 @@ export function buildPuzzle(phase, level) {
   return { ...build(pz.map, level, pz.guards), puzzle: pz };
 }
 
-export function buildBossRoom(level) {
-  return { ...build(THRONE, level), boss: true };
+export function buildBossRoom(level, phase = 1) {
+  return { ...build(phase === 2 ? WARDEN_ROOM : THRONE, level), boss: true };
 }
 export const buildThrone = buildBossRoom;
 
@@ -206,4 +227,4 @@ export function buildPractice() {
   return { ...build(PRACTICE, 1), practice: true };
 }
 
-export const ROOM_MAPS = { STEPS, BRIDGE, TOWER, THRONE, PRACTICE };
+export const ROOM_MAPS = { STEPS, BRIDGE, TOWER, THRONE, WARDEN_ROOM, PRACTICE };

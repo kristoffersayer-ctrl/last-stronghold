@@ -42,6 +42,8 @@ export const LOCK_TRIES = 5;
 export const ATTACK_PER_DMG = 1.2; // Attack XP per damage point dealt (was 4)
 export const LANDED_DEF_XP = 1.5; // Defense XP per shot that lands (was 3)
 export const CHEST_ENG_XP = 4; // Engineering XP for opening a chest (was 10)
+// The Market Warden's truck (phase 2 boss): size, ram speed and damage.
+export const TRUCK = { w: 46, h: 26, drive: 40, ram: 250, rev: 0.9, ramDmg: 1.5 };
 export const LOCK_MAX = 5; // each number is 1 to LOCK_MAX (Kris)
 // Dialogue portrait for a combination lock: the chest with a big padlock.
 function lockPortrait(chest) {
@@ -420,7 +422,7 @@ export class Game {
     run.level = n;
     this.setTheme(run.phase, node.step || 2);
     const bossType = PHASE_BOSS[run.phase - 1];
-    const lvl = id === 'practice' ? buildPractice() : bossRoom ? buildBossRoom(n) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : generateLevel((run.seed + n * 7919) >>> 0, n, { phase: run.phase });
+    const lvl = id === 'practice' ? buildPractice() : bossRoom ? buildBossRoom(n, run.phase) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : generateLevel((run.seed + n * 7919) >>> 0, n, { phase: run.phase });
     if (bossRoom) this.theme.light = Math.min(this.theme.light, 0.45); // boss rooms are lit up for the fight
     this.levelLabel = id === 'practice' ? 'Practice' : bossRoom ? (run.phase === PHASE_COUNT ? 'The Deep Cell' : 'Boss room') : nodeTitle(run.phase, id);
     this.door = null;
@@ -471,6 +473,7 @@ export class Game {
         case 'boss': {
           const d = ENEMIES[bossType];
           this.boss = { type: bossType, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp: d.hp, maxHp: d.hp, cd: 2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true, pattern: 0 };
+          if (d.truck) Object.assign(this.boss, { mode: 'truck', w: TRUCK.w, h: TRUCK.h, x: px + 8 - TRUCK.w / 2, y: foot - TRUCK.h, act: 'drive', actT: 1.5 });
           this.guards.push(this.boss);
           break;
         }
@@ -580,6 +583,33 @@ export class Game {
 
   solidAt(px, py) {
     return this.solid(Math.floor(px / TILE), Math.floor(py / TILE));
+  }
+
+  // The Market Warden's truck: a little market pickup with him standing in
+  // the back, shaking while it revs.
+  drawTruck(e) {
+    const ctx = this.ctx, S = this.sprites, t = this.t;
+    const shake = e.act === 'rev' ? Math.round(Math.sin(t * 60)) : 0;
+    const x = Math.round(e.x) + shake, y = Math.round(e.y), w = e.w, h = e.h, fwd = e.dir > 0;
+    // the Warden stands in the bed, upper body showing
+    const img = S.humans[e.type][e.aim > 0 ? 2 : 0], sc = 1.2;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x - 20, y - 40, w + 40, 46); ctx.clip();
+    this.sprite(img, x + (fwd ? 14 : w - 14) - (img.width * sc) / 2, y + 22 - img.height * sc, !fwd, sc);
+    ctx.restore();
+    if (e.flash > 0) ctx.globalAlpha = 0.5;
+    const R = (rx, ry, rw, rh, c) => { ctx.fillStyle = c; ctx.fillRect(fwd ? x + rx : x + w - rx - rw, y + ry, rw, rh); };
+    R(0, 8, w, 11, '#b8402a'); // body
+    R(0, 8, w, 2, '#d8603a');
+    R(26, -2, 16, 11, '#b8402a'); // cab
+    R(29, 0, 10, 6, '#9fd0e8'); // window
+    R(29, 0, 3, 6, '#d8f0ff');
+    R(w - 3, 11, 3, 3, '#ffe08a'); // headlight
+    R(0, 10, 2, 4, '#ff4057'); // tail light
+    R(2, 17, w - 4, 2, '#5a2a1a');
+    for (const wx of [5, w - 16]) { R(wx, 17, 11, 9, '#20121c'); R(wx + 3, 20, 5, 3, '#8d96a8'); }
+    R(12, 10, 12, 5, '#ffd23f'); // "MARKET" plate
+    ctx.globalAlpha = 1;
   }
 
   // Lava: slow churning orange with a bright crust on top (no flashing).
@@ -1959,6 +1989,7 @@ export class Game {
     for (const e of this.guards) {
       if (!near(e) && !e.d.boss && !e.minion) continue; // far-away humans sleep
       const d = e.d;
+      if (d.truck) { this.updateWarden(e, dt); continue; }
       if (e.stun > 0) {
         // stunned by a grenade: frozen in place for a moment
         e.stun -= dt;
@@ -2035,6 +2066,100 @@ export class Game {
         }
       }
     }
+  }
+
+  // The Market Warden (phase 2 boss, Kris). Phase 1: on his truck he idles
+  // along shooting at you, revs (a clear warning), then rams across the room
+  // until he hits a wall. At half health the truck is wrecked: on foot he
+  // walks you down with a shotgun that hits hard up close and barely reaches
+  // far, and calls in help now and then.
+  updateWarden(e, dt) {
+    const p = this.player, f = e.d.fight;
+    e.flash -= dt; e.aim -= dt;
+    e.vy = Math.min(MAXFALL, e.vy + GRAV * dt);
+    const ex = e.x + e.w / 2, dx = p.x + 5 - ex, dy = p.y + p.h - (e.y + e.h);
+    if (e.mode === 'truck' && e.hp <= e.maxHp / 2) {
+      // the truck is wrecked: he climbs out
+      const foot = e.y + e.h;
+      this.burst(ex, e.y + 10, '#8a8f99', 30, 160);
+      this.burst(ex, e.y + 10, '#ff8a2a', 18, 120);
+      this.shake = 0.5;
+      sfx('hit');
+      Object.assign(e, { mode: 'foot', w: e.d.w, h: e.d.h, x: ex - e.d.w / 2, y: foot - e.d.h, vx: 0, vy: -200, cd: 1.4, act: 'walk', actT: 0, helpT: 5 });
+      this.popup('The truck is wrecked!', ex, e.y - 14, '#ffd23f');
+      this.log(`${e.d.name}'s truck is wrecked! He jumps out with his shotgun.`, '#ff6b81');
+    }
+    e.actT -= dt;
+    if (e.mode === 'truck') {
+      if (e.act === 'drive') {
+        // roll slowly toward you and shoot short bursts
+        e.dir = Math.sign(dx) || e.dir;
+        e.vx = Math.abs(dx) > 70 ? e.dir * TRUCK.drive : 0;
+        e.cd -= dt;
+        if (e.cd <= 0) {
+          const gx = ex, gy = e.y + 2, a = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
+          for (let i = -1; i <= 1; i++) this.bullets.push({ x: gx, y: gy, vx: Math.cos(a + i * 0.12) * 180, vy: Math.sin(a + i * 0.12) * 180, friendly: false, t: 2.2, dmg: 0.5 });
+          e.aim = 0.25;
+          sfx('enemyShoot');
+          e.cd = 1.3;
+        }
+        if (e.actT <= 0) { e.act = 'rev'; e.actT = TRUCK.rev; e.vx = 0; e.dir = Math.sign(dx) || e.dir; this.popup('VROOM!', ex, e.y - 12, '#ff6b81'); sfx('enemyShoot'); }
+      } else if (e.act === 'rev') {
+        // the warning: the truck shakes and smokes before it charges
+        e.vx = 0;
+        if (Math.random() < 0.5) this.particles.push({ x: e.dir > 0 ? e.x - 2 : e.x + e.w + 2, y: e.y + e.h - 6, vx: -e.dir * 40, vy: -20, t: 0.4, color: '#8a8f99' });
+        if (e.actT <= 0) { e.act = 'ram'; e.actT = 3; }
+      } else if (e.act === 'ram') {
+        e.vx = e.dir * TRUCK.ram;
+        if (Math.random() < 0.6) this.particles.push({ x: e.dir > 0 ? e.x : e.x + e.w, y: e.y + e.h - 2, vx: -e.dir * 60, vy: -30, t: 0.3, color: this.theme.dirt });
+        if (e.hitWall || e.actT <= 0) {
+          this.shake = 0.3;
+          sfx('hit');
+          this.burst(e.dir > 0 ? e.x + e.w : e.x, e.y + e.h / 2, '#c9ced8', 10, 90);
+          e.act = 'drive'; e.actT = 2.2 + Math.random() * 1.2; e.vx = 0; e.cd = 0.8;
+        }
+      }
+      this.moveBody(e, dt);
+      if (overlap(p, e)) {
+        const ramming = e.act === 'ram', fresh = p.inv <= 0 && !this.run.god;
+        this.hurt(ramming ? TRUCK.ramDmg : 0.5);
+        if (ramming && fresh) { p.vx = e.dir * 260; p.vy = -220; } // thrown along by the bumper
+      }
+      return;
+    }
+    // on foot: walk you down, shotgun blast when you're close
+    e.dir = Math.sign(dx) || e.dir;
+    const dist = Math.hypot(dx, dy);
+    e.vx = Math.abs(dx) > 36 ? e.dir * 46 : 0;
+    e.cd -= dt;
+    if (e.cd <= 0 && dist < 130) {
+      const gx = ex + e.dir * 12, gy = e.y + 12, a = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
+      // one blast hurts once (you blink after a hit), so the damage depends on the range
+      const dmg = dist < 55 ? 2.5 : dist < 95 ? 1.5 : 0.75;
+      for (let i = 0; i < 7; i++) {
+        const sa = a + (i - 3) * 0.09 + rnd(-0.03, 0.03), sp = rnd(240, 280);
+        this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: 0.42, dmg });
+      }
+      this.burst(gx, gy, '#ffd23f', 5, 60);
+      e.aim = 0.3;
+      this.shake = 0.12;
+      sfx('enemyShoot');
+      e.shots = (e.shots || 0) + 1;
+      e.cd = e.shots % 2 ? 0.9 : 1.8; // two blasts, then a pump-and-reload pause
+    } else if (e.cd <= 0) e.cd = 0.2;
+    e.helpT -= dt;
+    if (e.helpT <= 0) {
+      e.helpT = 9 + Math.random() * 3;
+      const minions = this.guards.filter((m) => m.minion).length;
+      for (let i = 0; i < 2 && minions + i < 3; i++) {
+        const type = f.minions[i], d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (this.run.level - 1));
+        const mx = Math.max(TILE * 2, Math.min(this.worldW - TILE * 3, ex + (i ? 90 : -90)));
+        this.guards.push({ type, d, minion: true, x: mx, y: e.y - 10, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp, maxHp: hp, cd: 1.2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true });
+      }
+      this.popup('Help!', ex, e.y - 14, '#ff6b81');
+    }
+    this.moveBody(e, dt);
+    if (overlap(p, e)) this.hurt(1);
   }
 
   // Drop a dirt block on the floor tile in front (toward the player) to hide behind.
@@ -3401,6 +3526,7 @@ export class Game {
     }
     for (const e of this.guards) {
       if (!vis(e)) continue;
+      if (e.mode === 'truck') { this.drawTruck(e); continue; }
       const fr = e.aim > 0 ? 2 : Math.abs(e.vx) > 1 ? Math.floor(t * 6) % 2 : 0;
       const img = S.humans[e.type][fr], sc = e.d.scale || 1;
       if (e.flash > 0) ctx.globalAlpha = 0.5;
