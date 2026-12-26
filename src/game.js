@@ -47,6 +47,9 @@ export const CHEST_ENG_XP = 4; // Engineering XP for opening a chest (was 10)
 export const TRUCK = { w: 46, h: 26, drive: 40, ram: 250, rev: 0.9, ramDmg: 1.5, armor: 0.65 };
 // The Warden on foot (Kris: more dangerous): walk speed, blast reach and damage by range.
 export const WARDEN_FOOT = { walk: 62, reach: 150, pelletLife: 0.5, dmg: [3, 2, 1], cd: [0.75, 1.4], charge: 210 };
+// The Lord Marshal (phase 4 boss, Kris): times in ticks (0.6 s). Rope drop =
+// down + hang + up (5.5 ticks), sneak = 3 ticks; 1 in 3 retreats lead to a sneak.
+export const MARSHAL = { down: 1, hang: 3.5, up: 1, sneak: 3, gap: [1, 1.7], sneakChance: 1 / 3, drop: [5, 6], sniperDmg: 1.5, sniperSpeed: 720, sneakTaken: 2 };
 // The Captain of the Guard (phase 3 boss, Kris: highly agile and quick).
 export const CAPTAIN = { run: 115, leap: 340, dash: 280, dodge: 0.55, helpEvery: [18, 24], helpMax: 2 };
 export const LOCK_MAX = 5; // each number is 1 to LOCK_MAX (Kris)
@@ -1018,7 +1021,10 @@ export class Game {
       else if (this.solidAt(g.x, ny)) { g.vy *= -0.35; g.vx *= 0.75; }
       else g.y = ny;
       g.fuse -= dt;
-      const touch = this.guards.some((e) => g.x > e.x - 2 && g.x < e.x + e.w + 2 && g.y > e.y - 4 && g.y < e.y + e.h);
+      const p = this.player;
+      const touch = g.enemy
+        ? g.x > p.x - 2 && g.x < p.x + p.w + 2 && g.y > p.y - 4 && g.y < p.y + p.h // the Marshal's grenades go off on you
+        : this.guards.some((e) => g.x > e.x - 2 && g.x < e.x + e.w + 2 && g.y > e.y - 4 && g.y < e.y + e.h);
       if (g.fuse <= 0 || touch) {
         this.grenades.splice(i, 1);
         this.detonate(g);
@@ -1046,7 +1052,7 @@ export class Game {
     let cx = Math.floor(g.x / TILE), cy = Math.floor(g.y / TILE);
     if (this.solid(cx, cy)) cy -= 1; // wedged in a block: go off just above it
     const tiles = blastArea(cx, cy, u.rx, u.ry, (x, y) => this.solid(x, y));
-    const cloud = { type: g.type, tiles, set: new Set(tiles.map(([x, y]) => y * this.lvl.width + x)), t: u.linger || (g.type === 'frag' ? 0.35 : 0.5), max: u.linger || (g.type === 'frag' ? 0.35 : 0.5), tick: TICK };
+    const cloud = { type: g.type, enemy: g.enemy, tiles, set: new Set(tiles.map(([x, y]) => y * this.lvl.width + x)), t: u.linger || (g.type === 'frag' ? 0.35 : 0.5), max: u.linger || (g.type === 'frag' ? 0.35 : 0.5), tick: TICK };
     this.clouds.push(cloud);
     if (g.type === 'frag') {
       this.burst(g.x, g.y, '#ffb030', 22, 160);
@@ -1082,7 +1088,7 @@ export class Game {
     };
     for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
       for (const e of [...list]) {
-        if (!inside(e)) continue;
+        if (!inside(e) || (c.enemy && e.d?.boss)) continue; // the Marshal's own grenades spare him
         if (u.stun && isGuard) e.stun = Math.max(e.stun || 0, u.stun);
         this.damage(e, u.enemyDmg, isGuard);
       }
@@ -2038,6 +2044,7 @@ export class Game {
       const d = e.d;
       if (d.truck) { this.updateWarden(e, dt); continue; }
       if (d.agile) { this.updateCaptain(e, dt); continue; }
+      if (d.rope) { this.updateMarshal(e, dt); continue; }
       if (e.stun > 0) {
         // stunned by a grenade: frozen in place for a moment
         e.stun -= dt;
@@ -2296,6 +2303,107 @@ export class Game {
     if (overlap(p, e)) this.hurt(1);
   }
 
+  // The Lord Marshal (phase 4 boss, Kris). Hidden above the ceiling between
+  // attacks (out of reach). Rope drop: slides down 5-6 tiles above you, sprays
+  // SMG or assault-rifle bursts or lobs a grenade, climbs back up. After each
+  // retreat there's a 1-in-3 chance of a sneak attack instead: he steps in at
+  // the left or right edge of the screen, aims (red laser), fires one fast
+  // sniper round for 1.5 hearts and leaves. Hits on him then count double.
+  updateMarshal(e, dt) {
+    const p = this.player, M = MARSHAL;
+    const hide = (ticks) => Object.assign(e, { act: 'hidden', actT: ticks * TICK, x: Math.max(TILE, Math.min(this.worldW - TILE - e.w, p.x)), y: -400, vx: 0, vy: 0, aim: 0, laser: null });
+    if (!e.act) { hide(2); e.next = 'rope'; }
+    e.flash -= dt; e.aim -= dt;
+    e.actT -= dt;
+    const ex = e.x + e.w / 2, gx = ex + e.dir * 12, gy = e.y + 14;
+    const aimAt = (spread = 0) => Math.atan2(p.y + 8 - gy, p.x + 5 - gx) + spread;
+    const shoot = (a, speed, dmg, t = 2) => this.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, friendly: false, t, dmg });
+    if (e.act === 'hidden') {
+      if (e.actT > 0) return;
+      if (e.next === 'sneak') {
+        // in from the left or right edge of what you can see, on your level
+        const lo = TILE, hi = this.worldW - TILE - e.w, edge = (l) => Math.max(lo, Math.min(hi, l ? this.camX + 6 : this.camX + W - 6 - e.w));
+        // stand on the ground at x, at about your level; is there a clear shot from there?
+        const spot = (x, l) => {
+          const tx = Math.floor((x + e.w / 2) / TILE);
+          let ty = Math.floor((p.y + p.h - 1) / TILE);
+          while (this.solid(tx, ty) && ty > 1) ty--;
+          while (!this.solid(tx, ty + 1) && ty < this.lvl.height - 2) ty++;
+          const y = (ty + 1) * TILE - e.h, sx = x + e.w / 2 + (l ? 12 : -12), sy = y + 14, px = p.x + 5, py = p.y + 8;
+          let clear = true;
+          for (let i = 1; i < 24 && clear; i++) if (this.solidAt(sx + ((px - sx) * i) / 24, sy + ((py - sy) * i) / 24)) clear = false;
+          return { x, y, clear, l };
+        };
+        let left = Math.random() < 0.5;
+        if (Math.abs(edge(left) + e.w / 2 - (p.x + 5)) < 90) left = !left; // you're hugging that wall: come from the other side
+        let at = spot(edge(left), left);
+        if (!at.clear) { const o = spot(edge(!left), !left); if (o.clear && Math.abs(o.x + e.w / 2 - (p.x + 5)) >= 90) at = o; }
+        // still blocked (the dais in the way): step in from that edge until he can see you
+        for (let k = 1; !at.clear && k < 20; k++) {
+          const x = at.l ? edge(true) + k * TILE : edge(false) - k * TILE;
+          if (Math.abs(x + e.w / 2 - (p.x + 5)) < 60) break;
+          const s2 = spot(x, at.l);
+          if (s2.clear) at = s2;
+        }
+        const x = at.x;
+        left = at.l;
+        Object.assign(e, { act: 'sneak', actT: M.sneak * TICK, x, y: at.y, fired: false, dir: left ? 1 : -1, burst: null });
+        this.popup('!', x + e.w / 2, e.y - 12, '#ff6b81');
+        return;
+      }
+      // rope: right above you (give or take a couple of tiles), 5-6 tiles down
+      const n = M.drop[0] + Math.floor(Math.random() * (M.drop[1] - M.drop[0] + 1));
+      const x = Math.max(TILE * 2, Math.min(this.worldW - TILE * 2 - e.w, p.x + 5 - e.w / 2 + rnd(-40, 40)));
+      Object.assign(e, { act: 'down', actT: M.down * TICK, x, y: TILE - e.h, hangY: (1 + n) * TILE - e.h, ropeTop: TILE, attack: Math.random() < 0.35 ? 'grenade' : Math.random() < 0.5 ? 'smg' : 'rifle', shots: 0, cd: 0.35 });
+      return;
+    }
+    e.dir = Math.sign(p.x + 5 - ex) || e.dir;
+    if (e.act === 'down') {
+      e.y = e.hangY - (e.hangY - (TILE - e.h)) * Math.max(0, e.actT / (M.down * TICK));
+      if (e.actT <= 0) { e.act = 'hang'; e.actT = M.hang * TICK; e.y = e.hangY; }
+    } else if (e.act === 'hang') {
+      e.y = e.hangY + Math.sin(this.t * 3) * 1.5; // swaying on the rope
+      const b = e.burst;
+      if (b && b.n > 0 && (b.t -= dt) <= 0) { shoot(aimAt(rnd(-b.spread, b.spread)), b.speed, 0.5); b.n--; b.t = b.gap; }
+      e.cd -= dt;
+      if (e.cd <= 0 && e.actT > 0.3) {
+        if (e.attack === 'grenade' && !e.shots) {
+          // lob a random grenade at you
+          const types = ['frag', 'stun', 'gas'], type = types[Math.floor(Math.random() * 3)];
+          const dx = p.x + 5 - ex, dy = p.y - e.y, t = 1.0;
+          this.grenades.push({ type, enemy: true, x: gx, y: gy, vx: dx / t, vy: dy / t - 300 * t, fuse: 1.6, spin: 0 });
+          this.popup(UTILITY[type].name + '!', ex, e.y - 12, '#ff6b81');
+          sfx('jump');
+          e.cd = 1.1;
+        } else if (e.attack === 'smg' || e.attack === 'grenade') {
+          // SMG: a fast spray of 6
+          e.burst = { n: 6, gap: 0.07, spread: 0.12, speed: 230, t: 0 };
+          e.cd = 0.9;
+        } else {
+          // assault rifle: tight 3-round bursts, quicker bullets
+          e.burst = { n: 3, gap: 0.11, spread: 0.05, speed: 300, t: 0 };
+          e.cd = 0.7;
+        }
+        e.shots++;
+        e.aim = 0.3;
+        sfx('enemyShoot');
+      }
+      if (e.actT <= 0) { e.act = 'up'; e.actT = M.up * TICK; }
+    } else if (e.act === 'up') {
+      e.y = (TILE - e.h) + (e.hangY - (TILE - e.h)) * Math.max(0, e.actT / (M.up * TICK));
+      if (e.actT <= 0) { e.next = Math.random() < M.sneakChance ? 'sneak' : 'rope'; hide(rnd(M.gap[0], M.gap[1])); }
+    } else if (e.act === 'sneak') {
+      // laser sight, then one fast round; locks aim just before firing so you can dodge
+      const T0 = M.sneak * TICK, el = T0 - e.actT;
+      if (el > 0.25 && !e.fired) {
+        if (el < 0.95) e.laser = aimAt(); // tracking, then holds still for a moment before the shot
+        if (el >= 1.3) { shoot(e.laser, M.sniperSpeed, M.sniperDmg, 1.2); e.fired = true; e.aim = 0.4; e.laser = null; sfx('enemyShoot'); this.shake = 0.15; }
+      }
+      if (e.actT <= 0) { e.next = 'rope'; hide(rnd(M.gap[0], M.gap[1])); }
+    }
+    if (overlap(p, e)) this.hurt(1);
+  }
+
   // Drop a dirt block on the floor tile in front (toward the player) to hide behind.
   takeCover(e, diff) {
     // the first whole tile past the human's edge, so the block never overlaps them
@@ -2420,6 +2528,7 @@ export class Game {
   damage(e, dmg, isGuard, from = 0, air = false) {
     if (e.hp <= 0) return;
     if (e.mode === 'truck') dmg *= TRUCK.armor; // the Warden's truck soaks some of every hit
+    if (e.act === 'sneak') dmg *= MARSHAL.sneakTaken; // caught the Marshal sneaking in: double damage (Kris)
     // riot shields soak most of a shot from the front (not while the Captain is leaping or dashing)
     if (isGuard && e.d.shield && from && from === -e.dir && e.alerted && !e.open) {
       dmg *= e.d.shield;
@@ -2947,7 +3056,8 @@ export class Game {
                 if (!b.pierce) dead = true;
               }
             }
-      } else if (!dead && this.state === 'play' && b.x > p.x - (b.blast ? 2 : 0) && b.x < p.x + p.w + (b.blast ? 2 : 0) && b.y > p.y && b.y < p.y + p.h) {
+      } else if (!dead && this.state === 'play' && Math.max(b.x, b.x - b.vx * dt) > p.x - (b.blast ? 2 : 0) && Math.min(b.x, b.x - b.vx * dt) < p.x + p.w + (b.blast ? 2 : 0) && b.y > p.y && b.y < p.y + p.h) {
+        // (swept along this frame's path so fast rounds like the Marshal's sniper can't skip past you)
         if (!b.blast) this.hurt(b.dmg ?? 1);
         dead = true;
       }
@@ -3668,6 +3778,23 @@ export class Game {
     for (const e of this.guards) {
       if (!vis(e)) continue;
       if (e.mode === 'truck') { this.drawTruck(e); continue; }
+      if (e.act === 'hidden') continue;
+      if (e.d.rope && (e.act === 'down' || e.act === 'hang' || e.act === 'up')) {
+        // the Marshal's rope from the ceiling to his hands
+        ctx.fillStyle = '#8a6a3a';
+        ctx.fillRect(Math.round(e.x + e.w / 2), TILE, 2, Math.max(0, Math.round(e.y + 6 - TILE)));
+        ctx.fillStyle = '#b8945a';
+        for (let ry = TILE; ry < e.y + 6; ry += 4) ctx.fillRect(Math.round(e.x + e.w / 2), ry, 1, 2);
+      }
+      if (e.laser != null) {
+        // sniper laser sight
+        const lx = e.x + e.w / 2 + e.dir * 12, ly = e.y + 14;
+        ctx.strokeStyle = 'rgba(255,40,40,' + (0.7 + 0.25 * Math.sin(t * 30)) + ')';
+        ctx.lineWidth = 1;
+        let len = 4;
+        while (len < 600 && !this.solidAt(lx + Math.cos(e.laser) * len, ly + Math.sin(e.laser) * len)) len += 4; // stops at walls
+        ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + Math.cos(e.laser) * len, ly + Math.sin(e.laser) * len); ctx.stroke();
+      }
       const fr = e.aim > 0 ? 2 : Math.abs(e.vx) > 1 ? Math.floor(t * 6) % 2 : 0;
       const img = S.humans[e.type][fr], sc = e.d.scale || 1;
       if (e.flash > 0) ctx.globalAlpha = 0.5;

@@ -72,7 +72,13 @@ export const ENEMIES = {
     name: 'The Lord Marshal', tier: 4, role: 'heavy', hp: 180, speed: 14, chase: 14, range: 400, sight: 4,
     cd: 1.35, burst: 1, dmg: 1, shot: 'boss', w: 20, h: 34, boss: true, scale: 1.6,
     fight: { fan: [7, 9], lobs: [3, 4], lob: 'shell', minions: ['riot', 'agent'], cd: [1.45, 0.95] },
-    look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#3a2a4a', shirtHi: '#54406a', pants: '#24182e', hat: 'peaked', hatColor: '#3a2a4a', extra: 'medals', gun: 'launcher' },
+    // Hit and run (Kris): drops from the ceiling on a rope, shoots (SMG or
+    // assault rifle) or throws a grenade, climbs back up. After each retreat a
+    // 1-in-3 chance he sneaks in from the side of the screen with a sniper
+    // shot instead (1.5 hearts; he takes double damage then). Numbers in
+    // MARSHAL / updateMarshal (game.js).
+    rope: true,
+    look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#3a2a4a', shirtHi: '#54406a', pants: '#24182e', hat: 'peaked', hatColor: '#3a2a4a', extra: 'medals', gun: 'rifle' },
   },
   king: {
     name: 'The Human King', tier: 4, role: 'heavy', hp: 220, speed: 14, chase: 14, range: 400, sight: 4,
