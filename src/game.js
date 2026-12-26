@@ -582,6 +582,34 @@ export class Game {
     return this.solid(Math.floor(px / TILE), Math.floor(py / TILE));
   }
 
+  // Lava: slow churning orange with a bright crust on top (no flashing).
+  drawLava(px, py, x, top) {
+    const ctx = this.ctx, t = this.t;
+    ctx.fillStyle = '#c2410c';
+    ctx.fillRect(px, py, TILE, TILE);
+    ctx.fillStyle = '#ea580c';
+    for (let i = 0; i < 3; i++) {
+      const bx = (x * 7 + i * 6 + Math.floor(t * 3 + i)) % 14, by = 5 + ((i * 5 + Math.floor(t * 2)) % 9);
+      ctx.fillRect(px + bx, py + by, 3, 2);
+    }
+    if (top) {
+      const wob = Math.round(Math.sin(t * 2 + x) * 1);
+      ctx.fillStyle = '#fb923c';
+      ctx.fillRect(px, py + 1 + wob, TILE, 3);
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(px + ((x * 5 + Math.floor(t * 4)) % 13), py + 1 + wob, 3, 1);
+    }
+  }
+
+  // Any lava right under your feet or against your sides.
+  touchingLava() {
+    const p = this.player;
+    const xs = [p.x + 1, p.x + p.w - 1], ys = [p.y + 2, p.y + p.h - 2];
+    for (const x of xs) if (this.tile(Math.floor(x / TILE), Math.floor((p.y + p.h + 1) / TILE)) === T.LAVA) return true;
+    for (const y of ys) for (const x of [p.x - 1, p.x + p.w + 1]) if (this.tile(Math.floor(x / TILE), Math.floor(y / TILE)) === T.LAVA) return true;
+    return false;
+  }
+
   // Platforms and the top rung of a ladder hold you up but let you pass from below.
   oneWay(tx, ty) {
     const c = this.tile(tx, ty);
@@ -764,6 +792,16 @@ export class Game {
     } else if (this.run.noclip) this.noclipMove(dt, dir, upHeld, downHeld);
     else this.movePlayer(dt, dir, upHeld, downHeld);
     this.heavySteps(dt, vy0, wasGround);
+    // lava (phase 3 puzzle): touching it burns for a heart and bounces you up
+    if (!this.run.noclip && this.touchingLava()) {
+      if (p.inv <= 0 && !this.run.god) {
+        this.popup('Hot!', p.x + 5, p.y - 10, '#ff8a2a');
+        this.warnOnce('lava', 'Lava! It burns. Build stepping stones over it with dirt.');
+        this.burst(p.x + 5, p.y + p.h, '#ff8a2a', 10, 90);
+      }
+      this.hurt(1, true);
+      if (this.state === 'play') { p.vy = -260; p.onGround = false; }
+    }
 
     if (p.walked >= TILE * 8) {
       this.addXp('agility', 1);
@@ -1781,18 +1819,20 @@ export class Game {
     this.blastBlocks(x, y);
   }
 
-  hurt(amount) {
+  hurt(amount, hazard = false) {
     const p = this.player;
     if (p.inv > 0 || this.run.god) return;
-    if (Math.random() < this.fx.block) {
+    if (!hazard && Math.random() < this.fx.block) {
       p.inv = 0.5;
       this.popup('Blocked', p.x + 5, p.y - 8, '#6fb6ff');
       this.addXp('defense', 20);
       sfx('select');
       return;
     }
-    this.addXp('defense', 15);
-    amount *= this.gear.hurt; // armour
+    if (!hazard) {
+      this.addXp('defense', 15);
+      amount *= this.gear.hurt; // armour
+    }
     p.hp -= amount;
     p.inv = amount < 1 ? 0.45 : 1; // chip hits come quicker
     this.shake = 0.2;
@@ -2261,7 +2301,7 @@ export class Game {
     const out = [], want = Math.round(5 + (lvl.width * lvl.height) / 800);
     for (let tries = 0; tries < want * 40 && out.length < want; tries++) {
       const tx = Math.floor(Math.random() * lvl.width), ty = Math.floor(Math.random() * (lvl.height - 1));
-      if (this.tile(tx, ty) !== T.AIR || this.tile(tx, ty - 1) !== T.AIR || !(this.solid(tx, ty + 1) || this.oneWay(tx, ty + 1))) continue;
+      if (this.tile(tx, ty) !== T.AIR || this.tile(tx, ty - 1) !== T.AIR || !(this.solid(tx, ty + 1) || this.oneWay(tx, ty + 1)) || this.tile(tx, ty + 1) === T.LAVA) continue;
       if (out.some((f) => Math.abs(f.tx - tx) < 3 && f.ty === ty)) continue;
       out.push({ tx, ty, x: tx * TILE + 4, y: ty * TILE + 8, w: 8, h: 8, id: rollIngredient(this.run.phase), taken: false });
     }
@@ -3252,6 +3292,7 @@ export class Game {
         if (c === T.AIR || c === T.PLAT || c === T.LADDER) ctx.drawImage(tiles.back ? tiles.back[((x * 73856093) ^ (y * 19349663)) >>> 0 & 3] : tiles[0], px, py);
         if (c === T.AIR) continue;
         if (c === T.DIRT && y > 0 && grid[(y - 1) * LW + x] === T.AIR) c = 9;
+        if (c === T.LAVA) { this.drawLava(px, py, x, grid[(y - 1) * LW + x] !== T.LAVA); continue; }
         ctx.drawImage(tiles[c], px, py);
       }
     if (this.theme.torches) this.drawTorches(c0, c1, r0, r1);

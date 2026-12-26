@@ -19,12 +19,12 @@ import { makeRng } from './rng.js';
 
 // VOID fills blank rooms (not part of the maze); SECRET bricks hide a secret
 // room's doorway and break when shot. 9 is only art (dirt with a mossy top).
-export const T = { AIR: 0, ROCK: 1, DIRT: 2, CLAY: 3, BRICK: 4, PLAT: 5, LADDER: 6, GATE: 7, BLOCK: 8, CONCRETE: 10, VOID: 11, SECRET: 12 };
+export const T = { AIR: 0, ROCK: 1, DIRT: 2, CLAY: 3, BRICK: 4, PLAT: 5, LADDER: 6, GATE: 7, BLOCK: 8, CONCRETE: 10, VOID: 11, SECRET: 12, LAVA: 13 };
 export const TILE = 16;
 export const CW = 12; // room width in tiles (including one wall)
 export const CH = 10; // room height in tiles (including one wall)
 
-const SOLID = [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1];
+const SOLID = [0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1]; // 13 lava: solid, but burns
 export const isSolid = (c) => SOLID[c] === 1;
 
 // Level size is set by play time: about 3-4 minutes a level in phase 1
@@ -486,6 +486,7 @@ export function reach(lvl, open = new Set(), extraSolid = null) {
     if (c === T.ROCK || c === T.CLAY || c === T.BRICK || c === T.BLOCK || c === T.CONCRETE || c === T.VOID || c === T.SECRET) f[i] = 3;
     else if (c === T.DIRT || c === T.PLAT) f[i] = 2; // dirt can be dug, so it never blocks
     else if (c === T.LADDER) f[i] = 6;
+    else if (c === T.LAVA) f[i] = 1; // lava: never stand on it
   }
   for (const g of lvl.gateCells) f[g.y * W + g.x] = open.has(g.id) ? 0 : 3;
   // a one-tile crawl gap: crouching gets you through, so treat the tile above as open

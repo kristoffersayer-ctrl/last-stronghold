@@ -24,7 +24,10 @@ test('puzzle rooms need placed dirt, and placed dirt solves them', () => {
   place(l, [...stack(31, 10, 2), ...stack(32, 10, 4), ...stack(33, 10, 6)]); // stairs up to the high gate
   assert.ok(has(reach(l, new Set([0])), l, at(l, 'exit')), 'bridge');
   l = buildPuzzle(3, 3);
-  assert.ok(has(reach(l, new Set([0])), l, at(l, 'exit')), 'tower exit once the gate is open');
+  assert.ok(!has(reach(l, new Set([0])), l, at(l, 'exit')), 'phase 3: lava blocks the way to the gate');
+  const lavaL = structuredClone(l);
+  place(lavaL, [[12, 18], [15, 18]]); // stepping stones over the lava
+  assert.ok(has(reach(lavaL, new Set([0])), lavaL, at(lavaL, 'exit')), 'tower exit over the stepping stones once the gate is open');
   place(l, [...stack(10, 11, 2), ...stack(9, 11, 5)]);
   assert.ok(has(reach(l), l, at(l, 'key')), 'tower key');
 });

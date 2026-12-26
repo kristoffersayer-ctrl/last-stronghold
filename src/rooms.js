@@ -3,13 +3,13 @@
 // level object the generator makes, so the game can play it the same way.
 //
 //   # rock   B brick   d dirt   c clay   = platform   H ladder   X metal block
-//   g gate   k gate key   q gate key buried in dirt   C chest (good loot)   W chest with a random gun   P start   E exit door
+//   L lava (burns)   g gate   k gate key   q gate key buried in dirt   C chest (good loot)   W chest with a random gun   P start   E exit door
 //   G enemy   T turret   K the boss   . air
 // Entities stand in the tile they are drawn in (feet at its bottom).
 
 import { T, CW, CH } from './levelgen.js';
 
-const TILES = { '#': T.ROCK, B: T.BRICK, d: T.DIRT, q: T.DIRT, c: T.CLAY, '=': T.PLAT, H: T.LADDER, X: T.BLOCK, g: T.GATE };
+const TILES = { '#': T.ROCK, B: T.BRICK, d: T.DIRT, q: T.DIRT, L: T.LAVA, c: T.CLAY, '=': T.PLAT, H: T.LADDER, X: T.BLOCK, g: T.GATE };
 
 // Build the stairs: the exit sits on a shelf 8 tiles up. Dig the dirt,
 // then place it as steps (right click).
@@ -81,6 +81,31 @@ const TOWER = [
   '##############################',
 ];
 
+// Phase 3 (Kris): the same tower, but the lower floor is a strip of lava.
+// Build stepping stones across it (dig the tower back down for the dirt).
+const TOWER_LAVA = [
+  '##############################',
+  '#............................#',
+  '#............................#',
+  '#.....k......................#',
+  '#...#####....................#',
+  '#............................#',
+  '#............................#',
+  '#............................#',
+  '#............................#',
+  '#............................#',
+  '#..dddd......................#',
+  '#..dddd.......P..............#',
+  '#H############################',
+  '#H.................#.........#',
+  '#H.................#.........#',
+  '#H.................#.........#',
+  '#H.................g.........#',
+  '#H.................g.........#',
+  '#H.................g...C..E..#',
+  '##########LLLLLLL#############',
+];
+
 // The boss room at the end of every phase. Platforms to dodge on; the boss holds the dais.
 const THRONE = [
   '############################################',
@@ -105,7 +130,7 @@ const THRONE = [
 const PUZZLES = [
   { map: STEPS, name: 'Build the stairs', hint: 'The exit is on a high shelf. Dig the dirt, then right click to place it as steps.' },
   { map: BRIDGE, name: 'Bridge the gap', hint: 'The key is buried in the dirt down in the pit. Dig it out, then build a way across and up to the gate.' },
-  { map: TOWER, name: 'The high key', hint: 'The key sits on a high shelf. Build up to it, then take the ladder down to the gate.' },
+  { map: TOWER_LAVA, name: 'The high key', hint: 'The key sits on a high shelf. Build up to it, take the ladder down, and build a way over the lava to the gate.' },
   { map: BRIDGE, name: 'Bridge the gap, guarded', hint: 'The key is buried in the pit, the gate is high, and the guards are awake.', guards: [[8, 10], [30, 10], [17, 16]] },
   { map: TOWER, name: 'The high key, guarded', hint: 'Build up to the key and fight your way to the gate.', guards: [[22, 11], [10, 18], [25, 18]] },
 ];
