@@ -72,7 +72,10 @@ const AIR_STEALTH_TIME = 1.8; // 3 ticks off the ground in a row = 1 Stealth XP 
 // Dev menu (title screen, press D). Only a hash of the password is kept here.
 const DEV_HASH = 0xa1c5864c;
 const MAP_SCRUB = 1.2; // map view: level pixels moved per pixel of mouse movement (was the whole level per screen)
-const DEV_STOPS = ['d1', 'pz', 'd2', 'sh', 'd3'];
+const DEV_STOPS = ['d1', 'pz', 'd2', 'sh', 'd3', 'boss'];
+// what each stop needs cleared before it (dev jumps mark those as done)
+const DEV_CLEARED = { d1: [], pz: ['d1'], d2: ['d1'], sh: ['d1', 'pz', 'd2'], d3: ['d1', 'pz', 'd2', 'sh'], boss: ['d1', 'pz', 'd2', 'sh'] };
+const devStopName = (phase, id) => (id === 'boss' ? `Boss: ${ENEMIES[PHASE_BOSS[phase - 1]].name}` : nodeTitle(phase, id));
 const hashText = (t) => {
   let h = 0x811c9dc5;
   for (const c of t) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
@@ -263,7 +266,45 @@ export class Game {
     this.openMap();
   }
 
+  // Dev runs (Kris): move to any phase and stop mid-run, keeping your kit,
+  // skills and lives. 'boss' drops you straight into that phase's boss room.
+  devJump(phase, id, sandbox = false) {
+    const run = this.run;
+    if (!run?.dev) return;
+    if (phase !== run.phase) run.companions = []; // prisoners are per phase
+    run.phase = phase;
+    run.cleared = [...DEV_CLEARED[id]];
+    run.at = id === 'boss' ? 'd3' : id;
+    run.inLevel = null;
+    Object.assign(this, { inBoss: false, mapView: false, paused: false });
+    this.markPhaseStart();
+    this.log(`Dev: phase ${phase}, ${devStopName(phase, id)}${sandbox ? ' (sandbox)' : ''}.`, '#7fd8ff');
+    this.openMap();
+    if (sandbox) return; // stand outside that stop instead
+    if (id === 'boss') { run.inLevel = 'd3'; this.startLevel(difficulty(phase, 'd3'), 'd3', true); }
+    else this.enterNode(id);
+  }
+
+  // J in a dev run (or Options > Dev: jump): pick a phase, then a stop.
+  devJumpMenu(phase = null) {
+    if (!this.run?.dev || (this.state !== 'play' && this.state !== 'map')) return;
+    if (this.mapView) this.toggleMapView(false);
+    this.paused = false;
+    const who = { id: this.animal.id, name: 'Dev' };
+    if (!phase) {
+      const options = [];
+      for (let ph = 1; ph <= PHASE_COUNT; ph++) options.push({ label: `Phase ${ph}: ${phaseName(ph)}${ph === this.run.phase ? ' (here)' : ''}`, fn: () => this.devJumpMenu(ph) });
+      options.push({ label: 'Cancel', fn: () => this.setDialog(null) });
+      return this.setDialog({ who, title: 'Dev: jump', text: 'Pick a phase. You keep your kit, skills and lives.', options, sel: this.run.phase - 1, compact: true });
+    }
+    const options = DEV_STOPS.map((id) => ({ label: devStopName(phase, id), fn: () => { this.setDialog(null); this.devJump(phase, id); } }));
+    options.push({ label: 'Sandbox', fn: () => { this.setDialog(null); this.devJump(phase, 'd1', true); } });
+    options.push({ label: '← Back', fn: () => this.devJumpMenu() });
+    this.setDialog({ who, title: `Dev: phase ${phase}`, text: `Where to in ${phaseName(phase)}?`, options, sel: 5, compact: true });
+  }
+
   updateMap(dt) {
+    if (this.run?.dev && input.hit('devjump') && !this.dialog) return this.devJumpMenu();
     if (input.hit('brew') && !this.dialog) this.brewMenu();
     else if (this.dialog) this.updateDialog();
     this.sandbox.update(dt);
@@ -756,6 +797,7 @@ export class Game {
           if (input.hit('pause')) this.devToggle('noclip');
           if (input.hit('god')) this.devToggle('god');
           if (input.hit('sandbox') && this.run.inLevel) { this.devToSandbox(); break; }
+          if (input.hit('devjump')) { this.devJumpMenu(); break; }
         } else if (input.hit('pause')) this.paused = !this.paused;
         if (input.hit('back') && !this.dialog && this.run.practice) { this.endPractice(); break; }
         if (input.hit('back') && !this.dialog) this.paused = !this.paused;
@@ -3989,17 +4031,12 @@ export class Game {
       this.newRun(this.sel);
       const run = this.run;
       run.phase = dv.phase;
-      run.cleared = { d1: [], pz: ['d1'], d2: ['d1'], sh: ['d1', 'pz', 'd2'], d3: ['d1', 'pz', 'd2', 'sh'] }[id];
-      run.at = id;
       run.dev = true;
       // something to test brewing and gunsmithing with
       run.scrap = 500;
       for (const ig of INGREDIENTS) run.ingr[ig.id] = 6;
       run.blueprints = [rollGun({ level: 6 }), rollGun({ level: 12, minClass: 'rifle' })];
-      this.markPhaseStart();
-      this.log(`Dev: phase ${dv.phase}, ${nodeTitle(dv.phase, id)}${dv.sandbox ? ' (sandbox)' : ''}.`, '#7fd8ff');
-      this.openMap();
-      if (!dv.sandbox) this.enterNode(id); // sandbox: stand outside that stop instead
+      this.devJump(dv.phase, id, dv.sandbox);
     }
   }
 
@@ -4019,13 +4056,13 @@ export class Game {
     const dv = this.dev, id = DEV_STOPS[dv.stop];
     const rows = [
       `Phase: ${dv.phase} ${phaseName(dv.phase)}`,
-      `Stop: ${nodeTitle(dv.phase, id)}`,
+      `Stop: ${devStopName(dv.phase, id)}`,
       `Animal: ${ANIMALS[this.sel].name}`,
       `Go to: ${dv.sandbox ? 'Sandbox (outside that stop)' : 'Level'}`,
       'Start',
     ];
     rows.forEach((r, i) => drawCentered(ctx, (i === dv.row ? '> ' : '') + r + (i === dv.row ? ' <' : ''), W / 2, 44 + i * 20, i === dv.row ? '#ffd23f' : '#ffffff', i === 4 ? 2 : 1));
-    drawCentered(ctx, 'In a dev run, K jumps from a level to the sandbox', W / 2, HPX - 32, '#7fd8ff');
+    drawCentered(ctx, 'In a dev run, J jumps to any phase and stop, K to the sandbox', W / 2, HPX - 32, '#7fd8ff');
     drawCentered(ctx, 'W/S pick a line, A/D change it, Enter or Space to start, Esc back', W / 2, HPX - 20, '#9a93a8');
   }
 

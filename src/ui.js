@@ -182,6 +182,7 @@ export class UI {
     if (act === 'mute') this.muted = toggleMute();
     if (act === 'display' || act === 'options') this.optView = act === 'display' ? 'display' : null;
     if (act === 'exitlevel') g.askExitLevel();
+    if (act === 'devjump') g.devJumpMenu();
     if (act === 'utilnext') g.nextUtility();
     if (act === 'devpick') this.devPick = i && i !== this.devPick ? i : null;
     if (act === 'devset') { const [slot, v] = i.split('|'); g.devSet(slot, v); }
@@ -430,8 +431,10 @@ export class UI {
         <p class="label">Appearance</p><p class="muted small">Colours of the panels around the game screen.</p>
         <div class="looks">${looks}</div>`;
     }
-    const exit = this.g.state === 'play' && this.g.run?.inLevel ? '<div class="row tight"><button data-act="exitlevel">Exit level</button></div>' : '';
-    return `${exit}<div class="row tight"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button><button data-act="display">Display</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
+    const jump = this.g.run?.dev && (this.g.state === 'play' || this.g.state === 'map') ? '<button data-act="devjump">Dev: jump (J)</button>' : '';
+    const exit = this.g.state === 'play' && this.g.run?.inLevel ? '<button data-act="exitlevel">Exit level</button>' : '';
+    const top = exit || jump ? `<div class="row tight">${exit}${jump}</div>` : '';
+    return `${top}<div class="row tight"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button><button data-act="display">Display</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }
