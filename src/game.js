@@ -43,7 +43,12 @@ export const ATTACK_PER_DMG = 1.2; // Attack XP per damage point dealt (was 4)
 export const LANDED_DEF_XP = 1.5; // Defense XP per shot that lands (was 3)
 export const CHEST_ENG_XP = 4; // Engineering XP for opening a chest (was 10)
 // The Market Warden's truck (phase 2 boss): size, ram speed and damage.
-export const TRUCK = { w: 46, h: 26, drive: 40, ram: 250, rev: 0.9, ramDmg: 1.5 };
+// armor: share of damage the truck lets through (Kris: a little tankier).
+export const TRUCK = { w: 46, h: 26, drive: 40, ram: 250, rev: 0.9, ramDmg: 1.5, armor: 0.65 };
+// The Warden on foot (Kris: more dangerous): walk speed, blast reach and damage by range.
+export const WARDEN_FOOT = { walk: 62, reach: 150, pelletLife: 0.5, dmg: [3, 2, 1], cd: [0.75, 1.4], charge: 210 };
+// The Captain of the Guard (phase 3 boss, Kris: highly agile and quick).
+export const CAPTAIN = { run: 115, leap: 340, dash: 280, dodge: 0.55, helpEvery: [18, 24], helpMax: 2 };
 export const LOCK_MAX = 5; // each number is 1 to LOCK_MAX (Kris)
 // Dialogue portrait for a combination lock: the chest with a big padlock.
 function lockPortrait(chest) {
@@ -2032,6 +2037,7 @@ export class Game {
       if (!near(e) && !e.d.boss && !e.minion) continue; // far-away humans sleep
       const d = e.d;
       if (d.truck) { this.updateWarden(e, dt); continue; }
+      if (d.agile) { this.updateCaptain(e, dt); continue; }
       if (e.stun > 0) {
         // stunned by a grenade: frozen in place for a moment
         e.stun -= dt;
@@ -2172,22 +2178,28 @@ export class Game {
     // on foot: walk you down, shotgun blast when you're close
     e.dir = Math.sign(dx) || e.dir;
     const dist = Math.hypot(dx, dy);
-    e.vx = Math.abs(dx) > 36 ? e.dir * 46 : 0;
+    e.chargeT = (e.chargeT ?? 3) - dt;
+    if (e.charging > 0) {
+      // a short shoulder-charge to close the gap
+      e.charging -= dt;
+      e.vx = e.dir * WARDEN_FOOT.charge;
+    } else e.vx = Math.abs(dx) > 36 ? e.dir * WARDEN_FOOT.walk : 0;
+    if (e.chargeT <= 0 && Math.abs(dx) > 90 && e.onGround) { e.charging = 0.4; e.chargeT = 3 + Math.random() * 2; this.popup('!', ex, e.y - 12, '#ff6b81'); }
     e.cd -= dt;
-    if (e.cd <= 0 && dist < 130) {
+    if (e.cd <= 0 && dist < WARDEN_FOOT.reach) {
       const gx = ex + e.dir * 12, gy = e.y + 12, a = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
       // one blast hurts once (you blink after a hit), so the damage depends on the range
-      const dmg = dist < 55 ? 2.5 : dist < 95 ? 1.5 : 0.75;
+      const dmg = WARDEN_FOOT.dmg[dist < 55 ? 0 : dist < 100 ? 1 : 2];
       for (let i = 0; i < 7; i++) {
         const sa = a + (i - 3) * 0.09 + rnd(-0.03, 0.03), sp = rnd(240, 280);
-        this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: 0.42, dmg });
+        this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: WARDEN_FOOT.pelletLife, dmg });
       }
       this.burst(gx, gy, '#ffd23f', 5, 60);
       e.aim = 0.3;
       this.shake = 0.12;
       sfx('enemyShoot');
       e.shots = (e.shots || 0) + 1;
-      e.cd = e.shots % 2 ? 0.9 : 1.8; // two blasts, then a pump-and-reload pause
+      e.cd = WARDEN_FOOT.cd[e.shots % 2 ? 0 : 1]; // two blasts, then a pump-and-reload pause
     } else if (e.cd <= 0) e.cd = 0.2;
     e.helpT -= dt;
     if (e.helpT <= 0) {
@@ -2199,6 +2211,86 @@ export class Game {
         this.guards.push({ type, d, minion: true, x: mx, y: e.y - 10, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp, maxHp: hp, cd: 1.2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true });
       }
       this.popup('Help!', ex, e.y - 14, '#ff6b81');
+    }
+    this.moveBody(e, dt);
+    if (overlap(p, e)) this.hurt(e.charging > 0 ? 1.5 : 1);
+  }
+
+  // The Captain of the Guard (phase 3 boss, Kris: highly agile and quick,
+  // keeps the riot shield). He sprints to shotgun range with the shield up,
+  // hops over shots coming at him, and every few seconds leaps over you to
+  // land behind you. While leaping or dashing the shield is down (e.open):
+  // that's your opening. One helper now and then, max 2.
+  updateCaptain(e, dt) {
+    const p = this.player, C = CAPTAIN;
+    e.flash -= dt; e.aim -= dt;
+    e.vy = Math.min(MAXFALL, e.vy + GRAV * dt);
+    const ex = e.x + e.w / 2, dx = p.x + 5 - ex, dy = p.y + p.h - (e.y + e.h);
+    e.actT = (e.actT ?? 2) - dt;
+    e.dodgeCd = (e.dodgeCd ?? 0) - dt;
+    e.helpT = (e.helpT ?? 12) - dt;
+    if (e.act === 'leap') {
+      // in the air: keep flying, shield down; turn to face you on landing
+      if (e.onGround && e.vy >= 0 && e.airT > 0.15) { e.act = 'run'; e.open = false; e.dir = Math.sign(dx) || e.dir; e.cd = Math.min(e.cd, 0.35); this.burst(ex, e.y + e.h, this.theme.dirt, 6, 60); }
+      e.airT += dt;
+    } else if (e.act === 'dash') {
+      e.dashT -= dt;
+      e.vx = e.dashDir * C.dash;
+      if (Math.random() < 0.5) this.particles.push({ x: ex - e.dashDir * 8, y: e.y + e.h - 4, vx: -e.dashDir * 30, vy: -10, t: 0.25, color: '#b8d0e8' });
+      if (e.dashT <= 0 || e.hitWall) { e.act = 'run'; e.open = false; e.dir = Math.sign(dx) || e.dir; }
+    } else {
+      // planted: face you, shield up, sprint to about 4-6 tiles away
+      e.act = 'run';
+      e.open = false;
+      e.dir = Math.sign(dx) || e.dir;
+      e.drop = dy > 30; // you're well below: drop through the ledge
+      const want = 70 + 30 * Math.sin(this.t * 1.3), gap = Math.abs(dx) - want;
+      e.vx = Math.abs(gap) > 10 ? Math.sign(gap) * e.dir * C.run : 0;
+      // hop over your shots
+      if (e.onGround && e.dodgeCd <= 0) {
+        const incoming = this.bullets.some((b) => b.friendly && Math.sign(b.vx) === -Math.sign(b.x - ex) && Math.abs(b.x - ex) < 70 && b.y > e.y - 6 && b.y < e.y + e.h);
+        if (incoming) {
+          e.dodgeCd = 1.1;
+          if (Math.random() < C.dodge) {
+            if (Math.random() < 0.5) { e.vy = -280; e.act = 'leap'; e.airT = 0; e.open = true; e.vx = e.dir * 60; }
+            else { e.act = 'dash'; e.dashT = 0.3; e.dashDir = Math.random() < 0.5 ? 1 : -1; e.open = true; }
+          }
+        }
+      }
+      // leap over you to land behind (or up onto your ledge)
+      if (e.act === 'run' && e.onGround && e.actT <= 0) {
+        const air = (2 * C.leap) / GRAV, tx = p.x + 5 + Math.sign(dx || 1) * 50;
+        e.vy = -C.leap - (dy < -20 ? 60 : 0);
+        e.vx = Math.max(-260, Math.min(260, (tx - ex) / air));
+        e.act = 'leap'; e.airT = 0; e.open = true;
+        e.actT = 2.2 + Math.random() * 1.6;
+        this.popup('Hup!', ex, e.y - 12, '#7fd8ff');
+      }
+    }
+    // shotgun: hard up close, a fan of quick shots from range; fires mid-leap too
+    e.cd -= dt;
+    if (e.cd <= 0) {
+      const dist = Math.hypot(dx, dy), gx = ex + e.dir * 10, gy = e.y + 12, a = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
+      if (dist < 120) {
+        for (let i = 0; i < 6; i++) { const sa = a + (i - 2.5) * 0.1, sp = rnd(230, 270); this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: 0.45, dmg: dist < 60 ? 1.5 : 1 }); }
+        e.cd = 1.0;
+      } else {
+        for (let i = -1; i <= 1; i++) this.bullets.push({ x: gx, y: gy, vx: Math.cos(a + i * 0.1) * 200, vy: Math.sin(a + i * 0.1) * 200, friendly: false, t: 2, dmg: 0.5 });
+        e.cd = 0.9;
+      }
+      e.aim = 0.25;
+      sfx('enemyShoot');
+    }
+    // help: rarer than the other bosses (Kris), one at a time
+    if (e.helpT <= 0) {
+      e.helpT = C.helpEvery[0] + Math.random() * (C.helpEvery[1] - C.helpEvery[0]);
+      if (this.guards.filter((m) => m.minion).length < C.helpMax) {
+        e.helpN = (e.helpN || 0) + 1;
+        const type = e.d.fight.minions[e.helpN % 2], d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (this.run.level - 1));
+        const mx = Math.max(TILE * 2, Math.min(this.worldW - TILE * 3, ex - e.dir * 100));
+        this.guards.push({ type, d, minion: true, x: mx, y: e.y - 10, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp, maxHp: hp, cd: 1.2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true });
+        this.popup('Guards!', ex, e.y - 14, '#ff6b81');
+      }
     }
     this.moveBody(e, dt);
     if (overlap(p, e)) this.hurt(1);
@@ -2327,8 +2419,9 @@ export class Game {
   // air: the shot was fired while jumping or falling, which doubles the kill's score.
   damage(e, dmg, isGuard, from = 0, air = false) {
     if (e.hp <= 0) return;
-    // riot shields soak most of a shot from the front
-    if (isGuard && e.d.shield && from && from === -e.dir && e.alerted) {
+    if (e.mode === 'truck') dmg *= TRUCK.armor; // the Warden's truck soaks some of every hit
+    // riot shields soak most of a shot from the front (not while the Captain is leaping or dashing)
+    if (isGuard && e.d.shield && from && from === -e.dir && e.alerted && !e.open) {
       dmg *= e.d.shield;
       this.burst(e.x + (e.dir > 0 ? e.w : 0), e.y + 8, '#b8d0e8', 3, 40);
     }
