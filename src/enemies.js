@@ -58,7 +58,7 @@ export const ENEMIES = {
     look: { big: true, skin: '#c89070', skinDk: '#a87050', shirt: '#8a4a2a', shirtHi: '#a8643a', pants: '#3a2a20', hat: 'cap', hatColor: '#d0503a', badge: '#ffd23f', gun: 'shotgun' },
   },
   captain: {
-    name: 'The Captain of the Guard', tier: 4, role: 'heavy', hp: 93, speed: 15, chase: 15, range: 400, sight: 4,
+    name: 'The Captain of the Guard', tier: 4, role: 'heavy', hp: 90, speed: 15, chase: 15, range: 400, sight: 4,
     cd: 1.4, burst: 1, dmg: 1, shot: 'boss', w: 18, h: 32, boss: true, scale: 1.55, shield: 0.5,
     fight: { fan: [5, 7], lobs: [3, 3], lob: 'shell', minions: ['cop', 'riot'], cd: [1.5, 1.05] },
     // Fast and agile (Kris): sprints, dodges your shots with hops, leaps over

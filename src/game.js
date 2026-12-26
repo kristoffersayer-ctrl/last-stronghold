@@ -2445,7 +2445,13 @@ export class Game {
     if (air) this.popup('Air kill x2!', e.x + e.w / 2, e.y - 20, '#7fd8ff');
     if (e.d?.boss) {
       // the boss falls: open the way out
-      this.door = { x: e.x + e.w / 2 - 8, y: e.y + e.h - 32, w: 16, h: 32 };
+      // the door stands on the floor under where the boss fell (Kris: a boss
+      // killed midair left it floating out of reach)
+      const cx = Math.max(TILE * 2, Math.min(this.worldW - TILE * 3, e.x + e.w / 2)), tx = Math.floor(cx / TILE);
+      let ty = Math.max(1, Math.floor((e.y + e.h - 1) / TILE));
+      while (this.solid(tx, ty) && ty > 1) ty--; // dug into a wall: step up out of it
+      while (!this.solid(tx, ty + 1) && ty < this.lvl.height - 2) ty++;
+      this.door = { x: cx - 8, y: (ty + 1) * TILE - 32, w: 16, h: 32 };
       this.boss = null;
       this.shake = 0.6;
       this.burst(e.x + e.w / 2, e.y + e.h / 2, '#ffd23f', 40, 200);
