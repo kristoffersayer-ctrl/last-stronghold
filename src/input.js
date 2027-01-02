@@ -37,6 +37,7 @@ export const input = {
 addEventListener('keydown', (e) => {
   const a = MAP[e.code];
   if (!a) return;
+  if (e.target.type === 'range' && e.code.startsWith('Arrow')) return; // moving a volume slider
   // Leave browser shortcuts alone (Ctrl+Shift+R, Ctrl+R, Ctrl+W, Alt+Left...).
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault();

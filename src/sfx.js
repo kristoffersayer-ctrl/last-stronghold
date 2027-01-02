@@ -4,7 +4,7 @@
 //   tone:  ['sine' | 'square' | 'triangle' | 'sawtooth', from Hz, to Hz, seconds, volume, delay]
 // A gunshot is a sharp crack, a noisy body, a low thump and a fading tail. The
 // pistols lead with a pop: a tone that falls very fast (Kris: "poppy").
-let ac = null, out = null, noiseBuf = null;
+let ac = null, lines = null, noiseBuf = null;
 let muted = false;
 
 const beep = (...a) => [a];
@@ -100,21 +100,41 @@ const QUIET = { rack: 0.75, out: 0.9, in: 0.9, case: 0.22, shell: 0.5, close: 0.
 export const levelOf = (name) => LEVEL[name] ?? QUIET[/^(rack|out|in|case|shell|close|cyl|rocketI)(?=[A-Z]|n$)/.exec(name)?.[1]] ?? (/^foe/.test(name) ? THEIRS : GUN_SOUNDS.includes(name) ? YOURS : 1);
 export const GUN_SOUNDS = ['revolver', 'nine', 'fortyfive', 'pump', 'double', 'tommy', 'mpk', 'hunting', 'arburst', 'arauto', 'rockets', 'mg'];
 
-// The shared audio output: everything goes through one gentle limiter so a
-// machine gun, a boss and the music together don't crackle.
+// ---- volume (Kris): master, music and game sounds, 0 to 1, kept in this
+// browser. Loudness is squared so the middle of a slider sounds like half.
+const vol = { master: 1, music: 1, sfx: 1 };
+try {
+  const saved = JSON.parse(localStorage.getItem('ls-volume')) || {};
+  for (const k in vol) if (saved[k] >= 0 && saved[k] <= 1) vol[k] = saved[k];
+} catch { /* storage blocked */ }
+export const volume = (k) => vol[k];
+export function setVolume(k, v) {
+  vol[k] = Math.min(1, Math.max(0, v));
+  if (lines) lines[k].gain.setTargetAtTime(vol[k] ** 2, ac.currentTime, 0.015);
+  try { localStorage.setItem('ls-volume', JSON.stringify(vol)); } catch { /* lasts until reload */ }
+}
+
+// The shared audio output: game sounds (out) and music (tunes) each have their
+// own volume, then go through one gentle limiter so a machine gun, a boss and
+// the music together don't crackle, then the master volume.
 export function audio() {
   if (!ac) {
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    out = bus(ac);
+    lines = {};
+    for (const k in vol) { lines[k] = ac.createGain(); lines[k].gain.value = vol[k] ** 2; }
+    lines.master.connect(ac.destination);
+    const limit = bus(ac, lines.master);
+    lines.sfx.connect(limit);
+    lines.music.connect(limit);
   }
   if (ac.state === 'suspended') ac.resume();
-  return { ac, out };
+  return { ac, out: lines.sfx, tunes: lines.music };
 }
 
-export function bus(c) {
+export function bus(c, dest = c.destination) {
   const limit = c.createDynamicsCompressor();
   limit.threshold.value = -12; limit.ratio.value = 8; limit.attack.value = 0.002; limit.release.value = 0.12;
-  limit.connect(c.destination);
+  limit.connect(dest);
   return limit;
 }
 

@@ -9,7 +9,7 @@ import { best, dayName } from './records.js';
 import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } from './armor.js';
 import { TILE, CW, CH } from './levelgen.js';
 import { W as VIEW_W, HPX } from './game.js';
-import { toggleMute, isMuted } from './sfx.js';
+import { toggleMute, isMuted, sfx, volume, setVolume } from './sfx.js';
 import { toggleMusic, musicOn } from './music.js';
 import { drawTabIcons } from './tabicons.js';
 import { drawSkillIcons, drawSupplyIcons } from './skillicons.js';
@@ -108,6 +108,18 @@ export class UI {
         b.blur();
       });
     this.bodyEl.addEventListener('click', (e) => this.onPanelClick(e));
+    // volume sliders: the panel isn't redrawn while one is held, and letting go
+    // gives the arrow keys back to the game
+    const slider = (e) => e.target.closest?.('[data-vol]');
+    this.bodyEl.addEventListener('pointerdown', (e) => { if (slider(e)) this.sliding = true; });
+    for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => { if (this.sliding) { this.sliding = false; document.activeElement?.blur(); } });
+    this.bodyEl.addEventListener('input', (e) => {
+      const s = slider(e);
+      if (!s) return;
+      setVolume(s.dataset.vol, s.value / 100);
+      s.nextElementSibling.textContent = `${s.value}%`;
+    });
+    this.bodyEl.addEventListener('change', (e) => { const s = slider(e); if (s && s.dataset.vol !== 'music') sfx('pickup'); }); // hear the new level
     // Pack: hovering anything fills the info box at the bottom
     this.bodyEl.addEventListener('mouseover', (e) => {
       const el = e.target.closest('[data-t]');
@@ -297,7 +309,7 @@ export class UI {
       this.lastCell = g.cell;
       this.drawMap();
     }
-    if (!this.dirty || this.drag?.on) return;
+    if (!this.dirty || this.drag?.on || this.sliding) return;
     this.dirty = false;
     if (this.tipEl) this.tipEl.hidden = true; // what it pointed at is about to be replaced
     for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === this.tab);
@@ -537,7 +549,8 @@ export class UI {
     const jump = this.g.run?.dev && (this.g.state === 'play' || this.g.state === 'map') ? '<button data-act="devjump">Dev: jump (J)</button>' : '';
     const exit = this.g.state === 'play' && this.g.run?.inLevel ? '<button data-act="exitlevel">Exit level</button>' : '';
     const top = exit || jump ? `<div class="row tight">${exit}${jump}</div>` : '';
-    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div><div class="row tight"><button data-act="display">Display</button><button data-act="times">Best times</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
+    const vols = `<div class="vols">${[['master', 'Master'], ['music', 'Music'], ['sfx', 'Game sounds']].map(([k, n]) => { const v = Math.round(volume(k) * 100); return `<label><span>${n}</span><input type="range" min="0" max="100" step="5" value="${v}" data-vol="${k}"><output>${v}%</output></label>`; }).join('')}</div>`;
+    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div>${vols}<div class="row tight"><button data-act="display">Display</button><button data-act="times">Best times</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }
