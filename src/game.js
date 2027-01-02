@@ -28,6 +28,7 @@ import { input, mouse } from './input.js';
 import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
 import { music } from './music.js';
 import { Credits } from './credits.js';
+import { Coop } from './coop.js';
 import { HELP, callFriend, updateHelper } from './helpers.js';
 import { best, record, daily, dayName, today } from './records.js';
 import { makeRng } from './rng.js';
@@ -471,9 +472,9 @@ export class Game {
     if (this.mapView) this.toggleMapView(false);
     const a = this.animal;
     this.setDialog({
-      who: { id: a.id, name: a.name }, title: 'Exit level?',
-      text: 'You will lose all your progress in this level. Are you sure?',
-      options: [{ label: 'Yes', fn: () => this.exitLevel() }, { label: 'No', fn: () => this.setDialog(null) }],
+      who: { id: a.id, name: a.name }, title: this.coop ? 'Leave the room?' : 'Exit level?',
+      text: !this.coop ? 'You will lose all your progress in this level. Are you sure?' : this.coop.host ? 'You are the host, so the game ends for everyone. Are you sure?' : 'The others play on without you. Are you sure?',
+      options: [{ label: 'Yes', fn: () => (this.coop ? this.coop.leave() : this.exitLevel()) }, { label: 'No', fn: () => this.setDialog(null) }],
       sel: 1,
     });
   }
@@ -593,14 +594,17 @@ export class Game {
     this.found = 0;
     this.hostage = null;
     this.warned = {};
-    const roll = run.daily ? makeRng(run.seed ^ 0x5bd1e995).next : Math.random; // the daily's humans and locks are the same for everyone
+    // the daily's humans and locks are the same for everyone; co-op's for everyone in the room
+    const roll = run.daily ? makeRng(run.seed ^ 0x5bd1e995).next : run.coop ? makeRng((run.seed ^ 0x5bd1e995) + n * 31).next : Math.random;
+    const tough = this.coop ? this.coop.tough : 1;
+    let nid = 0; // co-op: which human or turret a message is about
     for (const e of lvl.entities) {
       const px = e.x * TILE, foot = (e.y + 1) * TILE;
       switch (e.type) {
         case 'start': this.spawn = { x: px + 3, y: foot - PH }; break;
         case 'guard': {
-          const type = pickEnemy(n, roll), d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (n - 1));
-          this.guards.push({ type, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, hp, maxHp: hp, cd: 0.6 + Math.random(), flash: 0, aim: 0, shots: 0, hop: 0 });
+          const type = pickEnemy(n, roll), d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (n - 1)) * tough;
+          this.guards.push({ nid: ++nid, type, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, hp, maxHp: hp, cd: 0.6 + Math.random(), flash: 0, aim: 0, shots: 0, hop: 0 });
           break;
         }
         case 'boss': {
@@ -610,7 +614,7 @@ export class Game {
           this.guards.push(this.boss);
           break;
         }
-        case 'turret': this.turrets.push({ x: px + 1, y: foot - 12, w: 14, h: 12, hp: 4 + n, cd: 1.5, ang: Math.PI, flash: 0 }); break;
+        case 'turret': this.turrets.push({ nid: ++nid, x: px + 1, y: foot - 12, w: 14, h: 12, hp: (4 + n) * tough, cd: 1.5, ang: Math.PI, flash: 0 }); break;
         case 'chest': {
           // some plain chests are locked with a combo lock (tier 1-3: 3, 4 or 5 numbers)
           const lockable = !e.special && !e.gun && !lvl.puzzle && !lvl.practice && !bossRoom;
@@ -668,7 +672,7 @@ export class Game {
   }
 
   snapshot() {
-    return this.run && !this.run.practice && !this.run.daily && ['play', 'clear', 'dead', 'map', 'shop'].includes(this.state) ? { run: this.run } : {};
+    return this.run && !this.run.practice && !this.run.daily && !this.run.coop && ['play', 'clear', 'dead', 'map', 'shop'].includes(this.state) ? { run: this.run } : {};
   }
 
   restore(data) {
@@ -708,6 +712,7 @@ export class Game {
 
   setTile(tx, ty, v) {
     this.grid[ty * this.lvl.width + tx] = v;
+    this.coop?.tile(ty * this.lvl.width + tx, v);
   }
 
   solid(tx, ty) {
@@ -867,7 +872,11 @@ export class Game {
   update(dt) {
     this.t += dt;
     this.tune();
-    if (input.hit('mute')) toggleMute();
+    if (input.hit('mute') && this.state !== 'devpass' && !this.coop?.typing) toggleMute();
+    if (this.coop) {
+      if (this.state === 'title') this.coop.leave(); // quit from the Options tab
+      else this.coop.tick(dt);
+    }
     switch (this.state) {
       case 'intro':
         if (this.intro.update(dt)) { this.state = 'title'; this.intro = null; }
@@ -875,7 +884,12 @@ export class Game {
       case 'title':
         this.titleScroll += dt * 20;
         if (input.hit('right')) { this.state = 'devpass'; this.devTyped = ''; this.devMsg = ''; sfx('select'); }
+        else if (input.hit('dig')) this.openCoop(); // C: play together
         else if (input.confirm()) { this.state = 'select'; sfx('select'); }
+        break;
+      case 'coop':
+        this.titleScroll += dt * 20;
+        this.coop.updateMenu();
         break;
       case 'devpass':
         this.titleScroll += dt * 20;
@@ -902,6 +916,7 @@ export class Game {
         }
         break;
       case 'play':
+        if (this.coop) { this.coop.play(dt); break; }
         // map view: the game is paused and the mouse scrubs the camera over the level
         if (input.hit('mapview') && !this.dialog) this.toggleMapView();
         if (this.mapView) {
@@ -928,7 +943,7 @@ export class Game {
       case 'clear':
         this.timer += dt;
         this.updateFx(dt);
-        if (this.timer > 0.8 && input.confirm()) this.finishNode();
+        if (this.timer > 0.8 && input.confirm()) this.coop ? this.coop.next() : this.finishNode();
         break;
       case 'map':
         this.updateMap(dt);
@@ -1015,7 +1030,7 @@ export class Game {
       if (input.hit('fmj')) this.armFmj();
       if (input.hit('help')) this.askForHelp();
       // E throws (but talks next to a hostage, and hacks next to a turret); G throws too
-      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage && !this.nearLock && !this.nearTurret && !this.nearSneak)) this.throwGrenade();
+      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage && !this.nearLock && !this.nearTurret && !this.nearSneak && !this.coop?.near)) this.throwGrenade();
     }
     if (input.hit('utilNext')) this.nextUtility();
 
@@ -1044,7 +1059,7 @@ export class Game {
     for (const f of this.forage) if (!f.taken && overlap(p, f)) { f.taken = true; this.gather(f.id, f.x + 4, f.y); }
     this.updateBuffs(dt);
     updateHelper(this, dt);
-    this.updateEnemies(dt);
+    this.coop ? this.coop.foes(dt) : this.updateEnemies(dt);
     this.updateFx(dt);
 
     this.followers.forEach((f, i) => {
@@ -1155,7 +1170,7 @@ export class Game {
       const p = this.player;
       const touch = g.enemy
         ? g.x > p.x - 2 && g.x < p.x + p.w + 2 && g.y > p.y - 4 && g.y < p.y + p.h // the Marshal's grenades go off on you
-        : this.guards.some((e) => g.x > e.x - 2 && g.x < e.x + e.w + 2 && g.y > e.y - 4 && g.y < e.y + e.h);
+        : this.guards.some((e) => e.hp > 0 && g.x > e.x - 2 && g.x < e.x + e.w + 2 && g.y > e.y - 4 && g.y < e.y + e.h);
       if (g.fuse <= 0 || touch) {
         this.grenades.splice(i, 1);
         this.detonate(g);
@@ -1183,7 +1198,7 @@ export class Game {
     let cx = Math.floor(g.x / TILE), cy = Math.floor(g.y / TILE);
     if (this.solid(cx, cy)) cy -= 1; // wedged in a block: go off just above it
     const tiles = blastArea(cx, cy, u.rx, u.ry, (x, y) => this.solid(x, y));
-    const cloud = { type: g.type, enemy: g.enemy, tiles, set: new Set(tiles.map(([x, y]) => y * this.lvl.width + x)), t: u.linger || (g.type === 'frag' ? 0.35 : 0.5), max: u.linger || (g.type === 'frag' ? 0.35 : 0.5), tick: TICK };
+    const cloud = { type: g.type, enemy: g.enemy, ghost: g.ghost, tiles, set: new Set(tiles.map(([x, y]) => y * this.lvl.width + x)), t: u.linger || (g.type === 'frag' ? 0.35 : 0.5), max: u.linger || (g.type === 'frag' ? 0.35 : 0.5), tick: TICK };
     this.clouds.push(cloud);
     if (g.type === 'frag') {
       this.burst(g.x, g.y, '#ffb030', 22, 160);
@@ -1191,10 +1206,10 @@ export class Game {
       this.shake = 0.3;
       sfx('boom');
       // the blast cracks player-placed dirt around it
-      for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.solid(x + dx, y + dy)) this.damageBlock(x + dx, y + dy, 10);
+      if (!g.ghost) for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.solid(x + dx, y + dy)) this.damageBlock(x + dx, y + dy, 10);
       // and blows open secret-room bricks, dirt and clay it touches, and cracks concrete (Kris)
       const hit = new Set();
-      for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (!g.ghost) for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const tx = x + dx, ty = y + dy, k = ty * this.lvl.width + tx;
         if (hit.has(k)) continue;
         hit.add(k);
@@ -1210,6 +1225,7 @@ export class Game {
 
   // Who is standing in a blast or gas cloud, and what it does to them.
   blastHits(c) {
+    if (c.ghost) return; // a teammate's: their own game does the hitting
     const u = UTILITY[c.type], LW = this.lvl.width;
     const inside = (b) => {
       for (const px of [b.x + 1, b.x + b.w / 2, b.x + b.w - 1])
@@ -1639,7 +1655,7 @@ export class Game {
     } else if (mouse.active) {
       this.aim = Math.atan2(mouse.y + this.camY - py, mouse.x + this.camX - px);
       this.aiming = true;
-      this.shooting = mouse.down;
+      this.shooting = mouse.down && !input.muted;
     } else {
       this.aim = p.face > 0 ? 0 : Math.PI;
       this.aiming = false;
@@ -1694,7 +1710,7 @@ export class Game {
     if (far && Math.hypot(cxp - (p.x + 5), cyp - (p.y + 7)) > TILE * 4)
       return quiet || this.warnOnce('far', 'Too far away. Holding F you can place dirt up to 4 tiles from you.');
     const box = { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
-    if (overlap(box, p) || this.guards.some((e) => overlap(box, e)) || (this.hostage && overlap(box, this.hostage))) return;
+    if (overlap(box, p) || this.guards.some((e) => overlap(box, e)) || this.coop?.inBox(box) || (this.hostage && overlap(box, this.hostage))) return;
     this.setTile(tx, ty, T.DIRT);
     this.placed.set(ty * this.lvl.width + tx, 10);
     run.dirt--;
@@ -2046,7 +2062,7 @@ export class Game {
 
   hurt(amount, hazard = false) {
     const p = this.player;
-    if (p.inv > 0 || this.run.god) return;
+    if (p.inv > 0 || this.run.god || p.down || p.remote) return;
     if (!hazard && Math.random() < this.fx.block) {
       p.inv = 0.5;
       this.popup('Blocked', p.x + 5, p.y - 8, '#6fb6ff');
@@ -2073,7 +2089,8 @@ export class Game {
     p.vy = -160;
     p.vx = -p.face * 120;
     p.climb = false;
-    if (p.hp <= 0) {
+    if (p.hp <= 0 && this.coop) this.coop.goDown();
+    else if (p.hp <= 0) {
       this.run.lives -= 1;
       this.burst(p.x + 5, p.y + 7, this.animal.look.fur, 20, 140);
       this.state = 'dead';
@@ -2085,10 +2102,12 @@ export class Game {
 
   updateInteractions(dt) {
     const p = this.player;
+    if (p.down) { this.nearLock = this.nearTurret = this.nearSneak = null; this.nearHostage = false; return; }
     for (const k of this.keys)
       if (!k.taken && overlap(p, k)) {
         k.taken = true;
         this.keysHeld.add(k.id);
+        this.coop?.emit('key', { id: k.id });
         this.run.score++;
         this.popup('Key found!', k.x + 5, k.y - 6, '#ffd23f');
         if (this.lvl.exitKey && k.id === this.lvl.exitKey.id) this.log('You found the exit key. The exit door won\'t open without it.', '#ffd23f');
@@ -2102,6 +2121,7 @@ export class Game {
       const gx = g.x * TILE + 8, gy = g.y * TILE + 8;
       if (Math.abs(p.x + 5 - gx) < 20 && Math.abs(p.y + 7 - gy) < 22) {
         this.openedGates.add(g.id);
+        this.coop?.emit('gate', { id: g.id });
         this.addXp('engineering', 40);
         for (const c of this.lvl.gateCells)
           if (c.id === g.id) {
@@ -2167,6 +2187,7 @@ export class Game {
       const id = this.lvl.exitKey.id;
       if (this.keysHeld.has(id)) {
         this.door.locked = false;
+        this.coop?.emit('door', {});
         this.openedGates.add(id);
         this.popup(`Door unlocked! +${EXIT_UNLOCK_XP} XP`, this.door.x + 8, this.door.y - 16, '#9cf0a0');
         this.log(`The key turns and the exit door unlocks. +${EXIT_UNLOCK_XP} Engineering XP.`, '#9cf0a0');
@@ -2185,7 +2206,8 @@ export class Game {
       this.doorT = inDoor ? Math.min(DOOR_TIME, (this.doorT || 0) + dt) : Math.max(0, (this.doorT || 0) - dt * 2);
       if (inDoor && Math.random() < 0.4) this.particles.push({ x: this.door.x + 8 + (Math.random() - 0.5) * 14 * this.doorScale(), y: this.door.y + 32 - Math.random() * 30 * this.doorScale(), vx: 0, vy: -20, t: 0.4, color: '#ffd23f' });
     }
-    const through = this.door && this.doorT >= DOOR_TIME;
+    let through = this.door && this.doorT >= DOOR_TIME;
+    if (this.coop) { p.atDoor = !!through; through = false; } // co-op: the level ends when everyone is here
     if (through) this.doorT = 0;
     if (through && this.run.practice) {
       sfx('door');
@@ -2200,24 +2222,29 @@ export class Game {
       this.startLevel(this.run.level, this.run.inLevel, true);
       return;
     }
-    if (through) {
-      this.state = 'clear';
-      this.timer = 0;
-      this.clearTime = this.levelTime || 0;
-      const run = this.run;
-      run.time = (run.time || 0) + this.clearTime;
-      this.clearBest = null;
-      if (run.daily) this.clearBest = record('daily', run.daily, this.clearTime, run.animal);
-      else if (!run.dev && NODES[run.inLevel]?.kind === 'dungeon') { run.clears = (run.clears || 0) + 1; this.clearBest = record('levels', `${run.phase}-${run.inLevel}`, this.clearTime, run.animal); }
-      sfx('door');
-      this.log(`${this.levelLabel} cleared in ${clock(this.clearTime, true)}. Enemies defeated: ${this.kills}. Score: ${this.run.score}.`, '#ffd23f');
-    }
+    if (through) this.levelDone();
   }
 
-  updateEnemies(dt) {
+  // Through the exit: the level is cleared.
+  levelDone() {
+    this.state = 'clear';
+    this.timer = 0;
+    this.clearTime = this.levelTime || 0;
+    const run = this.run;
+    run.time = (run.time || 0) + this.clearTime;
+    this.clearBest = null;
+    if (run.daily) this.clearBest = record('daily', run.daily, this.clearTime, run.animal);
+    else if (!run.dev && !run.coop && NODES[run.inLevel]?.kind === 'dungeon') { run.clears = (run.clears || 0) + 1; this.clearBest = record('levels', `${run.phase}-${run.inLevel}`, this.clearTime, run.animal); }
+    sfx('door');
+    this.log(`${this.levelLabel} cleared in ${clock(this.clearTime, true)}. Enemies defeated: ${this.kills}. Score: ${this.run.score}.`, '#ffd23f');
+  }
+
+  // (co-op calls it with one human or turret at a time, each after the player nearest to it)
+  updateEnemies(dt, guards = this.guards, turrets = this.turrets, hacked = this.hacked) {
     const p = this.player, lv = this.run.level, diff = difficultyFor(lv);
     const near = (e) => Math.abs(e.x - p.x) < W && Math.abs(e.y - p.y) < HPX;
-    for (const e of this.guards) {
+    const coop = this.coop; // each player checks who bumps into them themselves
+    for (const e of guards) {
       if (!near(e) && !e.d.boss && !e.minion) continue; // far-away humans sleep
       const d = e.d;
       if (d.truck) { this.updateWarden(e, dt); continue; }
@@ -2240,7 +2267,7 @@ export class Game {
       const ex = e.x + e.w / 2, ey = e.y + e.h;
       const dx = p.x + 5 - ex, dy = p.y + p.h - ey;
       const facing = Math.sign(dx) === e.dir || Math.abs(dx) < 24;
-      const sight = (e.alerted ? 190 : this.fx.sight * this.items.sight) * d.sight * diff.sight;
+      const sight = (e.alerted ? 190 : p.sight ?? this.fx.sight * this.items.sight) * d.sight * diff.sight;
       if (this.updateCover(e, dt, dx, dy, sight, diff)) {
         this.moveBody(e, dt);
         continue;
@@ -2258,7 +2285,7 @@ export class Game {
           if (d.rush) this.updateRusher(e, dt, dx, dy);
           else this.updateFlanker(e, dt, dx, dy, sees, diff);
           this.moveBody(e, dt);
-          if (overlap(p, e)) {
+          if (!coop && overlap(p, e)) {
             if (this.items.thorns && p.inv <= 0) this.damage(e, this.items.thorns, true, 0);
             this.hurt(e.lunge > 0 ? d.dmg : 0.5);
           }
@@ -2298,12 +2325,12 @@ export class Game {
         if (!this.footing(ax, e.y + e.h + 2)) e.vx = 0;
       }
       this.moveBody(e, dt);
-      if (overlap(p, e)) {
+      if (!coop && overlap(p, e)) {
         if (this.items.thorns && p.inv <= 0) this.damage(e, this.items.thorns, true, 0); // Porcupine Quills
         this.hurt(d.role === 'heavy' ? 1 : 0.5);
       }
     }
-    for (const e of this.turrets) {
+    for (const e of turrets) {
       if (!near(e)) continue;
       e.flash -= dt;
       const cx = p.x + 5 - (e.x + 7), cy = p.y + 7 - (e.y + 3);
@@ -2320,7 +2347,7 @@ export class Game {
       }
     }
     // hacked turrets shoot the nearest human (or unhacked turret) they can see
-    for (const e of this.hacked) {
+    for (const e of hacked) {
       if (!near(e)) continue;
       let foe = null, best = 210;
       for (const list of [this.guards, this.turrets])
@@ -2346,6 +2373,7 @@ export class Game {
   hackTurret(e) {
     this.turrets.splice(this.turrets.indexOf(e), 1);
     this.hacked.push(e);
+    this.coop?.emit('hack', { n: e.nid });
     this.nearTurret = null;
     e.cd = 0.5;
     e.flash = 0;
@@ -2778,7 +2806,7 @@ export class Game {
     const below = this.tile(tx, ty + 1);
     if (this.tile(tx, ty) !== T.AIR || !(isSolid(below) || below === T.PLAT)) return false;
     const box = { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
-    if (overlap(box, this.player) || this.guards.some((o) => o !== e && overlap(box, o))) return false;
+    if (overlap(box, this.player) || this.coop?.inBox(box) || this.guards.some((o) => o !== e && overlap(box, o))) return false;
     this.setTile(tx, ty, T.DIRT);
     this.placed.set(ty * this.lvl.width + tx, 10);
     this.burst(tx * TILE + 8, ty * TILE + 8, this.theme.dirt, 6, 40);
@@ -2909,15 +2937,22 @@ export class Game {
     }
     if (isGuard) e.alerted = true;
     if (!bot) this.addXp('attack', Math.min(dmg, e.hp) * ATTACK_PER_DMG);
-    e.hp -= dmg;
     e.flash = 0.08;
     sfx('hit');
+    if (this.coop && !this.coop.host) return this.coop.hit(e, dmg, air); // the host keeps everyone's health
+    e.hp -= dmg;
     if (e.hp > 0) return;
+    this.coop?.emit('kill', { n: e.nid, by: this.coop.me, air });
+    this.die(e, isGuard, air, !bot);
+  }
+
+  // mine: you did it (and not your turret)
+  die(e, isGuard, air, mine) {
     const list = isGuard ? this.guards : this.turrets;
     list.splice(list.indexOf(e), 1);
     this.burst(e.x + e.w / 2, e.y + e.h / 2, isGuard ? e.d.look.shirt : '#ffb030', 14, 120);
     this.kills++;
-    if (!bot && this.lv.attack >= PERK && this.run.guns[this.run.gun]) {
+    if (mine && this.lv.attack >= PERK && this.run.guns[this.run.gun]) {
       // Attack 20: every kill loads a fifth of a magazine, free
       const st = this.run.guns[this.run.gun], full = magSize(this.run, this.run.gun);
       st.mag = Math.min(full, st.mag + Math.ceil(full / 5));
@@ -3407,11 +3442,11 @@ export class Game {
         const tx = Math.floor(b.x / TILE), ty = Math.floor(b.y / TILE), c = this.tile(tx, ty);
         if (isSolid(c) && !(b.fmj && (c === T.DIRT || c === T.CLAY))) {
           dead = true;
-          if (c === T.SECRET && b.friendly && !b.bot) this.hitSecret(tx, ty);
-          if (!b.splash && b.kind !== 'shell' && !this.damageBlock(tx, ty, 3) && c === T.DIRT && b.friendly) this.shootDirt(tx, ty); // bullets chip placed dirt, and slowly wear down natural dirt
+          if (c === T.SECRET && b.friendly && !b.bot && !b.ghost) this.hitSecret(tx, ty);
+          if (!b.ghost && !b.splash && b.kind !== 'shell' && !this.damageBlock(tx, ty, 3) && c === T.DIRT && b.friendly) this.shootDirt(tx, ty); // bullets chip placed dirt, and slowly wear down natural dirt
         }
       }
-      if (!dead && b.friendly) {
+      if (!dead && b.friendly && !b.ghost) {
         // a shot whizzing past a human (a miss, already beyond them) alerts
         // them: they turn to face where it came from, and will see you if
         // you're in their line of sight. A shot that hits still counts as a
@@ -3426,10 +3461,12 @@ export class Game {
             if (!e.alerted || e.dir !== from) this.popup(e.alerted ? '!' : '?!', cx, e.y - 10, '#ff5a4a');
             e.alerted = true;
             e.dir = from;
+            this.coop?.alert(e);
           }
         }
       }
-      if (!dead && b.friendly) {
+      if (!dead && b.ghost) dead = this.coop.ghostHits(b); // a teammate's shot: just for show
+      else if (!dead && b.friendly) {
         for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
           for (const e of [...list])
             // humans' heads poke a few pixels above their hitbox, so the hit area starts higher
@@ -3455,9 +3492,10 @@ export class Game {
         // (swept along this frame's path so fast rounds like the Marshal's sniper can't skip past you)
         if (!b.blast) this.hurt(b.dmg ?? 1);
         dead = true;
-      }
+      } else if (!dead && this.coop?.ghostHits(b)) dead = true;
       if (dead) {
-        if (b.blast) this.enemyBlast(b);
+        if (b.ghost && b.splash) this.coop.ghostBlast(b);
+        else if (b.blast) this.enemyBlast(b);
         else if (b.splash) this.explode(b.x, b.y, b.splash, b.dmg, b.air, b.friendly);
         else if (b.t > 0) this.burst(b.x, b.y, b.friendly ? b.color : '#ff5a4a', 3, 50);
         this.bullets.splice(i, 1);
@@ -3471,7 +3509,7 @@ export class Game {
       k.delay -= dt;
       const touching = overlap(p, k);
       if (k.dropped && !touching) k.dropped = false; // a gun you dropped waits until you step off it
-      if (k.delay <= 0 && this.state === 'play' && touching && !k.dropped) {
+      if (k.delay <= 0 && this.state === 'play' && touching && !k.dropped && !p.down) {
         this.pickups.splice(i, 1);
         this.collect(k.item, k.x + 4, k.y);
       }
@@ -3668,6 +3706,7 @@ export class Game {
       this.changed();
     } else if (c.special === 'map') {
       this.hasMap = true;
+      this.coop?.emit('find', { what: 'map' });
       this.ui && (this.ui.mapDirty = true);
       this.popup('Level map!', c.x + 7, c.y - 8, '#7fd8ff');
       this.log('You found the level map. Every room now shows on your minimap.', '#7fd8ff');
@@ -3675,6 +3714,7 @@ export class Game {
       this.changed();
     } else if (c.special === 'compass') {
       this.hasCompass = true;
+      this.coop?.emit('find', { what: 'compass' });
       this.ui && (this.ui.mapDirty = true);
       this.popup('Compass!', c.x + 7, c.y - 8, '#ffd23f');
       this.log('You found the compass. It points to the exit, and the minimap marks the keys.', '#ffd23f');
@@ -3838,6 +3878,7 @@ export class Game {
     if (this.state === 'intro') this.intro.draw(ctx, W, HPX);
     else if (this.state === 'title') this.drawTitle();
     else if (this.state === 'select') this.drawSelect();
+    else if (this.state === 'coop') this.coop.drawMenu(ctx, W, HPX);
     else if (this.state === 'over') this.drawOver();
     else if (this.state === 'won') this.drawWon();
     else if (this.state === 'credits') this.credits.draw(ctx, W, HPX);
@@ -3849,7 +3890,7 @@ export class Game {
       if (this.state === 'clear') this.drawClear();
       if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [`${this.run.lives} lives left`] : this.inBoss ? ['The phase starts over'] : []);
       if (this.mapView) this.drawMapView();
-      if (this.paused) this.panel('Paused', ['Space, P or Esc to resume', 'M, Tab or click the minimap for the map', 'N to mute', 'X to exit the level (back to the map)']);
+      if (this.paused) this.panel('Paused', ['Space, P or Esc to resume', 'M, Tab or click the minimap for the map', 'N to mute', this.coop ? 'X to leave the room. The others keep playing meanwhile!' : 'X to exit the level (back to the map)']);
     }
     ctx.restore();
   }
@@ -3879,10 +3920,46 @@ export class Game {
     ctx.restore();
   }
 
+  // You or a teammate: p is the body, held the gun's id.
+  drawHero(p, frames, held, aim, full) {
+    const ctx = this.ctx, t = this.t;
+    const fr = p.climb || p.cling || p.hang ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
+    const feet = p.y + p.h;
+    ctx.save();
+    if (p.down) { // knocked down (co-op): on your back until someone helps
+      ctx.translate(p.x + 5, feet - 5);
+      ctx.rotate(-Math.PI / 2);
+      ctx.translate(-p.x - 5, -feet + 12);
+    }
+    if (p.dodgeT > 0) {
+      // forward roll: curl up small and tumble once
+      const cx = p.x + 5;
+      ctx.translate(cx, feet - 7);
+      ctx.rotate((1 - p.dodgeT / p.dodgeLen) * Math.PI * 2 * p.dodgeDir);
+      ctx.scale(0.7, 0.7);
+      ctx.translate(-cx, -(feet - 11)); // spin around the middle of the body
+    } else if (p.duck) {
+      ctx.translate(0, feet);
+      ctx.scale(1, 0.65);
+      ctx.translate(0, -feet);
+    }
+    // wall slide: its own pose, gun put away (the raccoon and full Tactical cling instead, gun out)
+    const gun = p.climb || p.dodgeT > 0 || p.slide || p.down ? null : held;
+    const pose = p.dodgeT > 0 ? 3 : p.slide ? 4 : fr;
+    const sx = p.x + 5 - 12, sy = (p.duck ? feet : p.y + p.h) - 24;
+    if (p.slide) {
+      // pressed flat to the wall, with a little scraping judder on the way down
+      ctx.translate(p.slide > 0 ? 1 : -1, Math.floor(t * 24) % 3 === 0 ? 1 : 0);
+      if (Math.random() < 0.35) this.particles.push({ x: p.slide > 0 ? p.x + p.w + 1 : p.x - 1, y: p.y + 3 + Math.random() * 4, vx: -p.slide * 6, vy: -12, t: 0.2, color: '#e8e0d0' });
+    }
+    this.critter(frames, pose, sx, sy, p.slide ? p.slide < 0 : p.face < 0, gun, 1, aim);
+    if (p.dodgeT <= 0) this.drawGearFx(Math.round(sx), Math.round(sy), p.face < 0, full);
+    ctx.restore();
+  }
+
   // An animal with its current weapon in its paws.
   // The player's four frames wearing their current armour (built once per outfit).
-  playerFrames() {
-    const w = this.run?.worn || {}, a = this.animal || ANIMALS[this.run?.animal ?? this.sel];
+  playerFrames(w = this.run?.worn || {}, a = this.animal || ANIMALS[this.run?.animal ?? this.sel]) {
     if (!SLOTS.some((k) => w[k])) return this.sprites.animals[a.id];
     const full = gearStats(w).full;
     const key = `${a.id}|${SLOTS.map((k) => w[k] || '-').join(',')}`;
@@ -3893,8 +3970,8 @@ export class Game {
 
   // Small live touches for a full set: the tactical goggle glow and the radio's blinking light.
   // (x, y): where the 24x24 sprite was drawn; flip when facing left.
-  drawGearFx(x, y, flip) {
-    const full = this.gear?.full, ctx = this.ctx, t = this.t;
+  drawGearFx(x, y, flip, full = this.gear?.full) {
+    const ctx = this.ctx, t = this.t;
     if (!full) return;
     const at = ([px, py]) => [Math.round(flip ? x + 23 - px : x + px), Math.round(y + py)];
     if (full === 'tactical') {
@@ -4062,7 +4139,8 @@ export class Game {
     }
     ctx.fillStyle = 'rgba(16,6,18,0.8)';
     ctx.fillRect(0, 0, W, 13);
-    drawCentered(ctx, this.hasMap && this.hasCompass ? 'MAP - PAUSED. MOVE THE MOUSE TO LOOK, RIGHT CLICK ROOMS TO DRAW A ROUTE' : 'MAP - PAUSED. MOVE THE MOUSE TO LOOK AROUND', W / 2, 3, '#ffd23f');
+    const head = this.coop ? 'MAP. THE GAME GOES ON!' : 'MAP - PAUSED.';
+    drawCentered(ctx, this.hasMap && this.hasCompass ? head + ' MOVE THE MOUSE TO LOOK, RIGHT CLICK ROOMS TO DRAW A ROUTE' : head + ' MOVE THE MOUSE TO LOOK AROUND', W / 2, 3, '#ffd23f');
     ctx.fillStyle = 'rgba(16,6,18,0.8)';
     ctx.fillRect(0, HPX - 12, W, 12);
     drawCentered(ctx, 'CLICK THE MAP OR PRESS M / SPACE / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
@@ -4271,35 +4349,8 @@ export class Game {
       const fr = Math.abs(f.vx) > 10 ? 1 + (Math.floor(t * 8 + i) % 2) : 0;
       this.sprite(S.hostages[f.id][fr], f.x + 5 - 12, f.y + Math.sin(t * 3 + i) * 2, f.face < 0);
     });
-    if (this.state !== 'dead' && !(p.inv > 0 && p.dodgeT <= 0 && Math.floor(t * 20) % 2)) {
-      const fr = p.climb || p.cling || p.hang ? 1 + (Math.floor(t * 6) % 2) * (Math.abs(p.vy) > 1 ? 1 : 0) : !p.onGround ? 3 : Math.abs(p.vx) > 10 ? 1 + (Math.floor(t * 10) % 2) : 0;
-      const feet = p.y + p.h;
-      ctx.save();
-      if (p.dodgeT > 0) {
-        // forward roll: curl up small and tumble once
-        const cx = p.x + 5;
-        ctx.translate(cx, feet - 7);
-        ctx.rotate((1 - p.dodgeT / p.dodgeLen) * Math.PI * 2 * p.dodgeDir);
-        ctx.scale(0.7, 0.7);
-        ctx.translate(-cx, -(feet - 11)); // spin around the middle of the body
-      } else if (p.duck) {
-        ctx.translate(0, feet);
-        ctx.scale(1, 0.65);
-        ctx.translate(0, -feet);
-      }
-      // wall slide: its own pose, gun put away (the raccoon and full Tactical cling instead, gun out)
-      const gun = p.climb || p.dodgeT > 0 || p.slide ? null : this.run.gun;
-      const pose = p.dodgeT > 0 ? 3 : p.slide ? 4 : fr;
-      const sx = p.x + 5 - 12, sy = (p.duck ? feet : p.y + p.h) - 24;
-      if (p.slide) {
-        // pressed flat to the wall, with a little scraping judder on the way down
-        ctx.translate(p.slide > 0 ? 1 : -1, Math.floor(t * 24) % 3 === 0 ? 1 : 0);
-        if (Math.random() < 0.35) this.particles.push({ x: p.slide > 0 ? p.x + p.w + 1 : p.x - 1, y: p.y + 3 + Math.random() * 4, vx: -p.slide * 6, vy: -12, t: 0.2, color: '#e8e0d0' });
-      }
-      this.critter(this.playerFrames(), pose, sx, sy, p.slide ? p.slide < 0 : p.face < 0, gun, 1, this.aim ?? (p.face > 0 ? 0 : Math.PI));
-      if (p.dodgeT <= 0) this.drawGearFx(Math.round(sx), Math.round(sy), p.face < 0);
-      ctx.restore();
-    }
+    if (this.coop) for (const q of this.coop.mates.values()) if (vis(q)) this.drawHero(q, this.playerFrames(q.worn, ANIMALS[q.animal]), q.gun, q.aim, q.full);
+    if (this.state !== 'dead' && !(p.inv > 0 && p.dodgeT <= 0 && Math.floor(t * 20) % 2)) this.drawHero(p, this.playerFrames(), this.run.gun, this.aim ?? (p.face > 0 ? 0 : Math.PI), this.gear?.full);
     drawCases(ctx, this.cases);
     drawPuffs(ctx, this.puffs);
     for (const q of this.particles) {
@@ -4315,6 +4366,7 @@ export class Game {
       ctx.fillStyle = this.theme.rockDk;
       ctx.fillRect(x0 + TILE, y0 + TILE, (CW - 1) * TILE, (CH - 1) * TILE);
     }
+    this.coop?.drawLabels(ctx);
     for (const q of this.popups) drawCentered(ctx, q.text, q.x, q.y, q.color);
     for (const q of this.iconPops) { // "+1" next to the ingredient's icon
       this.sprite(S.ingr[q.id], q.x - 9, q.y - 2);
@@ -4544,6 +4596,7 @@ export class Game {
       ctx.fillStyle = '#ff4057';
       ctx.fillRect(Math.round(cx + Math.cos(ang) * 7) - 1, Math.round(cy + Math.sin(ang) * 7) - 1, 3, 3);
     }
+    this.coop?.drawHud(ctx, W, HPX);
     if (this.banner && this.banner.t > 0) {
       ctx.globalAlpha = Math.min(1, this.banner.t);
       drawCentered(ctx, this.banner.text, W / 2, 60, '#ffffff', 3);
@@ -4584,8 +4637,8 @@ export class Game {
     this.panel(`${this.levelLabel} cleared!`, [
       `Clear time: ${clock(this.clearTime, true)}${!this.clearBest ? '' : this.clearBest.beat ? (this.clearBest.first ? '  (first time on the board)' : `  NEW BEST! (was ${clock(this.clearBest.old, true)})`) : `  (best ${clock(this.clearBest.old, true)})`}`,
       `Enemies: ${this.kills}   Loot: ${this.found}   Rooms: ${seen}/${this.visited.length}`,
-      run.daily ? `Score: ${run.score}. Come back tomorrow for a new one.` : `Score: ${run.score}. Back to the map to pick your next stop.`,
-      this.timer > 0.8 ? 'Press Enter or click' : '',
+      run.daily ? `Score: ${run.score}. Come back tomorrow for a new one.` : run.coop ? `Score: ${run.score}. Everyone keeps what they found.` : `Score: ${run.score}. Back to the map to pick your next stop.`,
+      this.timer <= 0.8 ? '' : !this.coop || this.coop.host ? `Press Enter or click${this.coop ? ' for the next dungeon' : ''}` : 'Waiting for the host to go on',
     ]);
   }
 
@@ -4615,6 +4668,7 @@ export class Game {
     drawCentered(ctx, 'After fifty years of war, the animals have', W / 2, 54, '#ffffff');
     drawCentered(ctx, "breached humanity's final fortress.", W / 2, 64, '#ffffff');
     if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or click', W / 2, 80, '#ffd23f', 2);
+    drawText(ctx, 'C: PLAY TOGETHER ONLINE', 4, HPX - 10, '#9cf0a0');
     drawText(ctx, 'D: DEV MENU', W - 4 - textWidth('D: DEV MENU'), HPX - 10, '#9a93a8');
     const guns = ['revolver', 'arburst', 'mg', 'hunting', 'rockets'];
     ANIMALS.forEach((a, i) => this.critter(this.sprites.animals[a.id], 0, W / 2 - 140 + i * 56 + 4, HPX - 96, false, guns[i], 2));
@@ -4622,6 +4676,7 @@ export class Game {
 
   // Typed text for the dev password (letters and digits only).
   onType(e) {
+    if (this.state === 'coop') return this.coop.onType(e);
     if (this.state !== 'devpass') return;
     if (e.key === 'Backspace') this.devTyped = this.devTyped.slice(0, -1);
     else if (e.key.length === 1 && /[a-z0-9]/i.test(e.key) && this.devTyped.length < 16) this.devTyped += e.key.toLowerCase();
@@ -4716,6 +4771,17 @@ export class Game {
     drawCentered(ctx, 'Enter, Space or click to start', W / 2, 199, '#ffffff');
     const b = best().daily[today()];
     drawCentered(ctx, `W: daily dungeon, ${dayName(today())}${b ? ` (your best ${clock(b.t, true)})` : ''}     Double-tap S: practice room`, W / 2, 209, '#9cf0a0');
+  }
+
+  // Play together (src/coop.js). code: from an invite link.
+  openCoop(code) {
+    this.coop?.leave();
+    this.intro = null;
+    this.coop = new Coop(this);
+    this.state = 'coop';
+    sfx('select');
+    if (code) this.coop.join(code);
+    this.changed();
   }
 
   rollCredits() {

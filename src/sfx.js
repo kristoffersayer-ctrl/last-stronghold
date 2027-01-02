@@ -183,8 +183,10 @@ export function render(c, dest, sound, t, pitch = 1, loud = 1) {
   }
 }
 
+let hushed = false;
+export const hush = (v) => { hushed = v; }; // co-op: things happening far away from you
 function play(sound, pitch = 1, loud = 1, wait = 0) {
-  if (muted || !sound) return;
+  if (muted || hushed || !sound) return;
   try {
     const { ac: c, out: o } = audio();
     render(c, o, sound, c.currentTime + wait, pitch, loud);
