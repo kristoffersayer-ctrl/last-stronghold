@@ -264,7 +264,7 @@ export class Game {
 
   newRun(animalIdx, practice = false) {
     this.run = {
-      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], utility: { frag: 0, stun: 0, gas: 0 }, util: null, items: [], ...newArsenal(), ingr: {}, arcana: [null, null, null, null], blueprints: [], buffs: [], level: 1, companions: [],
+      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), hookshot: !!ANIMALS[animalIdx].hookshot, lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], utility: { frag: 0, stun: 0, gas: 0 }, util: null, items: [], ...newArsenal(), ingr: {}, arcana: [null, null, null, null], blueprints: [], buffs: [], level: 1, companions: [],
       seed: (Math.random() * 1e9) >>> 0, score: 0, phase: 1, cleared: [], at: 'start', inLevel: null,
     };
     this.refreshSkills();

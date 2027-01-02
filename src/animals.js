@@ -18,11 +18,11 @@ export const ANIMALS = [
   {
     // Kris's dog Maz, a brindle bullmastiff (Kris, 2027-01-02)
     id: 'dog', name: 'Maz', breed: 'Bullmastiff', speed: 100, jump: 330, luck: 0, skills: { attack: 7, defense: 7, agility: 5, engineering: 6, stealth: 5, arcana: 5 },
-    rate: 1, dig: { dirt: 0.2, clay: 0.5 },
-    ability: 'Tough, and the best digger. Breaks hard clay.',
+    rate: 1, dig: { dirt: 0.2, clay: 0.5 }, hookshot: true, // Maz starts with the hookshot (Kris)
+    ability: 'Tough, best digger, breaks hard clay. Starts with a hookshot.',
     guide: {
       style: 'Brindle bullmastiff. Sturdy all-rounder that tunnels through anything.',
-      good: ['Best digger: fastest through dirt', 'Breaks hard clay from the start', 'Tough: good Attack and Defense'],
+      good: ['Starts with a hookshot (click the mouse wheel)', 'Best digger: fastest through dirt', 'Breaks hard clay from the start', 'Tough: good Attack and Defense'],
       weak: ['Average speed and jump', 'Easy for guards to notice (low Stealth)'],
       tip: 'When the way is blocked, dig a new one.',
     },
