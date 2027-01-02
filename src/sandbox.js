@@ -676,7 +676,7 @@ export class Sandbox {
         p.roll = { t: 0, len: this.g.animal?.id === 'fox' ? 0.36 : 0.28, dx: rx / len, dy: ry / len };
         p.rollCd = 0.5;
         if (rx) p.flip = rx < 0;
-        sfx('jump');
+        sfx('roll');
       }
       if (p.roll) {
         p.roll.t += dt;

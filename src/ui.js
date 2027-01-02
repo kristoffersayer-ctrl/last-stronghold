@@ -8,7 +8,8 @@ import { phaseName } from './theme.js';
 import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } from './armor.js';
 import { TILE, CW, CH } from './levelgen.js';
 import { W as VIEW_W, HPX } from './game.js';
-import { toggleMute } from './sfx.js';
+import { toggleMute, isMuted } from './sfx.js';
+import { toggleMusic, musicOn } from './music.js';
 import { drawTabIcons } from './tabicons.js';
 import { drawSkillIcons, drawSupplyIcons } from './skillicons.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
@@ -38,7 +39,6 @@ export class UI {
     this.dirty = true;
     this.tab = 'inventory';
     this.picked = -1;
-    this.muted = false;
     this.confirmQuit = false;
     this.logEl = $('log');
     this.dialogEl = $('dialog');
@@ -181,7 +181,8 @@ export class UI {
     if (act === 'wear') g.wearSpare(+i);
     if (act === 'wearset') g.equipSet(i);
     if (act === 'util' && g.run?.utility?.[i] > 0) { g.run.util = i; g.changed(); }
-    if (act === 'mute') this.muted = toggleMute();
+    if (act === 'mute') toggleMute();
+    if (act === 'music') toggleMusic();
     if (act === 'display' || act === 'options') this.optView = act === 'display' ? 'display' : null;
     if (act === 'exitlevel') g.askExitLevel();
     if (act === 'devjump') g.devJumpMenu();
@@ -524,7 +525,7 @@ export class UI {
     const jump = this.g.run?.dev && (this.g.state === 'play' || this.g.state === 'map') ? '<button data-act="devjump">Dev: jump (J)</button>' : '';
     const exit = this.g.state === 'play' && this.g.run?.inLevel ? '<button data-act="exitlevel">Exit level</button>' : '';
     const top = exit || jump ? `<div class="row tight">${exit}${jump}</div>` : '';
-    return `${top}<div class="row tight"><button data-act="mute">Sound: ${this.muted ? 'off' : 'on'}</button><button data-act="display">Display</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
+    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button><button data-act="display">Display</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }

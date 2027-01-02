@@ -25,7 +25,8 @@ import { drawBack, drawFront, drawLight } from './gfx/side.js';
 import { drawBullet, eject, updateCases, drawCases } from './gfx/bullets.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
-import { sfx, toggleMute } from './sfx.js';
+import { sfx, shot, toggleMute } from './sfx.js';
+import { music } from './music.js';
 import { SKILLS, levelFor, startingXp, effects, XP_RATE, SKILL_XP, CONCRETE_ENG, HACK_ENG, XP_TABLE, MAX_LEVEL } from './skills.js';
 
 // The view is 216 game pixels tall (zoomed in so the animals read big);
@@ -37,6 +38,7 @@ export function setViewWidth(w) {
 }
 // Locked chests (Kris): a combo of 3/4/5 numbers (1-5, was 1-3) for tiers 1/2/3,
 // 5 tries before the lock scrambles, and Engineering XP for opening one.
+const PHASE_TUNES = ['meadow', 'market', 'courtyard', 'castle', 'dungeon'];
 export const HACK_XP = 30; // Engineering XP for hacking a turret
 export const EXIT_UNLOCK_XP = 100; // Engineering XP for unlocking a dungeon's exit door (Kris)
 export const LOCK_CHANCE = 0.25; // share of plain chests that are locked
@@ -822,8 +824,19 @@ export class Game {
 
   // ------------------------------------------------------------ update
 
+  // The tune for wherever you are: the phase's own (softer and without drums
+  // in the open world, the shop and puzzle rooms), or the boss's.
+  tune() {
+    const st = this.state, run = this.run;
+    if (st === 'intro' || st === 'over') return music(null);
+    if (!run || ['title', 'select', 'devpass', 'dev', 'won'].includes(st)) return music(PHASE_TUNES[0], true);
+    if (this.inBoss && this.boss) return music(run.phase === PHASE_COUNT ? 'king' : 'boss');
+    music(PHASE_TUNES[run.phase - 1], this.inBoss || st === 'map' || st === 'shop' || !!this.lvl?.puzzle);
+  }
+
   update(dt) {
     this.t += dt;
+    this.tune();
     if (input.hit('mute')) toggleMute();
     switch (this.state) {
       case 'intro':
@@ -1067,7 +1080,7 @@ export class Game {
     this.grenades.push({ type: id, x: p.x + 5, y: p.y + 4, vx: Math.cos(a) * 230 + p.vx * 0.3, vy: Math.sin(a) * 230 - 90, fuse: 1.2, spin: 0 });
     if (!run.utility[id]) run.util = UTIL_IDS.find((u) => run.utility[u] > 0) || id;
     this.addXp('attack', 2);
-    sfx('jump');
+    sfx('toss');
     this.changed();
   }
 
@@ -1360,7 +1373,7 @@ export class Game {
         p.h = DUCK_H;
       }
       this.addXp('agility', 2);
-      sfx('jump');
+      sfx('roll');
     }
     // S ducks: a smaller target that bullets fly over
     const wantDuck = downHeld && p.onGround && !p.climb && !ladderBelow && p.dodgeT <= 0 && !input.down('dig');
@@ -1525,7 +1538,7 @@ export class Game {
           p.airJumps--;
           this.addXp('agility', 3);
           p.jumpBuf = 0;
-          sfx('jump');
+          sfx('jump', 1.2);
           this.burst(p.x + 5, p.y + 14, '#ffffff', 5, 40);
         }
       }
@@ -1822,7 +1835,7 @@ export class Game {
         state.mag += n;
         run.ammo[run.gun] = have - n;
         p.reload = null;
-        sfx('door');
+        sfx('reload');
         this.changed();
       }
       return;
@@ -1884,7 +1897,7 @@ export class Game {
   outOfAmmo() {
     const run = this.run, p = this.player;
     p.shootCd = 0.35;
-    sfx('select');
+    sfx('empty');
     this.popup('Empty', p.x + 5, p.y - 12, '#ff6b81');
     this.warnOnce('ammo-' + run.gun, `Your ${this.gun.name} is out of ammo. Guards and chests drop ammo boxes, and hostages sell them.`);
     // swap to a slotted gun that still has rounds
@@ -1937,7 +1950,7 @@ export class Game {
     }
     if (w.splash) p.vx -= Math.cos(this.aim) * 60;
     if (w.id === 'mg') p.vx -= Math.cos(this.aim) * 8;
-    sfx(w.splash ? 'enemyShoot' : 'shoot');
+    shot(w.id);
     this.ammoDirty = true;
   }
 
@@ -1945,7 +1958,7 @@ export class Game {
   enemyBlast(b) {
     const p = this.player, shell = b.kind === 'shell';
     this.burst(b.x, b.y, shell ? '#ffb030' : '#5a6a3a', shell ? 18 : 12, shell ? 140 : 90);
-    if (shell) { this.burst(b.x, b.y, '#ff5a2e', 10, 90); this.shake = 0.2; sfx('hurt'); this.blastBlocks(b.x, b.y); } else sfx('hit');
+    if (shell) { this.burst(b.x, b.y, '#ff5a2e', 10, 90); this.shake = 0.2; sfx('boom'); this.blastBlocks(b.x, b.y); } else sfx('hit');
     if (this.state === 'play' && Math.hypot(p.x + 5 - b.x, p.y + p.h / 2 - b.y) < b.blast + 6) this.hurt(b.dmg);
   }
 
@@ -1953,7 +1966,7 @@ export class Game {
     this.burst(x, y, '#ffb030', 22, 160);
     this.burst(x, y, '#ff5a2e', 12, 100);
     this.shake = 0.25;
-    sfx('hurt');
+    sfx('boom');
     for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
       for (const e of [...list]) if (Math.hypot(e.x + e.w / 2 - x, e.y + e.h / 2 - y) < r + 8) this.damage(e, dmg, isGuard, 0, air);
     // rockets blast dirt (not stone)
@@ -2195,7 +2208,7 @@ export class Game {
         if (e.cd <= 0) {
           e.cd = Math.max(0.8, 2.2 / diff.fireRate);
           this.bullets.push({ x: e.x + 7 + Math.cos(e.ang) * 9, y: e.y + 3 + Math.sin(e.ang) * 9, vx: Math.cos(e.ang) * 120, vy: Math.sin(e.ang) * 120, friendly: false, t: 3 });
-          sfx('enemyShoot');
+          shot('foeRifle');
         }
       }
     }
@@ -2218,7 +2231,7 @@ export class Game {
       const c = Math.cos(e.ang), sn = Math.sin(e.ang);
       // bot: your turret's shot, not yours, so it trains no skills and breaks no secret bricks
       this.bullets.push({ x: e.x + 7 + c * 9, y: e.y + 3 + sn * 9, vx: c * 260, vy: sn * 260, dmg: 1.5 * (1 + 0.1 * (this.run.level - 1)), friendly: true, bot: true, t: 1.2, small: true, hit: new Set(), color: '#9cf0a0' });
-      sfx('enemyShoot');
+      shot('foeRifle');
     }
   }
 
@@ -2268,10 +2281,10 @@ export class Game {
           const gx = ex, gy = e.y + 2, a = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
           for (let i = -1; i <= 1; i++) this.bullets.push({ x: gx, y: gy, vx: Math.cos(a + i * 0.12) * 180, vy: Math.sin(a + i * 0.12) * 180, friendly: false, t: 2.2, dmg: 0.5 });
           e.aim = 0.25;
-          sfx('enemyShoot');
+          shot('foeRifle');
           e.cd = 1.3;
         }
-        if (e.actT <= 0) { e.act = 'rev'; e.actT = TRUCK.rev; e.vx = 0; e.dir = Math.sign(dx) || e.dir; this.popup('VROOM!', ex, e.y - 12, '#ff6b81'); sfx('enemyShoot'); }
+        if (e.actT <= 0) { e.act = 'rev'; e.actT = TRUCK.rev; e.vx = 0; e.dir = Math.sign(dx) || e.dir; this.popup('VROOM!', ex, e.y - 12, '#ff6b81'); sfx('rev'); }
       } else if (e.act === 'rev') {
         // the warning: the truck shakes and smokes before it charges
         e.vx = 0;
@@ -2317,7 +2330,7 @@ export class Game {
       this.burst(gx, gy, '#ffd23f', 5, 60);
       e.aim = 0.3;
       this.shake = 0.12;
-      sfx('enemyShoot');
+      shot('foeShotgun');
       e.shots = (e.shots || 0) + 1;
       e.cd = WARDEN_FOOT.cd[e.shots % 2 ? 0 : 1]; // two blasts, then a pump-and-reload pause
     } else if (e.cd <= 0) e.cd = 0.2;
@@ -2393,13 +2406,14 @@ export class Game {
       const dist = Math.hypot(dx, dy), gx = ex + e.dir * 10, gy = e.y + 12, a = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
       if (dist < 120) {
         for (let i = 0; i < 6; i++) { const sa = a + (i - 2.5) * 0.1, sp = rnd(230, 270); this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: 0.45, dmg: dist < 60 ? 1.5 : 1, small: true }); }
+        shot('foeShotgun');
         e.cd = 1.0;
       } else {
         for (let i = -1; i <= 1; i++) this.bullets.push({ x: gx, y: gy, vx: Math.cos(a + i * 0.1) * 200, vy: Math.sin(a + i * 0.1) * 200, friendly: false, t: 2, dmg: 0.5 });
+        shot('foeRifle');
         e.cd = 0.9;
       }
       e.aim = 0.25;
-      sfx('enemyShoot');
     }
     // help: rarer than the other bosses (Kris), one at a time
     if (e.helpT <= 0) {
@@ -2477,7 +2491,7 @@ export class Game {
     } else if (e.act === 'hang') {
       e.y = e.hangY + Math.sin(this.t * 3) * 1.5; // swaying on the rope
       const b = e.burst;
-      if (b && b.n > 0 && (b.t -= dt) <= 0) { shoot(aimAt(rnd(-b.spread, b.spread)), b.speed, 0.5); b.n--; b.t = b.gap; }
+      if (b && b.n > 0 && (b.t -= dt) <= 0) { shoot(aimAt(rnd(-b.spread, b.spread)), b.speed, 0.5); shot(b.n > 0 && b.speed > 250 ? 'foeRifle' : 'foePistol'); b.n--; b.t = b.gap; }
       e.cd -= dt;
       if (e.cd <= 0 && e.actT > 0.3) {
         if (e.attack === 'grenade' && !e.shots) {
@@ -2486,7 +2500,7 @@ export class Game {
           const dx = p.x + 5 - ex, dy = p.y - e.y, t = 1.0;
           this.grenades.push({ type, enemy: true, x: gx, y: gy, vx: dx / t, vy: dy / t - 300 * t, fuse: 1.6, spin: 0 });
           this.popup(UTILITY[type].name + '!', ex, e.y - 12, '#ff6b81');
-          sfx('jump');
+          sfx('toss');
           e.cd = 1.1;
         } else if (e.attack === 'smg' || e.attack === 'grenade') {
           // SMG: a fast spray of 6
@@ -2499,7 +2513,6 @@ export class Game {
         }
         e.shots++;
         e.aim = 0.3;
-        sfx('enemyShoot');
       }
       if (e.actT <= 0) { e.act = 'up'; e.actT = M.up * TICK; }
     } else if (e.act === 'up') {
@@ -2510,7 +2523,7 @@ export class Game {
       const T0 = M.sneak * TICK, el = T0 - e.actT;
       if (el > 0.25 && !e.fired) {
         if (el < 0.95) e.laser = aimAt(); // tracking, then holds still for a moment before the shot
-        if (el >= 1.3) { shoot(e.laser, M.sniperSpeed, M.sniperDmg, 1.2); e.fired = true; e.aim = 0.4; e.laser = null; sfx('enemyShoot'); this.shake = 0.15; }
+        if (el >= 1.3) { shoot(e.laser, M.sniperSpeed, M.sniperDmg, 1.2); e.fired = true; e.aim = 0.4; e.laser = null; shot('foeRifle'); this.shake = 0.15; }
       }
       if (e.actT <= 0) { e.next = 'rope'; hide(rnd(M.gap[0], M.gap[1])); }
     }
@@ -2557,7 +2570,7 @@ export class Game {
           this.bullets.push({ x: ex, y: e.y - 6, vx: tx / t, vy: Math.max(-460, (dy - 8) / t - 0.5 * g * t), grav: g, friendly: false, t: 3, dmg: 1, kind: 'shell', blast: 22 });
         }
         e.aim = 0.3;
-        sfx('enemyShoot');
+        sfx('foeLauncher');
       }
       return this.updateWarden(e, dt);
     }
@@ -2668,7 +2681,7 @@ export class Game {
       const vx = Math.max(-220, Math.min(220, dx / t));
       const vy = Math.max(-420, (dy - 8) / t - 0.5 * g * t);
       this.bullets.push({ x: ex, y: e.y - 2, vx, vy, grav: g, friendly: false, t: 3, dmg: d.dmg, kind: d.shot, blast: d.shot === 'shell' ? 26 : 14 });
-      sfx(d.shot === 'shell' ? 'enemyShoot' : 'jump');
+      sfx(d.shot === 'shell' ? 'foeLauncher' : 'toss');
       return;
     }
     const p = this.player, ty = p.y + p.h / 2 - gy;
@@ -2679,7 +2692,7 @@ export class Game {
       const a = ang + s;
       this.bullets.push({ x: ex + e.dir * 11, y: gy, vx: e.dir * Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, friendly: false, t: d.shot === 'pellets' ? 0.7 : 2.2, dmg: d.dmg, small: d.shot === 'pellets' });
     }
-    sfx('enemyShoot');
+    shot(d.shot === 'pellets' ? 'foeShotgun' : d.look.gun === 'pistol' ? 'foePistol' : 'foeRifle');
   }
 
   // A boss cycles: a fan of bullets, a lobbed volley, another fan, then calls
@@ -2695,14 +2708,14 @@ export class Game {
         const a = base + (i - (n - 1) / 2) * 0.13;
         this.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * 170, vy: Math.sin(a) * 170, friendly: false, t: 2.5, dmg: 0.5 });
       }
-      sfx('enemyShoot');
+      shot('foeRifle');
     } else if (e.pattern === 2) {
       const n = f.lobs[angry ? 1 : 0], shell = f.lob === 'shell';
       for (let i = 0; i < n; i++) {
         const t = 1.1, g = 600, tx = dx + (i - (n - 1) / 2) * 40;
         this.bullets.push({ x: e.x + e.w / 2, y: e.y, vx: tx / t, vy: Math.max(-460, (dy - 8) / t - 0.5 * g * t), grav: g, friendly: false, t: 3, dmg: shell ? 1.5 : 1, kind: f.lob, blast: shell ? 24 : 16 });
       }
-      sfx(shell ? 'enemyShoot' : 'jump');
+      sfx(shell ? 'foeLauncher' : 'toss');
     } else {
       const minions = this.guards.filter((m) => m.minion).length;
       for (let i = 0; i < 2 && minions + i < 4; i++) {
