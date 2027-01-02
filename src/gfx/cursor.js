@@ -1,25 +1,28 @@
-// The aiming cursor: a small pixel-art sight with a dark outline, so it shows
-// on bright and dark levels alike.
+// The aiming cursor: the outline of a paw with a dot in its pad (Kris's pick).
+// Yellow with a dark edge, so it shows on bright and dark levels alike. It is a
+// small picture that follows the mouse over the game screen; the browser's own
+// cursor is hidden there.
 import { makeCanvas } from '../art.js';
 
-const M = 7, N = 15; // cells across, and the middle one
-const near = (a, b) => Math.abs(a - b) < 0.5;
-// Each gives a colour slot for the cell (x, y) from the middle: 1 main, 2 centre.
-export const CURSORS = {
-  cross: (x, y) => (!x && !y ? 2 : (!x || !y) && Math.abs(x + y) > 2 && Math.abs(x + y) < 7 ? 1 : 0),
-  ring: (x, y) => (!x && !y ? 2 : near(Math.hypot(x, y), 5.2) || ((!x || !y) && Math.abs(x + y) === 6) ? 1 : 0),
-  corners: (x, y) => { const a = Math.abs(x), b = Math.abs(y); return !x && !y ? 2 : Math.max(a, b) === 5 && Math.min(a, b) > 1 ? 1 : 0; },
-  paw: (x, y) => { const a = Math.abs(x); return !x && y === 2 ? 2 : Math.hypot(x / 1.25, y - 2.4) < 2.9 || (a > 0 && a < 3 && y < -2 && y > -6) || (a > 3 && a < 6 && y < 0 && y > -4) ? 1 : 0; },
+const S = 2, N = 31, M = 15, HOT = 5; // screen pixels per cell, cells across, the middle, and how far below it the dot sits
+const oval = (x, y, cx, cy, rx, ry) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
+// The paw's shape: four toes and a pad.
+const paw = (x, y) => {
+  const a = Math.abs(x);
+  return oval(a, y, 4, -8.5, 3.6, 4.9) || oval(a, y, 10.9, -2.5, 3.6, 4.6) || oval(x, y, 0, 4.6, 6.6, 5.4) || oval(a, y, 4.4, 8, 4.7, 4);
 };
-export const HOT = { paw: 2 }; // cells the aiming point sits below the middle
-export function drawCursor(name, main = '#ffe14a', centre = '#ff3b30', s = 2) {
-  const at = CURSORS[name], pad = s >> 1, [c, x] = makeCanvas(N * s + s, N * s + s);
-  const put = (i, j, col) => { x.fillStyle = col; x.fillRect(pad + i * s, pad + j * s, s, s); };
-  const on = (i, j) => at(i - M, j - M);
+export function drawCursor(main = '#ffe14a', dot = '#ff3b30', bold = false) {
+  const [c, x] = makeCanvas(N * S, N * S);
+  const put = (i, j, col) => { x.fillStyle = col; x.fillRect(i * S, j * S, S, S); };
+  const near = (f, i, j) => f(i - 1, j) || f(i + 1, j) || f(i, j - 1) || f(i, j + 1);
+  const part = (i, j) => paw(i - M, j - M), edge = (i, j) => part(i, j) && near((p, q) => !part(p, q), i, j);
+  const line = (i, j) => edge(i, j) || (bold && part(i, j) && near(edge, i, j));
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const q = on(i, j);
-    if (q) { put(i, j, q === 2 ? centre : main); continue; }
-    if (on(i - 1, j) || on(i + 1, j) || on(i, j - 1) || on(i, j + 1)) put(i, j, '#0c0818');
+    const u = Math.abs(i - M), v = Math.abs(j - M - HOT);
+    if (u + v < 2) put(i, j, dot);
+    else if (u < 3 && v < 3 && u + v < 4) put(i, j, '#0c0818');
+    else if (line(i, j)) put(i, j, main);
+    else if (near(line, i, j) && !(bold && part(i, j) && j < M + 1)) put(i, j, '#0c0818');
   }
   return c;
 }
