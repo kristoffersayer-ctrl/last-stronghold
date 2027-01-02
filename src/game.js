@@ -1,3 +1,4 @@
+import { LOCK_DIGITS, lockDigits, markGuess } from './locks.js';
 import { generateLevel, T, TILE, CW, CH, isSolid, SECRET_HITS } from './levelgen.js';
 import { themeFor, phaseName, PHASES } from './theme.js';
 import { buildPuzzle, buildBossRoom, buildPractice } from './rooms.js';
@@ -54,7 +55,7 @@ export const ALL_FREED_SCORE = 10;
 export const HACK_XP = 30; // Engineering XP for hacking a turret
 export const EXIT_UNLOCK_XP = 100; // Engineering XP for unlocking a dungeon's exit door (Kris)
 export const LOCK_CHANCE = 0.25; // share of plain chests that are locked
-export const LOCK_DIGITS = [0, 3, 4, 5];
+export { LOCK_DIGITS, LOCK_SHORTER, lockDigits, markGuess } from './locks.js';
 export const LOCK_XP = [0, 20, 40, 80];
 export const LOCK_TRIES = 5;
 // XP balance (2026-12-24): even end-of-run levels across skills
@@ -3893,7 +3894,7 @@ export class Game {
 
   // ---- combination locks
   newCombo(c) {
-    const n = LOCK_DIGITS[c.lock];
+    const n = lockDigits(c.lock, this.lv?.engineering || 1);
     c.combo = { code: Array.from({ length: n }, () => 1 + Math.floor(Math.random() * LOCK_MAX)), guess: Array(n).fill(1), mark: Array(n).fill(null), tries: 0, sel: 0 };
   }
 
@@ -3908,8 +3909,8 @@ export class Game {
     if (this.ui && !this.ui.portraits.lock) this.ui.portraits.lock = lockPortrait(this.sprites.items.chest);
     this.setDialog({
       who: { id: 'lock', name: 'Locked chest', kind: 'lock' },
-      title: `Locked chest, tier ${c.lock} (${k.code.length} numbers)`,
-      text: `${note}Each number is 1 to ${LOCK_MAX}. Up/down changes one, left/right picks one. Green is right, red is wrong. ${left} ${left === 1 ? 'try' : 'tries'} left before it scrambles.`,
+      title: `Locked chest, tier ${c.lock} (${k.code.length} numbers${k.code.length < LOCK_DIGITS[c.lock] ? `, ${LOCK_DIGITS[c.lock] - k.code.length} fewer for your Engineering` : ''})`,
+      text: `${note}Each number is 1 to ${LOCK_MAX}. Up/down changes one, left/right picks one. Green is right, yellow is in the combination but somewhere else, red isn't in it (or not that many times). ${left} ${left === 1 ? 'try' : 'tries'} left before it scrambles.`,
       lock: c, sel: 0,
       options: [{ label: 'Solve', fn: () => this.solveLock(c) }, { label: 'Leave', fn: () => this.setDialog(null) }],
     });
@@ -3927,7 +3928,7 @@ export class Game {
   solveLock(c) {
     const k = c.combo;
     k.tries++;
-    k.mark = k.guess.map((g, i) => g === k.code[i]);
+    k.mark = markGuess(k.guess, k.code);
     if (k.mark.every(Boolean)) {
       sfx('rare');
       const xp = LOCK_XP[c.lock];
