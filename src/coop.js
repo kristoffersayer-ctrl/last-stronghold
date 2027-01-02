@@ -169,7 +169,7 @@ export class Coop {
     if (this.host) {
       if (m.t === 'hello') return this.hello(id, m);
       const from = this.seats.get(id);
-      if (from === undefined || !['st', 'me', 'tile', 'shot', 'nade', 'hit', 'alert', 'hack', 'key', 'gate', 'door', 'find', 'item', 'help'].includes(m.t)) return;
+      if (from === undefined || !['st', 'me', 'tile', 'shot', 'nade', 'hit', 'alert', 'hack', 'key', 'gate', 'door', 'find', 'item', 'route', 'help'].includes(m.t)) return;
       m.f = from;
       if (m.t !== 'hit' && m.t !== 'alert') this.net.all(m, m.t === 'st', id); // pass it on to the others
     } else if (['welcome', 'lobby', 'begin', 'sync', 'no', 'bye', 'clear', 'over'].includes(m.t)) return this.fromHost(m);
@@ -196,7 +196,7 @@ export class Coop {
       // the game is on: give them the level as it is now
       const g = this.g, k = g.keys.filter((q) => q.taken).map((q) => q.id);
       this.net.send(id, this.beginMsg());
-      this.net.send(id, { t: 'sync', L: this.L, tiles: [...this.tiles], keys: k, gates: [...g.openedGates], door: !!g.door && !g.door.locked, left: [...g.guards, ...g.turrets].map((e) => e.nid), hacked: g.hacked.map((e) => e.nid), map: g.hasMap, compass: g.hasCompass, items: this.items, gold: !!this.chest('golden')?.open });
+      this.net.send(id, { t: 'sync', L: this.L, tiles: [...this.tiles], keys: k, gates: [...g.openedGates], door: !!g.door && !g.door.locked, left: [...g.guards, ...g.turrets].map((e) => e.nid), hacked: g.hacked.map((e) => e.nid), map: g.hasMap, compass: g.hasCompass, items: this.items, gold: !!this.chest('golden')?.open, routes: [[0, g.route], ...[...this.mates.values()].map((q) => [q.i, q.path])] });
       this.shareMe();
       for (const q of this.mates.values()) if (q.i !== i) this.net.send(id, { t: 'me', f: q.i, a: q.animal, worn: q.worn });
     }
@@ -248,6 +248,7 @@ export class Coop {
       if (m.map) this.find('map');
       if (m.compass) this.find('compass');
       if (m.gold && this.chest('golden')) this.chest('golden').open = true;
+      for (const [i, r] of m.routes || []) if (this.mates.has(i)) this.drawn(this.mates.get(i), r);
       // the Items the others found before you came (the ones that work once are used up)
       const had = (Array.isArray(m.items) ? m.items : []).filter((id) => Object.hasOwn(ITEM, id)).slice(0, 60);
       if (had.length) {
@@ -298,7 +299,7 @@ export class Coop {
     input.muted = false;
     sfx('door');
     g.startLevel(difficulty(phase, id), id);
-    for (const q of this.mates.values()) Object.assign(q, { x: g.spawn.x, y: g.spawn.y, tx: g.spawn.x, ty: g.spawn.y, down: false, out: false, atDoor: false, quiet: 0 });
+    for (const q of this.mates.values()) Object.assign(q, { x: g.spawn.x, y: g.spawn.y, tx: g.spawn.x, ty: g.spawn.y, down: false, out: false, atDoor: false, quiet: 0, path: [], route: [] });
     for (const e of g.guards) { e.tx = e.x; e.ty = e.y; }
     this.wornKey = '';
     if (this.count > 1) g.log(`${this.count} of you are in here. Humans are tougher for it. If a friend goes down, stand next to them and hold E. The exit opens once everyone is in it.`, '#9cf0a0');
@@ -405,6 +406,7 @@ export class Coop {
       sfx('rare');
       return;
     }
+    if (m.t === 'route') return this.drawn(q, m.r);
     if (m.t === 'item') {
       const c = this.chest('golden');
       if (!Object.hasOwn(ITEM, m.id) || !c || c.open) return; // (open: you both got to it at once, so you have it)
@@ -609,6 +611,27 @@ export class Coop {
     g[kind === 'map' ? 'hasMap' : 'hasCompass'] = true;
     if (c) c.open = true;
     if (g.ui) g.ui.mapDirty = true;
+  }
+
+  // A teammate drew on the map (they send the whole path each time).
+  drawn(q, cells) {
+    const g = this.g, n = g.visited.length, was = q.path?.length || 0;
+    q.path = (Array.isArray(cells) ? cells : []).slice(0, n).filter((c) => Number.isInteger(c) && c >= 0 && c < n);
+    q.route = q.path;
+    if (was < 2 && q.path.length === 2) g.log(`${this.nameOf(q)} is drawing a path on the map.`, q.color);
+    if (g.ui) g.ui.mapDirty = true;
+  }
+
+  // Reaching the last room of a teammate's path: done with it, on your screen only.
+  entered(cell, from) {
+    if (cell === from) return;
+    for (const q of this.mates.values()) if (q.route?.length && q.route[q.route.length - 1] === cell) q.route = [];
+  }
+
+  // Everyone's paths, for the game screen and the minimap.
+  routes() {
+    const rgb = (i) => [1, 3, 5].map((k) => parseInt(COLORS[i].slice(k, k + 2), 16)).join();
+    return [[this.g.route, rgb(this.me), this.me - 1], ...[...this.mates.values()].map((q) => [q.route, rgb(q.i), q.i - 1])];
   }
 
   // You opened the golden chest: the same Item for all of you. It is rolled from the

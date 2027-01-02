@@ -613,15 +613,15 @@ export class UI {
         const same = (j) => g.groupOf && g.groupOf[i] >= 0 && g.groupOf[i] === g.groupOf[j];
         c.fillRect(ox + rx * s, oy + ry * s, rx + 1 < cols && same(i + 1) ? s : box, ry + 1 < rows && same(i + cols) ? s : box);
       }
-    if (g.route?.length) {
+    for (const [route, rgb, off] of g.routes()) {
       // the planned route, same colours as on the big screen
-      const at = (cell) => [ox + (cell % cols) * s + box / 2, oy + Math.floor(cell / cols) * s + box / 2];
-      for (const [w, col] of [[Math.max(2, s / 5), 'rgba(10,6,16,0.25)'], [1, 'rgba(255,236,140,0.5)']]) {
+      const at = (cell) => [ox + (cell % cols) * s + box / 2 + off, oy + Math.floor(cell / cols) * s + box / 2 + off];
+      for (const [w, col] of [[Math.max(2, s / 5), 'rgba(10,6,16,0.25)'], [1, `rgba(${rgb || '255,236,140'},${rgb ? 0.8 : 0.5})`]]) {
         c.lineWidth = w;
         c.strokeStyle = col;
         c.lineJoin = 'round';
         c.beginPath();
-        g.route.forEach((cell, j) => { const [x, y] = at(cell); j ? c.lineTo(x, y) : c.moveTo(x, y); });
+        route.forEach((cell, j) => { const [x, y] = at(cell); j ? c.lineTo(x, y) : c.moveTo(x, y); });
         c.stroke();
       }
       c.lineWidth = 1;

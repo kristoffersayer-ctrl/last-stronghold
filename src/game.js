@@ -1045,9 +1045,11 @@ export class Game {
       if (this.groupOf[cell] >= 0) for (const c of this.lvl.groups[this.groupOf[cell]]) this.visited[c] = 1;
       this.ui && (this.ui.mapDirty = true);
     }
+    this.coop?.entered(cell, this.cell);
+    const came = !this.coop || cell !== this.cell; // (in co-op a path may lead your friends to where you stand)
     this.cell = cell;
     // reaching the last room of a route finishes it
-    if (this.route?.length && cell === this.route[this.route.length - 1]) {
+    if (came && this.route?.length && cell === this.route[this.route.length - 1]) {
       this.route = [];
       this.popup('Route done', p.x + 5, p.y - 12, '#ffec8c');
       this.ui && (this.ui.mapDirty = true);
@@ -4091,22 +4093,27 @@ export class Game {
     else if (at >= 0 && at === r.length - 1) r.pop();
     else if (at >= 0) r.length = at + 1;
     else r.push(cell);
+    this.coop?.emit('route', { r });
     sfx('select');
     if (this.ui) this.ui.mapDirty = true;
+  }
+
+  // Every route to show: [rooms, colour, how far beside the others]. In co-op
+  // your friends' routes show too, each in its player's colour.
+  routes() {
+    return (this.coop ? this.coop.routes() : [[this.route, null, 0]]).filter(([r]) => r?.length);
   }
 
   // The route as a faint see-through line: a soft dark band under a thin pale
   // gold core, so it reads on bright sky and dark stone without standing out. Call inside the
   // world transform.
-  drawRoute() {
-    const r = this.route;
-    if (!r || !r.length) return;
+  drawRoute(r, rgb, off) {
     const ctx = this.ctx, cols = this.lvl.cols;
-    const pt = (c) => [((c % cols) * CW + CW / 2) * TILE, (Math.floor(c / cols) * CH + CH / 2) * TILE];
+    const pt = (c) => [((c % cols) * CW + CW / 2) * TILE + off * 3, (Math.floor(c / cols) * CH + CH / 2) * TILE + off * 3];
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    for (const [w, col] of [[3, 'rgba(10,6,16,0.18)'], [1, 'rgba(255,236,140,0.35)']]) {
+    for (const [w, col] of [[3, 'rgba(10,6,16,0.18)'], [1, `rgba(${rgb || '255,236,140'},${rgb ? 0.85 : 0.35})`]]) {
       ctx.lineWidth = w;
       ctx.strokeStyle = col;
       ctx.beginPath();
@@ -4117,7 +4124,7 @@ export class Game {
       const [x, y] = pt(c);
       ctx.fillStyle = 'rgba(10,6,16,0.2)';
       ctx.fillRect(x - 2, y - 2, 4, 4);
-      ctx.fillStyle = i === 0 ? 'rgba(156,240,160,0.45)' : i === r.length - 1 ? 'rgba(255,64,87,0.45)' : 'rgba(255,236,140,0.4)';
+      ctx.fillStyle = i === 0 ? 'rgba(156,240,160,0.45)' : i === r.length - 1 ? 'rgba(255,64,87,0.45)' : `rgba(${rgb || '255,236,140'},${rgb ? 0.85 : 0.4})`;
       ctx.fillRect(x - 1, y - 1, 2, 2);
     });
     ctx.restore();
@@ -4410,12 +4417,10 @@ export class Game {
     if (!this.mapView) this.coop?.drawStreams(ctx, W, HPX); // the light between teammates, under the bullets
     this.drawRounds(ctx);
     ctx.restore();
-    if (this.route?.length) {
-      ctx.save();
-      ctx.translate(-camX + sx, -camY);
-      this.drawRoute(); // above the darkness, so the route stays readable
-      ctx.restore();
-    }
+    ctx.save();
+    ctx.translate(-camX + sx, -camY);
+    for (const [r, rgb, off] of this.routes()) this.drawRoute(r, rgb, off); // above the darkness, so the route stays readable
+    ctx.restore();
   }
 
   // Everything that flies out of a gun (world space).
