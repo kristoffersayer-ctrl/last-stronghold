@@ -395,7 +395,7 @@ export class UI {
       { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press {fmj} to load one: a full magazine of shots from the gun in your hand do double damage.', dim: !run.fmj },
       ...UTIL_IDS.map((id) => ({ img: this.utilUrls[id], n: run.utility?.[id] || 0, act: 'util', i: id, on: id === run.util && run.utility?.[id] > 0, dim: !run.utility?.[id], c: UTILITY[id].color,
         t: UTILITY[id].name, d: `{talk} throws, {utilNext} switches.${id === run.util ? ' Ready to throw.' : run.utility?.[id] ? ' Click to get it ready.' : ' None left.'}` })),
-      ...(run.hookshot ? [{ img: this.supplyUrls.hookshot, t: HOOK_NAME, d: 'Click the mouse wheel: it grabs the surface it hits and pulls you there. Keep the wheel pressed to hang on, jump or click again to let go. Not in puzzle rooms.' }] : []),
+      ...(run.hookshot ? [{ img: this.supplyUrls.hookshot, t: HOOK_NAME, d: 'Click the mouse wheel: it grabs walls, dirt, ledges, ladders and enemies (a little damage) and pulls you there. Keep the wheel pressed to hang on, jump or click again to let go. Not in puzzle rooms.' }] : []),
       ...(run.blueprints || []).map((id) => ({ img: this.supplyUrls.blueprint, t: `${GUN[id]?.name || HOOK_NAME} blueprint`, d: `Build it at the workbench in the sandbox camp (Engineering${GUN[id] ? '' : ` ${HOOK.level}`}).` })),
       ...(run.spareArmor || []).map((a, k) => ({ img: this.armorUrls[a.set + a.slot], act: 'wear', i: k, c: SETS[a.set].color, t: pieceName(a.set, a.slot), d: `Spare ${SETS[a.set].name} armour. Click to wear it.` })),
       ...INGREDIENTS.filter((ig) => run.ingr?.[ig.id]).map((ig) => {

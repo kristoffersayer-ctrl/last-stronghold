@@ -3326,7 +3326,7 @@ export class Game {
             run.blueprints = run.blueprints.filter((b) => b !== 'hookshot');
             run.hookshot = true;
             this.addXp('engineering', 60 + GUNSMITH.hookshot / 2);
-            return 'You built a hookshot! In a dungeon, click the mouse wheel: it grabs whatever it hits and pulls you there.';
+            return 'You built a hookshot! In a dungeon, click the mouse wheel: it grabs walls, ladders, even humans, and pulls you there.';
           });
         },
       };
