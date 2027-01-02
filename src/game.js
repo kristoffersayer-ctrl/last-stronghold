@@ -19,6 +19,8 @@ import {
   makeCanvas, drawCritter, drawArcana, GEAR_FX, drawHuman, drawArmor, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
 import { drawText, drawCentered, textWidth } from './font.js';
+import { gfx, polish, silhouette } from './gfx/core.js';
+import { drawBack, drawFront, drawLight } from './gfx/side.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
@@ -3467,10 +3469,26 @@ export class Game {
     ctx.restore();
   }
 
+  // Graphics level 0-4 (0 = the original look); see src/gfx/.
+  setGfx(level) { gfx.level = Math.max(0, Math.min(4, level | 0)); }
+
+  // Medium and up: a soft shadow on the wall behind a sprite.
+  castShadow(img, x, y, flip, scale) {
+    const ctx = this.ctx, [dx, dy, a] = this.wallShadow, w = img.width * scale;
+    ctx.save();
+    ctx.globalAlpha *= a;
+    ctx.translate(x + dx + (flip ? w : 0), y + dy);
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(silhouette(img), 0, 0, w, img.height * scale);
+    ctx.restore();
+  }
+
   sprite(img, x, y, flip = false, scale = 1) {
     const ctx = this.ctx;
+    if (gfx.level > 1) img = polish(img);
     x = Math.round(x);
     y = Math.round(y);
+    if (this.wallShadow) this.castShadow(img, x, y, flip, scale);
     if (!flip) return ctx.drawImage(img, x, y, img.width * scale, img.height * scale);
     ctx.save();
     ctx.translate(x + img.width * scale, y);
@@ -3530,7 +3548,7 @@ export class Game {
   critter(frames, frame, x, y, flip, weapon, scale = 1, aim = null) {
     this.sprite(frames[frame], x, y, flip, scale);
     if (!weapon) return;
-    const img = this.sprites.weapons[weapon];
+    const img = polish(this.sprites.weapons[weapon]);
     const bob = frame === 1 || frame === 2 ? 1 : 0;
     if (aim === null) {
       const gx = flip ? x + (24 - 13 - img.width) * scale : x + 13 * scale;
@@ -3680,7 +3698,8 @@ export class Game {
     const c0 = Math.max(0, Math.floor(camX / TILE)), c1 = Math.min(lvl.width - 1, c0 + W / TILE + 1);
     const r0 = Math.max(0, Math.floor(camY / TILE)), r1 = Math.min(lvl.height - 1, r0 + Math.ceil(HPX / TILE) + 1);
     const tiles = this.tiles, grid = this.grid, LW = lvl.width;
-    for (let y = r0; y <= r1; y++)
+    if (gfx.level) drawBack(this, ctx, camX, camY, W, HPX);
+    else for (let y = r0; y <= r1; y++)
       for (let x = c0; x <= c1; x++) {
         let c = grid[y * LW + x];
         const px = x * TILE, py = y * TILE;
@@ -3690,7 +3709,7 @@ export class Game {
         if (c === T.LAVA) { this.drawLava(px, py, x, grid[(y - 1) * LW + x] !== T.LAVA); continue; }
         ctx.drawImage(tiles[c], px, py);
       }
-    if (this.theme.torches) this.drawTorches(c0, c1, r0, r1);
+    if (this.theme.torches && gfx.level < 2) this.drawTorches(c0, c1, r0, r1);
     this.drawUtilityFx();
     for (const [idx, hp] of this.placed) {
       const x = idx % LW, y = (idx / LW) | 0;
@@ -3931,6 +3950,7 @@ export class Game {
       ctx.fillStyle = q.color;
       ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
     }
+    if (gfx.level) drawFront(this, ctx, camX, camY, W, HPX);
     // secret rooms look like blank (solid) rooms until a brick of theirs is shot out
     for (const sc of this.lvl.secrets || []) {
       if (sc.open || (sc.open = sc.door.some(([x, y]) => this.tile(x, y) !== T.SECRET))) continue;
@@ -3974,7 +3994,8 @@ export class Game {
     }
     // darkness closes in on later levels
     const light = this.mapView ? 0 : this.theme.light * (this.items?.light ?? 1);
-    if (light > 0) {
+    if (gfx.level > 1 && !this.mapView) drawLight(this, ctx, camX, camY, W, HPX, light);
+    else if (light > 0) {
       const px = p.x + 5 - camX, py = p.y + 7 - camY;
       const g = ctx.createRadialGradient(px, py, 30, px, py, 230);
       g.addColorStop(0, 'rgba(8,4,14,0)');
@@ -3985,7 +4006,7 @@ export class Game {
     if (this.theme.torches || this.route?.length) {
       ctx.save();
       ctx.translate(-camX + sx, -camY);
-      if (this.theme.torches) this.drawTorches(c0, c1, r0, r1, true);
+      if (this.theme.torches && gfx.level < 2) this.drawTorches(c0, c1, r0, r1, true);
       this.drawRoute(); // above the darkness, so the route stays readable
       ctx.restore();
     }

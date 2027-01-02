@@ -16,6 +16,8 @@ import { CAST, CROWD, BARKS, CROWD_NAMES, CROWD_LINES, SPECIES, HUMANS, SARGE } 
 import { SHOPKEEPER } from './animals.js';
 import { input } from './input.js';
 import { sfx } from './sfx.js';
+import { gfx } from './gfx/core.js';
+import * as town from './gfx/town.js'; // enhanced graphics (levels 1-4)
 
 export const ST = 16; // sandbox tile size in pixels
 
@@ -236,6 +238,13 @@ function artFor(type, phase, v) {
   propArt.set(key, c);
   return c;
 }
+
+// A prop's image, where it is drawn (map pixels) and its footprint in tiles.
+function propImg(q, phase) {
+  const d = PROPS[q.type];
+  return [artFor(q.type, phase, VARIED.has(q.type) ? q.v % 8 : 0), q.tx * ST + d.ox, q.ty * ST + d.oy, d.w, d.h];
+}
+const VARIED = new Set(['tree', 'stall', 'hedge', 'tent', 'statue', 'bush']);
 
 // Character sprites, built once per species: idle and two walk frames.
 const npcArt = new Map();
@@ -949,7 +958,8 @@ export class Sandbox {
     // ground
     const c0 = Math.max(0, Math.floor(cx / ST)), c1 = Math.min(this.cols - 1, Math.floor((cx + W) / ST));
     const r0 = Math.max(0, Math.floor(cy / ST)), r1 = Math.min(this.rows - 1, Math.floor((cy + H) / ST) + 1);
-    for (let ty = r0; ty <= r1; ty++)
+    if (gfx.level) town.ground(this, ctx, cx, cy, W, H, ox, oy, (q) => propImg(q, this.phase), g.playerFrames()[0]);
+    else for (let ty = r0; ty <= r1; ty++)
       for (let tx = c0; tx <= c1; tx++) this.drawTile(ctx, R, tx, ty);
 
     // props, people and critters, back to front
@@ -972,8 +982,9 @@ export class Sandbox {
     }
 
     // darkness and light
-    if (P.tint) { ctx.fillStyle = P.tint; ctx.fillRect(0, 0, W, H); }
-    if (P.dark) this.drawDark(ctx, W, H, ox, oy);
+    if (gfx.level) town.light(this, ctx, W, H, ox, oy);
+    else if (P.tint) { ctx.fillStyle = P.tint; ctx.fillRect(0, 0, W, H); }
+    if (P.dark && !gfx.level) this.drawDark(ctx, W, H, ox, oy);
 
     // signs over the stops, speech bubbles and prompts
     for (const s of Object.values(this.stops)) if (s.p) this.drawSign(ctx, s, ox, oy, W);
@@ -1067,10 +1078,13 @@ export class Sandbox {
 
   drawProp(ctx, R, q, ox, oy) {
     const d = PROPS[q.type], t = this.t;
-    const img = artFor(q.type, this.phase, q.type === 'tree' || q.type === 'stall' || q.type === 'hedge' || q.type === 'tent' || q.type === 'statue' || q.type === 'bush' ? q.v % 8 : 0);
+    const [img, ix, iy] = propImg(q, this.phase);
     const x = q.tx * ST, y = q.ty * ST;
-    R(x + 1, y + d.h * ST - 3, d.w * ST - 2, 3, 'rgba(0,0,0,0.18)');
-    ctx.drawImage(img, Math.round(x + d.ox + ox), Math.round(y + d.oy + oy));
+    if (gfx.level) town.prop(this, ctx, q, img, ox, oy, ix, iy, d.w, d.h);
+    else {
+      R(x + 1, y + d.h * ST - 3, d.w * ST - 2, 3, 'rgba(0,0,0,0.18)');
+      ctx.drawImage(img, Math.round(ix + ox), Math.round(iy + oy));
+    }
     const fl = (n) => Math.floor(t * n + q.tx) % 2;
     // live touches
     if (q.type === 'campfire') { R(x + 5, y + 3 - fl(8), 6, 5, '#ff6a1a'); R(x + 6, y + 1 - fl(10), 4, 4, '#ffd23f'); R(x + 7, y - fl(6), 2, 2, '#fff2a8'); }
@@ -1136,7 +1150,8 @@ export class Sandbox {
   drawChar(ctx, R, n, frames, ox, oy) {
     const img = n.moving ? frames.walk[Math.floor(n.anim * 8) % 2] : frames.idle;
     const bob = n.do === 'work' && !n.talking && Math.sin(this.t * 6 + n.bob) > 0.7 ? 1 : 0;
-    R(n.x - 6, n.y - 1, 12, 3, 'rgba(0,0,0,0.22)');
+    if (gfx.level) town.contact(ctx, n.x + ox, n.y + oy);
+    else R(n.x - 6, n.y - 1, 12, 3, 'rgba(0,0,0,0.22)');
     if (n.id === SARGE.id) { // a slowly turning rainbow ring at her feet, so she's easy to spot
       const cols = ['#e8403a', '#f08a2a', '#f2d23a', '#4ab84a', '#3a8ae0', '#8a4ac8'];
       for (let i = 0; i < 28; i++) {
@@ -1144,13 +1159,14 @@ export class Sandbox {
         R(Math.round(n.x + Math.cos(a) * 12), Math.round(n.y + Math.sin(a) * 5), 2, 1, cols[Math.floor(i / 28 * 6 + this.t * 1.5) % 6]);
       }
     }
-    this.g.sprite(img, Math.round(n.x - img.width / 2 + ox), Math.round(n.y - img.height + 1 + oy - bob), n.flip);
+    this.g.sprite(gfx.level ? town.person(img) : img, Math.round(n.x - img.width / 2 + ox), Math.round(n.y - img.height + 1 + oy - bob), n.flip);
   }
 
   drawPlayer(ctx, R, ox, oy) {
     const p = this.player, g = this.g, fr = g.playerFrames();
     const img = p.moving ? fr[1 + (Math.floor(p.anim * 9) % 2)] : fr[0];
-    R(p.x - 7, p.y - 1, 14, 3, 'rgba(0,0,0,0.28)');
+    if (gfx.level) town.contact(ctx, p.x + ox, p.y + oy);
+    else R(p.x - 7, p.y - 1, 14, 3, 'rgba(0,0,0,0.28)');
     const x = Math.round(p.x - 12 + ox), y = Math.round(p.y - 23 + oy);
     if (p.roll) {
       // curl up and tumble, like the roll in the levels
@@ -1164,7 +1180,7 @@ export class Sandbox {
       ctx.restore();
       return;
     }
-    g.sprite(img, x, y, p.flip);
+    g.sprite(gfx.level ? town.person(img) : img, x, y, p.flip);
     g.drawGearFx?.(x, y, p.flip);
   }
 
