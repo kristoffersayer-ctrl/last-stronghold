@@ -313,9 +313,10 @@ export class Game {
   }
 
   updateMap(dt) {
-    if (this.run?.dev && input.hit('devjump') && !this.dialog) return this.devJumpMenu();
-    if (input.hit('brew') && !this.dialog) this.brewMenu();
-    else if (this.dialog) this.updateDialog();
+    const busy = this.sandbox.fun.busy; // playing an activity: the keys are its own
+    if (this.run?.dev && input.hit('devjump') && !this.dialog && !busy) return this.devJumpMenu();
+    if (input.hit('brew') && !this.dialog && !busy) this.brewMenu();
+    else if (this.dialog) { this.updateDialog(); input.endFrame(); } // so the key that answered doesn't also talk or roll
     this.sandbox.update(dt);
   }
 
@@ -4423,9 +4424,11 @@ export class Game {
       ctx.fillStyle = i < run.phase - 1 ? '#5ad24a' : i === run.phase - 1 ? '#ffd23f' : '#4a2f48';
       ctx.fillRect(W - 6 - (PHASE_COUNT - i) * 8, 13, 6, 5);
     }
-    drawText(ctx, "WASD to walk, Space to roll. E at a door to go in, or next to someone to talk", 6, HPX - 16, "#c9ced8");
+    const fun = this.sandbox.fun;
+    drawText(ctx, fun.hint || "WASD to walk, Space to roll. E at a door to go in, or next to someone to talk", 6, HPX - 16, fun.hint ? '#8ad0ff' : '#c9ced8');
     const goal = run.phase === PHASE_COUNT ? 'The king waits at the end' : `Beat the Gate dungeon and ${ENEMIES[PHASE_BOSS[run.phase - 1]].name}`;
     drawText(ctx, goal, 6, HPX - 8, '#9cf0a0');
+    if (textWidth(goal) + textWidth(fun.tally) + 24 < W) drawText(ctx, fun.tally, W - 6 - textWidth(fun.tally), HPX - 8, '#8ad0ff');
     if (this.state === 'shop') {
       ctx.fillStyle = 'rgba(20,12,28,0.7)';
       ctx.fillRect(W / 2 - 70, 40, 140, 100);
