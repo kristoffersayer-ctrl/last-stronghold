@@ -18,8 +18,9 @@ const pressed = new Set();
 export const mouse = { x: 0, y: 0, down: false, active: false, right: false };
 
 export const input = {
-  down: (a) => held.has(a),
-  hit: (a) => pressed.has(a),
+  muted: false, // co-op: the world keeps running while you're in a menu, without your keys
+  down: (a) => !input.muted && held.has(a),
+  hit: (a) => !input.muted && pressed.has(a),
   confirm: () => pressed.has('ok') || pressed.has('jump') || pressed.has('dodge') || pressed.has('talk') || pressed.has('click'),
   // menu navigation accepts WASD or arrows
   navLeft: () => pressed.has('left') || pressed.has('aimLeft'),

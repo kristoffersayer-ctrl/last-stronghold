@@ -1,0 +1,776 @@
+// Play together online, up to 4 (Kris). Every player's browser runs its own
+// copy of the level (same seed, so the same maze) and moves its own animal, so
+// your controls never lag. The host's browser also runs the humans and turrets
+// and keeps their health; the others tell it what they hit.
+//   Shared: the maze (digging, blocks, gates), humans, keys, the exit, the map
+//   and compass. Your own: chests, loot, ingredients, skills, lives.
+// Messages are small lists or objects with a type in `t`; L is which level they
+// are about, so late ones from the last level are dropped.
+import { Net, CODE_LEN } from './net.js';
+import { ANIMALS } from './animals.js';
+import { GUN, STARTER } from './loot.js';
+import { T, TILE } from './levelgen.js';
+import { NODES, difficulty, PHASE_COUNT, nodeTitle } from './worldmap.js';
+import { phaseName } from './theme.js';
+import { SLOTS, SET_IDS } from './armor.js';
+import { UTILITY } from './utility.js';
+import { drawText, drawCentered } from './font.js';
+import { input } from './input.js';
+import { sfx, shot, hush } from './sfx.js';
+
+export const MAX_PLAYERS = 4;
+export const PROTO = 1; // raise it when messages change, so old copies are told to refresh
+export const COLORS = ['#ffd23f', '#7fd8ff', '#9cf0a0', '#ff9ad0'];
+export const DOWN_TIME = 20; // seconds a teammate has to help you up
+export const HELP_TIME = 1.5; // seconds of holding E
+export const TOUGHER = 0.5; // extra human health per extra player
+export const DOOR_WAIT = 30; // seconds the exit waits for stragglers once someone stands in it
+// The dungeons, in order. (Open worlds, puzzles and bosses come later.)
+const ROUTE = Array.from({ length: PHASE_COUNT }, (_, i) => ['d1', 'd2', 'd3'].map((id) => [i + 1, id])).flat();
+const SITE = 'https://kristoffersayer-ctrl.github.io/last-stronghold/';
+const WON = 'You cleared every dungeon together!';
+const SEND = 1 / 20, FOES = 1 / 15;
+const num = (v, lo = -1e5, hi = 1e5) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
+const int = (v, lo, hi) => Math.round(num(v, lo, hi));
+const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
+const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+const WHY = {
+  blocked: ['Could not reach the room service.', 'Co-op does not work inside Claude. Play it here:', SITE.replace('https://', '')],
+  noroom: ['No room with that code.', 'Check the letters, and that the host still has the room open.'],
+  timeout: ['The room did not answer.', "Your networks may block direct connections. Try another one, like a phone's hotspot."],
+  failed: ['Could not connect to the host.', "Your networks may block direct connections. Try another one, like a phone's hotspot."],
+  full: ['That room is full.', `Up to ${MAX_PLAYERS} can play together.`],
+  version: ['You have different versions of the game.', 'Both of you: refresh the page and try again.'],
+};
+
+export class Coop {
+  constructor(g) {
+    Object.assign(this, { g, screen: 'menu', sel: 0, typed: '', code: '', why: null, me: 0, host: false, lobby: false, net: null, L: 0, stop: 0, note: '', near: null, helpT: 0, sendT: 0, foeT: 0, doorT: 0 });
+    this.mates = new Map(); // player number -> their animal as we last heard
+    this.tiles = new Map(); // host: every change to the maze, for late guests
+    this.got = {};
+  }
+
+  get typing() { return this.screen === 'join' && !this.net; }
+  get count() { return this.mates.size + 1; }
+  get tough() { return 1 + TOUGHER * (this.party - 1); }
+  get playing() { return this.g.state === 'play' || this.g.state === 'clear'; }
+
+  // ------------------------------------------------------------ the room
+
+  start(net) {
+    this.net = net;
+    net.onerror = (w) => this.fail(w);
+    net.onmessage = (id, m) => { if (this.g.coop === this) this.hear(id, m); };
+    this.keepAwake();
+  }
+
+  hostRoom() {
+    this.host = true;
+    this.me = 0;
+    this.seats = new Map(); // connection -> player number
+    this.screen = 'wait';
+    const net = new Net();
+    this.start(net);
+    net.onleave = (id) => {
+      const i = this.seats.get(id);
+      this.seats.delete(id);
+      if (i !== undefined) { this.gone(i); net.all({ t: 'bye', i }); }
+    };
+    net.host((code) => { this.code = code; this.screen = 'lobby'; this.lobby = true; this.g.changed(); });
+  }
+
+  join(code) {
+    this.host = false;
+    this.code = code.slice(0, CODE_LEN);
+    this.screen = 'wait';
+    const net = new Net();
+    this.start(net);
+    net.onjoin = () => net.send('host', { t: 'hello', v: PROTO, a: this.g.sel });
+    net.onleave = () => this.end('The host left the room.');
+    net.join(this.code);
+  }
+
+  fail(why) {
+    if (this.g.coop !== this) return;
+    if (this.lobby || this.playing) return; // the room itself is fine
+    this.net?.close();
+    Object.assign(this, { net: null, host: false, screen: 'menu', why: WHY[why] || WHY.failed });
+    sfx('hurt');
+  }
+
+  // Back to this menu with a message, the room closed.
+  end(text) {
+    if (this.g.coop !== this) return;
+    this.leave();
+    const g = this.g, c = new Coop(g);
+    c.why = [text];
+    g.coop = c;
+    g.state = 'coop';
+    g.log(text, '#ff9a9a');
+    g.changed();
+  }
+
+  leave() {
+    const g = this.g;
+    this.net?.close();
+    this.worker?.terminate();
+    input.muted = false;
+    hush(false);
+    if (g.coop !== this) return;
+    g.coop = null;
+    if (g.run?.coop) Object.assign(g, { run: null, mapView: false, paused: false });
+    g.setDialog(null);
+    g.state = 'title';
+    g.changed();
+  }
+
+  // Browsers freeze a tab you can't see; a worker's clock keeps the room going.
+  keepAwake() {
+    try {
+      this.worker = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'], { type: 'text/javascript' })));
+      this.worker.onmessage = () => { if (document.hidden) this.g.pump?.(); };
+    } catch { /* the room pauses while the host's tab is hidden */ }
+  }
+
+  gone(i) {
+    const m = this.mates.get(i);
+    if (!m) return;
+    this.mates.delete(i);
+    this.g.log(`${this.nameOf(m)} left the room.`, m.color);
+    this.g.changed();
+  }
+
+  nameOf(m) { return `Player ${m.i + 1} (${ANIMALS[m.animal].name})`; }
+
+  seat(i, animal) {
+    const sp = this.g.run?.coop && this.g.spawn || { x: 0, y: 0 };
+    this.mates.set(i, {
+      i, animal: int(animal, 0, ANIMALS.length - 1), color: COLORS[i], remote: true, worn: {}, full: null, gun: STARTER, x: sp.x, y: sp.y, tx: sp.x, ty: sp.y, w: 10, h: 18, vx: 0, vy: 0, face: 1, aim: 0,
+      hp: 5, maxHp: 5, lives: 3, inv: 0, dodgeT: 0, dodgeLen: 0.3, dodgeDir: 1, slide: 0, onGround: true, climb: false, cling: false, duck: false, down: false, out: false, atDoor: false, sight: 120, quiet: 0, helped: 0,
+    });
+  }
+
+  // ------------------------------------------------------------ messages
+
+  // Tell everyone else. fast: may get lost, for things that are sent again anyway.
+  emit(t, data, fast = false) {
+    if (!this.net) return;
+    const m = { ...data, t, L: this.L, f: this.me };
+    if (this.host) this.net.all(m, fast);
+    else this.net.send('host', m, fast);
+  }
+
+  hear(id, m) {
+    if (this.host) {
+      if (m.t === 'hello') return this.hello(id, m);
+      const from = this.seats.get(id);
+      if (from === undefined || !['st', 'me', 'tile', 'shot', 'nade', 'hit', 'alert', 'hack', 'key', 'gate', 'door', 'find', 'help'].includes(m.t)) return;
+      m.f = from;
+      if (m.t !== 'hit' && m.t !== 'alert') this.net.all(m, m.t === 'st', id); // pass it on to the others
+    } else if (['welcome', 'lobby', 'begin', 'sync', 'no', 'bye', 'clear', 'over'].includes(m.t)) return this.fromHost(m);
+    const q = this.mates.get(m.f);
+    if (!q) return;
+    if (m.t === 'me') return this.dress(q, m);
+    if (m.L !== this.L || !this.playing) return;
+    this.world(m, q);
+  }
+
+  hello(id, m) {
+    const no = (why) => { this.net.send(id, { t: 'no', why }); setTimeout(() => this.net?.drop(id), 1000); };
+    if (m.v !== PROTO) return no('version');
+    if (this.seats.has(id)) return;
+    const i = [1, 2, 3].find((k) => ![...this.seats.values()].includes(k));
+    if (!i) return no('full');
+    this.seats.set(id, i);
+    this.seat(i, m.a);
+    this.net.send(id, { t: 'welcome', i });
+    this.share();
+    sfx('rare');
+    this.g.log(`${this.nameOf(this.mates.get(i))} joined.`, COLORS[i]);
+    if (this.g.run?.coop && this.g.state === 'play') {
+      // the game is on: give them the level as it is now
+      const g = this.g, k = g.keys.filter((q) => q.taken).map((q) => q.id);
+      this.net.send(id, this.beginMsg());
+      this.net.send(id, { t: 'sync', L: this.L, tiles: [...this.tiles], keys: k, gates: [...g.openedGates], door: !!g.door && !g.door.locked, left: [...g.guards, ...g.turrets].map((e) => e.nid), hacked: g.hacked.map((e) => e.nid), map: g.hasMap, compass: g.hasCompass });
+      this.shareMe();
+      for (const q of this.mates.values()) if (q.i !== i) this.net.send(id, { t: 'me', f: q.i, a: q.animal, worn: q.worn });
+    }
+    this.g.changed();
+  }
+
+  // Who is in the room, to everyone.
+  share() { this.net.all({ t: 'lobby', who: [[0, this.g.sel], ...[...this.mates.values()].map((m) => [m.i, m.animal])] }); }
+
+  shareMe() {
+    const r = this.g.run;
+    this.emit('me', { a: r ? r.animal : this.g.sel, worn: r?.worn || {} });
+  }
+
+  dress(q, m) {
+    q.animal = int(m.a, 0, ANIMALS.length - 1);
+    q.worn = {};
+    for (const k of SLOTS) if (SET_IDS.includes(m.worn?.[k])) q.worn[k] = m.worn[k];
+    q.full = SLOTS.every((k) => q.worn[k] && q.worn[k] === q.worn[SLOTS[0]]) ? q.worn[SLOTS[0]] : null;
+    this.g.changed();
+  }
+
+  fromHost(m) {
+    const g = this.g;
+    if (m.t === 'no') { this.net.close(); this.lobby = false; return this.fail(m.why); }
+    if (m.t === 'welcome') { this.me = int(m.i, 1, 3); this.screen = 'lobby'; this.lobby = true; sfx('rare'); g.changed(); return; }
+    if (m.t === 'bye') return this.gone(m.i);
+    if (m.t === 'lobby') {
+      for (const [i, a] of m.who || []) {
+        if (i === this.me || !(i >= 0 && i < MAX_PLAYERS)) continue;
+        if (this.mates.has(i)) this.mates.get(i).animal = int(a, 0, ANIMALS.length - 1); else this.seat(i, a);
+      }
+      g.changed();
+      return;
+    }
+    if (m.t === 'begin') return this.begin(m);
+    if (m.t === 'over') return this.over(m.won ? WON : undefined);
+    if (m.L !== this.L || !this.playing) return;
+    if (m.t === 'clear') return g.levelDone();
+    if (m.t === 'sync') {
+      this.apply(() => { for (const [i, v] of m.tiles || []) this.setTile(i, v, true); });
+      for (const id of m.keys || []) this.takeKey(id);
+      for (const id of m.gates || []) { g.keysHeld.add(id); g.openedGates.add(id); }
+      if (m.door && g.door) g.door.locked = false;
+      const left = new Set(m.left);
+      g.guards = g.guards.filter((e) => left.has(e.nid));
+      for (const n of m.hacked || []) this.hacked(n);
+      g.turrets = g.turrets.filter((e) => left.has(e.nid));
+      if (m.map) g.hasMap = true;
+      if (m.compass) g.hasCompass = true;
+    }
+  }
+
+  // ------------------------------------------------------------ a dungeon
+
+  beginMsg() {
+    const r = this.g.run;
+    return { t: 'begin', L: this.L, seed: r.seed, phase: r.phase, id: r.inLevel, party: this.party };
+  }
+
+  // Host: into the first dungeon, and on to each next one.
+  go() {
+    const [phase, id] = ROUTE[this.stop], g = this.g;
+    const seed = g.run?.seed ?? (Math.random() * 1e9) >>> 0;
+    this.begin({ L: this.L + 1, seed, phase, id, party: this.count });
+    this.net.all(this.beginMsg());
+  }
+
+  next() {
+    if (!this.host) return;
+    this.stop++;
+    if (this.stop < ROUTE.length) return this.go();
+    this.over(WON);
+    this.net.all({ t: 'over', won: true });
+  }
+
+  begin(m) {
+    const g = this.g, id = NODES[m.id] ? m.id : 'd1', phase = int(m.phase, 1, PHASE_COUNT);
+    this.L = m.L;
+    this.party = int(m.party, 1, MAX_PLAYERS);
+    this.lobby = false;
+    this.tiles.clear();
+    Object.assign(this, { near: null, helpT: 0, doorT: 0, sent: new WeakSet() });
+    if (!g.run?.coop) { g.newRun(g.sel, true); g.run.coop = true; }
+    const run = g.run;
+    if (run.phase !== phase) run.companions = [];
+    Object.assign(run, { seed: m.seed >>> 0, phase, inLevel: id, lives: Math.max(1, run.lives) });
+    input.muted = false;
+    sfx('door');
+    g.startLevel(difficulty(phase, id), id);
+    for (const q of this.mates.values()) Object.assign(q, { x: g.spawn.x, y: g.spawn.y, tx: g.spawn.x, ty: g.spawn.y, down: false, out: false, atDoor: false, quiet: 0 });
+    for (const e of g.guards) { e.tx = e.x; e.ty = e.y; }
+    this.wornKey = '';
+    if (this.count > 1) g.log(`${this.count} of you are in here. Humans are tougher for it. If a friend goes down, stand next to them and hold E. The exit opens once everyone is in it.`, '#9cf0a0');
+  }
+
+  // Nobody left standing (or everything cleared): back to the room.
+  over(text = 'Everyone is down. Game over!') {
+    const g = this.g;
+    this.note = text;
+    this.stop = 0;
+    Object.assign(g, { run: null, mapView: false, paused: false, state: 'coop' });
+    input.muted = false;
+    g.setDialog(null);
+    this.lobby = true;
+    this.screen = 'lobby';
+    for (const q of this.mates.values()) { q.worn = {}; q.full = null; }
+    sfx('hurt');
+    g.changed();
+  }
+
+  // One step of a level. Menus, the map and being down don't stop the world:
+  // it just goes on without your keys.
+  play(dt) {
+    const g = this.g, p = g.player;
+    let busy = true;
+    if (input.hit('mapview') && !g.dialog) g.toggleMapView();
+    else if (g.mapView) { if (input.hit('pause') || input.hit('back') || input.hit('dodge')) g.toggleMapView(); }
+    else if (g.dialog) g.updateDialog();
+    else if (g.paused) {
+      if (input.hit('fmj')) g.askExitLevel();
+      else if (input.hit('dodge') || input.hit('pause') || input.hit('back')) g.paused = false;
+    } else if (input.hit('pause') || input.hit('back')) g.paused = true;
+    else if (p.down) { if (input.hit('dodge') && g.run.lives > 1) this.respawn(); }
+    else if (input.hit('brew')) g.brewMenu();
+    else busy = false;
+    if (g.coop !== this || g.state !== 'play') return; // left the room
+    const cam = g.mapView ? [g.camX, g.camY] : null;
+    input.muted = busy;
+    try { g.updatePlay(dt); } finally { input.muted = false; }
+    if (cam) { [g.camX, g.camY] = cam; g.updateMapView(dt); }
+    if (g.state !== 'play') return;
+    this.helping(dt, busy);
+    if (p.down) this.lying(dt);
+    if (this.host) this.judge(dt);
+    this.flush();
+  }
+
+  // Every step, whatever you're looking at: move the others, send your news.
+  tick(dt) {
+    if (!this.playing) return;
+    const g = this.g, p = g.player;
+    for (const q of this.mates.values()) {
+      const k = Math.min(1, dt * 14);
+      q.tx += q.vx * dt * 0.8; // guess a little ahead between messages
+      q.x += (q.tx - q.x) * k;
+      q.y += (q.ty - q.y) * k;
+      q.dodgeT = Math.max(0, q.dodgeT - dt);
+      q.quiet += dt;
+      q.helped -= dt;
+    }
+    if (this.count > 1 && (this.mapT = (this.mapT || 0) - dt) <= 0) { this.mapT = 0.5; if (g.ui) g.ui.mapDirty = true; }
+    if ((this.sendT -= dt) > 0) return;
+    this.sendT = SEND;
+    const r = g.run, flags = (p.onGround ? 1 : 0) | (p.climb ? 2 : 0) | (p.cling || p.hang ? 4 : 0) | (p.duck ? 8 : 0) | (p.down ? 16 : 0) | (p.down?.out ? 32 : 0) | (p.atDoor ? 64 : 0);
+    this.emit('st', { s: [r1(p.x), r1(p.y), Math.round(p.vx), Math.round(p.vy), p.face, r2(g.aim ?? 0), flags, p.slide || 0, r2(Math.max(0, p.dodgeT)), r2(p.dodgeLen || 0.3), p.dodgeDir || 1, r1(p.hp), g.maxHp, r.lives, r.gun, Math.round(g.fx.sight * g.items.sight)] }, true);
+    const key = JSON.stringify(r.worn) + r.animal;
+    if (key !== this.wornKey) { this.wornKey = key; this.shareMe(); }
+  }
+
+  // ------------------------------------------------------------ the shared world
+
+  // What another player (q) did, or what the host's humans did.
+  world(m, q) {
+    const g = this.g;
+    if (m.t === 'st') {
+      const s = m.s || [], fl = int(s[6], 0, 127);
+      const far = Math.hypot(num(s[0]) - q.x, num(s[1]) - q.y) > 90;
+      Object.assign(q, { tx: num(s[0]), ty: num(s[1]), vx: num(s[2], -900, 900), vy: num(s[3], -900, 900), face: s[4] < 0 ? -1 : 1, aim: num(s[5], -7, 7), slide: num(s[7], -1, 1), dodgeT: num(s[8], 0, 1), dodgeLen: num(s[9], 0.1, 1), dodgeDir: s[10] < 0 ? -1 : 1, hp: num(s[11], 0, 99), maxHp: num(s[12], 1, 99), lives: int(s[13], 0, 99), gun: GUN[s[14]] ? s[14] : STARTER, sight: num(s[15], 0, 400), onGround: !!(fl & 1), climb: !!(fl & 2), cling: !!(fl & 4), duck: !!(fl & 8), out: !!(fl & 32), atDoor: !!(fl & 64), quiet: 0 });
+      q.h = q.duck ? 9 : 18;
+      if (far) { q.x = q.tx; q.y = q.ty; } // respawned
+      const down = !!(fl & 16) && !(q.helped > 0); // (they may not know yet that you helped them)
+      if (down && !q.down) { g.log(`${this.nameOf(q)} is down! Stand next to them and hold E.`, q.color); sfx('hurt'); }
+      q.down = down;
+      return;
+    }
+    if (m.t === 'foes') return this.host || this.heardFoes(m);
+    if (m.t === 'kill') return this.host || this.killed(m);
+    if (m.t === 'hit' || m.t === 'alert') return this.host && this.struck(m, q);
+    if (m.t === 'tile') return this.apply(() => this.setTile(m.i, m.v));
+    if (m.t === 'shot') return this.ghosts(m, q);
+    if (m.t === 'nade') {
+      if (!UTILITY[m.k] || g.grenades.length > 40) return;
+      g.grenades.push({ type: m.k, x: num(m.p?.[0]), y: num(m.p?.[1]), vx: num(m.p?.[2], -900, 900), vy: num(m.p?.[3], -900, 900), fuse: 1.2, spin: 0, ghost: true });
+      if (this.close(m.p?.[0], m.p?.[1])) sfx('toss', 1, 0.6);
+      return;
+    }
+    if (m.t === 'hack') return this.hacked(m.n);
+    if (m.t === 'key') { if (this.takeKey(m.id)) { g.log(`${this.nameOf(q)} found a key. It opens the way for all of you.`, q.color); sfx('rare'); } return; }
+    if (m.t === 'gate') { g.keysHeld.add(m.id); g.openedGates.add(m.id); g.log(`${this.nameOf(q)} opened a gate.`, q.color); sfx('open'); return; }
+    if (m.t === 'door') { if (g.door) { g.door.locked = false; g.openedGates.add(g.lvl.exitKey?.id); g.log(`${this.nameOf(q)} unlocked the exit door!`, q.color); sfx('rare'); } return; }
+    if (m.t === 'find') {
+      if (m.what === 'map') g.hasMap = true; else g.hasCompass = true;
+      if (g.ui) g.ui.mapDirty = true;
+      g.log(`${this.nameOf(q)} found the ${m.what === 'map' ? 'level map' : 'compass'}. You all get it.`, q.color);
+      sfx('rare');
+      return;
+    }
+    if (m.t === 'help' && m.who === this.me && g.player.down) {
+      const p = g.player;
+      p.down = null;
+      p.hp = Math.min(2, g.maxHp);
+      p.inv = 2;
+      g.popup('Back up!', p.x + 5, p.y - 12, '#9cf0a0');
+      g.log(`${this.nameOf(q)} helped you up.`, q.color);
+      sfx('rare');
+      g.changed();
+    }
+  }
+
+  close(x, y) { const p = this.g.player; return Math.abs(x - p.x) < 260 && Math.abs(y - p.y) < 160; }
+  inBox(b) { for (const q of this.mates.values()) if (overlap(q, b)) return true; return false; }
+
+  takeKey(id) {
+    const g = this.g, k = g.keys.find((q) => q.id === id);
+    if (!k || k.taken) return false;
+    k.taken = true;
+    g.keysHeld.add(id);
+    if (g.ui) g.ui.mapDirty = true;
+    g.changed();
+    return true;
+  }
+
+  // Changes to the maze. tile() hears every one this browser makes.
+  tile(i, v) {
+    if (this.host) this.tiles.set(i, v);
+    if (!this.applying) this.emit('tile', { i, v });
+  }
+  apply(fn) { this.applying = true; try { fn(); } finally { this.applying = false; } }
+  setTile(i, v, silent = false) {
+    const g = this.g, w = g.lvl.width, types = Object.values(T);
+    if (!Number.isInteger(i) || i < 0 || i >= g.grid.length || !types.includes(v)) return;
+    const was = g.grid[i], tx = i % w, ty = Math.floor(i / w);
+    if (was === v) return;
+    g.setTile(tx, ty, v);
+    if (v === T.DIRT) g.placed.set(i, 10);
+    else { g.placed.delete(i); g.dirtHp.delete(i); g.secretHp.delete(i); g.concreteHp.delete(i); }
+    if (silent) return;
+    g.burst(tx * TILE + 8, ty * TILE + 8, g.digColor(v === T.DIRT ? v : was), 8, 70);
+    if (was === T.SECRET) g.secretOpened(tx, ty);
+  }
+
+  hacked(n) {
+    const g = this.g, e = g.turrets.find((q) => q.nid === n);
+    if (!e) return;
+    g.turrets.splice(g.turrets.indexOf(e), 1);
+    g.hacked.push(Object.assign(e, { cd: 0.5, flash: 0 }));
+  }
+
+  // ---- shots: teammates' (and on a guest's screen the humans') bullets
+
+  flush() {
+    const g = this.g, mine = [], foes = [];
+    for (const b of g.bullets) {
+      if (b.ghost || b.told) continue;
+      b.told = true;
+      (b.friendly ? mine : foes).push(b);
+    }
+    const pack = (b) => [r1(b.x), r1(b.y), Math.round(b.vx), Math.round(b.vy), r2(b.t), (b.small ? 1 : 0) | (b.pierce ? 2 : 0) | (b.fmj ? 4 : 0) | (b.bot ? 8 : 0), b.splash || 0];
+    if (mine.length) this.emit('shot', { g: g.run.gun, b: mine.map(pack) });
+    if (foes.length && this.host) this.emit('shot', { e: 1, b: foes.map((b) => [...pack(b), b.dmg ?? 1, b.grav || 0, b.kind || 0, b.blast || 0]) });
+    for (const n of g.grenades) {
+      if (n.ghost || n.told) continue;
+      n.told = true;
+      this.emit('nade', { k: n.type, p: [r1(n.x), r1(n.y), Math.round(n.vx), Math.round(n.vy)] });
+    }
+  }
+
+  ghosts(m, q) {
+    const g = this.g, list = Array.isArray(m.b) ? m.b.slice(0, 24) : [];
+    if (!list.length || g.bullets.length > 400 || (m.e && m.f !== 0)) return;
+    const gun = GUN[m.g] || GUN[STARTER], bot = list[0][5] & 8;
+    for (const b of list) {
+      const base = { x: num(b[0]), y: num(b[1]), vx: num(b[2], -1500, 1500), vy: num(b[3], -1500, 1500), t: num(b[4], 0, 4), small: !!(b[5] & 1), hit: new Set(), told: true };
+      if (m.e) g.bullets.push({ ...base, friendly: false, dmg: num(b[7], 0, 4), grav: num(b[8], 0, 900) || undefined, kind: ['bag', 'shell'].includes(b[9]) ? b[9] : undefined, blast: num(b[10], 0, 60) || undefined });
+      else g.bullets.push({ ...base, friendly: true, ghost: true, pierce: !!(b[5] & 2), fmj: !!(b[5] & 4), splash: num(b[6], 0, 90) || undefined, color: b[5] & 8 ? '#9cf0a0' : gun.color });
+    }
+    if (!this.close(num(list[0][0]), num(list[0][1]))) return;
+    const k = list[0][9];
+    if (!m.e) bot ? shot('foeRifle') : sfx(gun.id, 0.97 + Math.random() * 0.06, 0.6);
+    else if (k === 'shell') sfx('foeLauncher');
+    else if (k === 'bag') sfx('toss');
+    else shot(list[0][5] & 1 ? 'foeShotgun' : 'foeRifle');
+    if (!m.e && !bot) q.aim = Math.atan2(num(list[0][3]), num(list[0][2]));
+  }
+
+  // Does a bullet that isn't for us stop here? (a human for a teammate's shot, a teammate for a human's)
+  ghostHits(b) {
+    if (b.friendly) return !b.pierce && [...this.g.guards, ...this.g.turrets].some((e) => b.x > e.x - 2 && b.x < e.x + e.w + 2 && b.y > e.y - 4 && b.y < e.y + e.h + 2);
+    for (const q of this.mates.values()) if (!q.down && q.dodgeT <= 0 && b.x > q.x && b.x < q.x + q.w && b.y > q.y && b.y < q.y + q.h) return true;
+    return false;
+  }
+
+  ghostBlast(b) {
+    const g = this.g;
+    g.burst(b.x, b.y, '#ffb030', 22, 160);
+    g.burst(b.x, b.y, '#ff5a2e', 12, 100);
+    if (this.close(b.x, b.y)) { g.shake = Math.max(g.shake, 0.15); sfx('blast', 1, 0.7); }
+  }
+
+  // ---- humans
+
+  // Guest: your shot landed. The host counts it; you see it at once.
+  hit(e, dmg, air) {
+    e.hp = Math.max(0.01, e.hp - dmg);
+    this.emit('hit', { n: e.nid, d: r2(dmg), s: e.stun > 0.3 ? r2(e.stun) : 0, a: air ? 1 : 0 });
+  }
+  alert(e) { if (!this.host) this.emit('alert', { n: e.nid, d: e.dir }); }
+
+  // Host: a guest hit or startled a human.
+  struck(m, q) {
+    const g = this.g, isGuard = g.guards.some((o) => o.nid === m.n), e = (isGuard ? g.guards : g.turrets).find((o) => o.nid === m.n);
+    if (!e) return;
+    if (isGuard && !e.alerted) { e.alerted = true; e.dir = Math.sign(q.x - e.x) || e.dir; }
+    if (m.t === 'alert') { e.dir = m.d < 0 ? -1 : 1; return; }
+    if (m.s && isGuard) e.stun = Math.max(e.stun || 0, num(m.s, 0, 6));
+    e.hp -= num(m.d, 0, 500);
+    e.flash = 0.08;
+    if (e.hp > 0) return;
+    this.emit('kill', { n: e.nid, by: q.i, air: !!m.a });
+    g.die(e, isGuard, !!m.a, false);
+  }
+
+  // Guest: the host says one fell. Everyone gets their own loot from it.
+  killed(m) {
+    const g = this.g, isGuard = g.guards.some((o) => o.nid === m.n), e = (isGuard ? g.guards : g.turrets).find((o) => o.nid === m.n);
+    if (e) g.die(e, isGuard, !!m.air, m.by === this.me);
+  }
+
+  // Guest: where the humans are now.
+  heardFoes(m) {
+    const g = this.g;
+    for (const s of m.g || []) {
+      const e = g.guards.find((o) => o.nid === s[0]);
+      if (!e) continue;
+      const fl = s[6], alerted = !!(fl & 1);
+      if (alerted && !e.alerted) g.popup('!', e.x + e.w / 2, e.y - 10, '#ff5a4a');
+      e.alerted = alerted;
+      Object.assign(e, { tx: num(s[1]), ty: num(s[2]), vx: num(s[3], -600, 600), dir: s[4] < 0 ? -1 : 1, hp: Math.max(0.01, num(s[5], 0, 9999)), duck: !!(fl & 2), lunge: fl & 8 ? 0.2 : 0, stun: fl & 16 ? 0.2 : 0, h: num(s[7], 8, 60) });
+      if (fl & 4) e.aim = 0.2;
+      if (Math.hypot(e.tx - e.x, e.ty - e.y) > 60) { e.x = e.tx; e.y = e.ty; }
+    }
+    for (const s of m.r || []) { const e = [...g.turrets, ...g.hacked].find((o) => o.nid === s[0]); if (e) { e.tang = num(s[1], -99, 99); e.hp = Math.max(0.01, num(s[2], 0, 9999)); } }
+  }
+
+  foes(dt) {
+    const g = this.g, me = g.player;
+    if (this.host) {
+      // each human goes after whoever is nearest to it
+      const up = [me, ...this.mates.values()].filter((p) => !p.down && !(p.quiet > 5)), all = up.length ? up : [me];
+      const nearest = (e) => all.reduce((a, b) => (Math.hypot(b.x - e.x, b.y - e.y) < Math.hypot(a.x - e.x, a.y - e.y) ? b : a));
+      const turn = (e, ...lists) => {
+        const shake = g.shake, far = !this.close(e.x, e.y);
+        g.player = nearest(e);
+        hush(far);
+        try { g.updateEnemies(dt, ...lists); } finally { g.player = me; hush(false); }
+        if (far) g.shake = shake;
+      };
+      for (const e of [...g.guards]) turn(e, [e], [], []);
+      for (const e of [...g.turrets]) turn(e, [], [e], []);
+      for (const e of [...g.hacked]) turn(e, [], [], [e]);
+      if ((this.foeT -= dt) <= 0) {
+        this.foeT = FOES;
+        this.beatN = (this.beatN || 0) + 1;
+        const seen = (e) => this.beatN % 15 === 0 || all.some((p) => Math.abs(e.x - p.x) < 800 && Math.abs(e.y - p.y) < 420);
+        const guards = g.guards.filter(seen).map((e) => [e.nid, r1(e.x), r1(e.y), Math.round(e.vx), e.dir, r1(e.hp), (e.alerted ? 1 : 0) | (e.duck ? 2 : 0) | (e.aim > 0 ? 4 : 0) | (e.lunge > 0 ? 8 : 0) | (e.stun > 0 ? 16 : 0), e.h]);
+        this.emit('foes', { g: guards, r: [...g.turrets, ...g.hacked].filter(seen).map((e) => [e.nid, r2(e.ang), r1(e.hp)]) }, true);
+      }
+    } else {
+      const k = Math.min(1, dt * 14);
+      for (const e of g.guards) {
+        e.flash -= dt; e.aim -= dt; e.stun -= dt; e.lunge -= dt;
+        e.x += (e.tx - e.x) * k;
+        e.y += (e.ty - e.y) * k;
+      }
+      for (const e of [...g.turrets, ...g.hacked]) { e.flash -= dt; if (e.tang !== undefined) e.ang += Math.atan2(Math.sin(e.tang - e.ang), Math.cos(e.tang - e.ang)) * k; }
+    }
+    // bumping into one: everybody looks after their own paws
+    for (const e of [...g.guards]) {
+      if (e.stun > 0 || me.down || !overlap(me, e)) continue;
+      if (g.items.thorns && me.inv <= 0) g.damage(e, g.items.thorns, true, 0);
+      g.hurt(e.lunge > 0 ? e.d.dmg : e.d.role === 'heavy' && !e.d.rush ? 1 : 0.5);
+    }
+  }
+
+  // ------------------------------------------------------------ going down
+
+  goDown() {
+    const g = this.g, p = g.player;
+    p.hp = 0;
+    p.down = { t: DOWN_TIME, out: false };
+    Object.assign(p, { climb: false, dig: null, hang: null, reload: null, burst: 0, dodgeT: 0, atDoor: false });
+    g.burst(p.x + 5, p.y + 7, g.animal.look.fur, 14, 110);
+    if (g.dialog) g.setDialog(null);
+    g.log(this.count > 1 ? 'You are down! A teammate can help you up by standing next to you and holding E.' : 'You are down!', '#ff6b6b');
+  }
+
+  get allDown() { return !!this.g.player.down && [...this.mates.values()].every((q) => q.down); }
+
+  lying(dt) {
+    const g = this.g, d = g.player.down;
+    if (d.out) return; // no lives left: only a teammate can get you up now
+    if (this.allDown) d.t = Math.min(d.t, 2);
+    if ((d.t -= dt) > 0) return;
+    if (g.run.lives > 1) return this.respawn();
+    g.run.lives = 0;
+    d.out = true;
+    g.log('That was your last life. A teammate can still help you up, or the others can finish the level for you.', '#ff6b6b');
+    g.changed();
+  }
+
+  respawn() {
+    const g = this.g;
+    g.run.lives--;
+    g.player.down = null;
+    g.respawn();
+    g.log(`Back to your last checkpoint. ${g.run.lives} ${g.run.lives === 1 ? 'life' : 'lives'} left.`, '#ff6b6b');
+  }
+
+  // Next to a teammate who is down: hold E.
+  helping(dt, busy) {
+    const g = this.g, p = g.player;
+    this.near = p.down ? null : [...this.mates.values()].find((q) => q.down && Math.abs(q.x - p.x) < 24 && Math.abs(q.y - p.y) < 24) || null;
+    if (!this.near || busy || !input.down('talk')) { this.helpT = 0; return; }
+    if ((this.helpT += dt) < HELP_TIME) return;
+    this.helpT = 0;
+    this.emit('help', { who: this.near.i });
+    Object.assign(this.near, { down: false, helped: 1 });
+    g.popup('Helped up!', this.near.x + 5, this.near.y - 12, '#9cf0a0');
+    sfx('rare');
+  }
+
+  // Host: is the level won or lost?
+  judge(dt) {
+    const g = this.g, team = [g.player, ...[...this.mates.values()].filter((q) => q.quiet < 5)];
+    if ([g.player.down?.out, ...[...this.mates.values()].map((q) => q.out && q.down)].every(Boolean)) {
+      this.net.all({ t: 'over' });
+      return this.over();
+    }
+    const up = team.filter((p) => !p.down), here = up.filter((p) => p.atDoor);
+    this.doorT = here.length ? this.doorT + dt : 0;
+    if (here.length && (here.length === up.length || this.doorT > DOOR_WAIT)) {
+      this.net.all({ t: 'clear', L: this.L });
+      g.levelDone();
+    }
+  }
+
+  // ------------------------------------------------------------ on screen
+
+  // Above teammates' heads (world space).
+  drawLabels(ctx) {
+    const g = this.g, p = g.player;
+    for (const q of this.mates.values()) {
+      const x = Math.round(q.x + 5), y = Math.round(q.y + q.h - 30);
+      drawCentered(ctx, `P${q.i + 1}`, x, y, q.color);
+      if (!q.down) continue;
+      const near = this.near === q;
+      drawCentered(ctx, near ? 'HOLD E' : 'HELP!', x, y - 9, near ? '#ffffff' : '#ff6b6b');
+      if (near && this.helpT > 0) { ctx.fillStyle = '#1a1220'; ctx.fillRect(x - 11, y - 14, 22, 3); ctx.fillStyle = '#9cf0a0'; ctx.fillRect(x - 10, y - 13, Math.round((20 * this.helpT) / HELP_TIME), 1); }
+    }
+    if (p.atDoor && this.count > 1 && g.state === 'play') drawCentered(ctx, 'WAITING FOR THE OTHERS', g.door.x + 8, g.door.y - 22, '#ffd23f');
+  }
+
+  drawHud(ctx, W, H) {
+    const g = this.g, p = g.player;
+    let y = 30;
+    for (const q of this.mates.values()) {
+      ctx.fillStyle = 'rgba(20,12,28,0.55)';
+      ctx.fillRect(2, y - 2, 62, 9);
+      drawText(ctx, `P${q.i + 1}`, 4, y, q.color);
+      if (q.down) drawText(ctx, q.out ? 'OUT' : 'DOWN', 17, y, '#ff6b6b');
+      else { ctx.fillStyle = '#4a2f48'; ctx.fillRect(17, y + 1, 30, 3); ctx.fillStyle = '#ff4057'; ctx.fillRect(17, y + 1, Math.round((30 * q.hp) / q.maxHp), 3); }
+      drawText(ctx, `x${q.lives}`, 51, y, '#ffffff');
+      y += 10;
+      // off the screen: a small arrow at the edge
+      const sx = q.x + 5 - g.camX, sy = q.y + 9 - g.camY;
+      if (g.mapView || (sx > 0 && sx < W && sy > 26 && sy < H)) continue;
+      const a = Math.atan2(sy - H / 2, sx - W / 2), k = Math.min((W / 2 - 8) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - 36) / Math.abs(Math.sin(a) || 1e-6));
+      const ex = W / 2 + Math.cos(a) * k, ey = H / 2 + Math.sin(a) * k;
+      for (let i = 0; i < 5; i++) for (let j = -i; j <= i; j++) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(ex - Math.cos(a) * i - Math.sin(a) * j * 0.7), Math.round(ey - Math.sin(a) * i + Math.cos(a) * j * 0.7), 1, 1); }
+    }
+    if (p.down && !g.paused && !g.mapView) {
+      const d = p.down, lv = g.run.lives;
+      // low on the screen, so you can still see what's going on
+      ctx.fillStyle = 'rgba(20,12,28,0.7)';
+      ctx.fillRect(0, H - 40, W, 30);
+      drawCentered(ctx, d.out ? 'Out of lives' : 'Knocked down!', W / 2, H - 37, '#ff6b6b');
+      drawCentered(ctx, d.out ? 'A teammate can still help you up' : this.count > 1 ? `A teammate can help you up: ${Math.ceil(d.t)}` : `Back at your checkpoint in ${Math.ceil(d.t)}`, W / 2, H - 28, '#ffffff');
+      if (!d.out) drawCentered(ctx, lv > 1 ? `Space: back to your checkpoint now (${lv - 1} ${lv === 2 ? 'life' : 'lives'} left after)` : 'This is your last life', W / 2, H - 19, '#c9ced8');
+    }
+  }
+
+  // ------------------------------------------------------------ the menu
+
+  onType(e) {
+    if (!this.typing || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'Backspace') this.typed = this.typed.slice(0, -1);
+    else if (/^[a-z]$/i.test(e.key) && this.typed.length < CODE_LEN) this.typed += e.key.toUpperCase();
+  }
+
+  get link() { return `${/^https?:/.test(location.protocol) && !/claude/.test(location.host) ? location.href.split('#')[0] : SITE}#join=${this.code}`; }
+
+  updateMenu() {
+    const g = this.g;
+    if (this.screen === 'menu') {
+      if (input.hit('back')) return this.leave();
+      if (input.navUp() || input.navDown()) { this.sel = 1 - this.sel; sfx('select'); }
+      if (input.confirm()) {
+        sfx('select');
+        this.why = null;
+        if (this.sel === 0) this.hostRoom(); else { this.screen = 'join'; this.typed = ''; }
+      }
+    } else if (this.screen === 'join') {
+      if (input.hit('back')) this.screen = 'menu';
+      else if (input.hit('ok') && this.typed.length === CODE_LEN) this.join(this.typed);
+    } else if (this.screen === 'wait') {
+      if (input.hit('back')) this.leave();
+    } else {
+      const d = (input.navRight() ? 1 : 0) - (input.navLeft() ? 1 : 0);
+      if (d) {
+        g.sel = (g.sel + d + ANIMALS.length) % ANIMALS.length;
+        sfx('select');
+        this.host ? this.share() : this.shareMe();
+        g.changed();
+      }
+      if (input.hit('back')) return this.leave();
+      if (this.host && input.hit('dig')) navigator.clipboard?.writeText(this.link).then(() => { this.note = 'Link copied. Paste it to your friends.'; }, () => { this.note = this.link; });
+      if (this.host && (input.hit('ok') || input.hit('dodge'))) { this.note = ''; this.go(); }
+    }
+  }
+
+  drawMenu(ctx, W, H) {
+    const g = this.g, mid = W / 2;
+    g.drawTitleBackdrop();
+    ctx.fillStyle = 'rgba(20,12,28,0.78)';
+    ctx.fillRect(0, 0, W, H);
+    drawCentered(ctx, 'Play together', mid, 12, '#ffd23f', 3);
+    if (this.screen === 'menu') {
+      drawCentered(ctx, `Up to ${MAX_PLAYERS} players, each on their own computer`, mid, 36, '#ffffff');
+      ['Host a room', 'Join a room'].forEach((t, i) => drawCentered(ctx, i === this.sel ? `> ${t} <` : t, mid, 66 + i * 20, i === this.sel ? '#ffd23f' : '#9a93a8', 2));
+      (this.why || []).forEach((t, i) => drawCentered(ctx, t, mid, 122 + i * 11, i ? '#ffffff' : '#ff9a9a'));
+      drawCentered(ctx, 'W/S to choose, Enter or click to pick, Esc to go back', mid, H - 14, '#c9ced8');
+    } else if (this.screen === 'join') {
+      drawCentered(ctx, "Type the host's room code", mid, 50, '#ffffff');
+      for (let i = 0; i < CODE_LEN; i++) {
+        const x = mid - CODE_LEN * 16 + i * 32;
+        ctx.fillStyle = i === this.typed.length ? '#ffd23f' : '#4a2f48';
+        ctx.fillRect(x + 2, 104, 28, 2);
+        if (this.typed[i]) drawCentered(ctx, this.typed[i], x + 16, 80, '#ffffff', 4);
+      }
+      drawCentered(ctx, this.typed.length === CODE_LEN ? 'Enter to join' : ' ', mid, 126, '#9cf0a0', 2);
+      drawCentered(ctx, 'Esc to go back', mid, H - 14, '#c9ced8');
+    } else if (this.screen === 'wait') {
+      drawCentered(ctx, this.host ? 'Opening a room...' : `Joining room ${this.code}...`, mid, 90, '#ffffff', 2);
+      drawCentered(ctx, 'Esc to cancel', mid, H - 14, '#c9ced8');
+    } else this.drawLobby(ctx, W, H);
+  }
+
+  drawLobby(ctx, W, H) {
+    const g = this.g, mid = W / 2, t = g.t;
+    drawCentered(ctx, `ROOM CODE: ${this.code}`, mid, 38, '#ffffff', 2);
+    const gap = Math.min(90, (W - 20) / MAX_PLAYERS), fr = 1 + (Math.floor(t * 8) % 2);
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const cx = mid + (i - (MAX_PLAYERS - 1) / 2) * gap, a = i === this.me ? g.sel : this.mates.get(i)?.animal;
+      ctx.fillStyle = a === undefined ? '#3a3346' : COLORS[i];
+      ctx.fillRect(cx - 30, 116, 60, 2);
+      if (a === undefined) { drawCentered(ctx, 'empty', cx, 92, '#6a6378'); continue; }
+      g.critter(g.sprites.animals[ANIMALS[a].id], i === this.me ? fr : 0, cx - 24, 66, false, STARTER, 2);
+      drawCentered(ctx, `P${i + 1}${i === this.me ? ' (you)' : i === 0 ? ' (host)' : ''}`, cx, 122, COLORS[i]);
+      drawCentered(ctx, ANIMALS[a].name, cx, 132, '#ffffff');
+    }
+    if (this.note) drawCentered(ctx, this.note, mid, 150, '#ffd23f');
+    const [ph, id] = ROUTE[this.stop];
+    drawCentered(ctx, 'A/D to change your animal', mid, 164, '#c9ced8');
+    if (this.host) {
+      drawCentered(ctx, `Enter to start: ${nodeTitle(ph, id)}, ${phaseName(ph)}`, mid, 176, '#9cf0a0');
+      drawCentered(ctx, 'C to copy an invite link. Friends can also join later with the code.', mid, 188, '#c9ced8');
+    } else drawCentered(ctx, 'Waiting for the host to start', mid, 176, '#9cf0a0');
+    drawCentered(ctx, 'Esc to leave the room', mid, H - 10, '#9a93a8');
+  }
+}

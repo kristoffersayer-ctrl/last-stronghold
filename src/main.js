@@ -35,14 +35,18 @@ bindCursor(canvas);
 let last = performance.now();
 let acc = 0;
 const STEP = 1 / 60;
-function loop(now) {
-  acc += Math.min(0.1, (now - last) / 1000);
+function run(now) {
+  acc += Math.min(0.1, Math.max(0, now - last) / 1000);
   last = now;
   while (acc >= STEP) {
     game.update(STEP);
     input.endFrame();
     acc -= STEP;
   }
+}
+game.pump = () => run(performance.now()); // co-op keeps going while the tab is hidden
+function loop(now) {
+  run(now);
   game.draw();
   game.ui.update();
   requestAnimationFrame(loop);
@@ -52,7 +56,9 @@ function loop(now) {
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => game.snapshot());
 const start = (data) => {
+  const room = /^#join=([a-z]+)$/i.exec(location.hash); // a co-op invite link
   if (data && data.run) game.restore(data);
+  else if (room) game.openCoop(room[1].toUpperCase());
   requestAnimationFrame(loop);
 };
 if (hot?.ready) hot.ready(start);

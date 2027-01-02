@@ -197,6 +197,7 @@ export class UI {
     if (act === 'mute') toggleMute();
     if (act === 'music') toggleMusic();
     if (act === 'credits' && g.state === 'title') g.rollCredits();
+    if (act === 'coop' && g.state === 'title') g.openCoop();
     if (act === 'display' || act === 'options' || act === 'times') this.optView = act === 'options' ? null : act;
     if (act === 'exitlevel') g.askExitLevel();
     if (act === 'devjump') g.devJumpMenu();
@@ -315,7 +316,7 @@ export class UI {
     if (this.tipEl) this.tipEl.hidden = true; // what it pointed at is about to be replaced
     for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === this.tab);
     // on the animal picker the panel explains the highlighted animal (Options still works)
-    this.bodyEl.innerHTML = g.state === 'select' && this.tab !== 'settings' ? this.animalGuide() : this[this.tab]();
+    this.bodyEl.innerHTML = (g.state === 'select' || (g.state === 'coop' && g.coop?.lobby)) && this.tab !== 'settings' ? this.animalGuide() : this[this.tab]();
     this.statusEl.innerHTML = this.status();
   }
 
@@ -548,17 +549,17 @@ export class UI {
         <div class="looks">${looks}</div>`;
     }
     const jump = this.g.run?.dev && (this.g.state === 'play' || this.g.state === 'map') ? '<button data-act="devjump">Dev: jump (J)</button>' : '';
-    const exit = this.g.state === 'play' && this.g.run?.inLevel ? '<button data-act="exitlevel">Exit level</button>' : '';
+    const exit = this.g.state === 'play' && this.g.run?.inLevel ? `<button data-act="exitlevel">${this.g.coop ? 'Leave the room' : 'Exit level'}</button>` : '';
     const top = exit || jump ? `<div class="row tight">${exit}${jump}</div>` : '';
     const vols = `<div class="vols">${[['master', 'Master'], ['music', 'Music'], ['sfx', 'Game sounds']].map(([k, n]) => { const v = Math.round(volume(k) * 100); return `<label><span>${n}</span><input type="range" min="0" max="100" step="5" value="${v}" data-vol="${k}"><output>${v}%</output></label>`; }).join('')}</div>`;
-    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div>${vols}<div class="row tight"><button data-act="display">Display</button><button data-act="times">Best times</button>${this.g.state === 'title' ? '<button data-act="credits">Credits</button>' : `<button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button>`}</div>
+    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div>${vols}<div class="row tight"><button data-act="display">Display</button><button data-act="times">Best times</button>${this.g.state === 'title' ? '<button data-act="coop">Play together</button><button data-act="credits">Credits</button>' : `<button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button>`}</div>
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }
 
   status() {
     const g = this.g, run = g.run;
-    if (!run || g.state === 'title' || g.state === 'select') return '<p class="muted wide">Choose an animal to begin.</p>';
+    if (!run || g.state === 'title' || g.state === 'select' || g.state === 'coop') return '<p class="muted wide">Choose an animal to begin.</p>';
     // the gun in your hands (Kris): what it really does with your bonuses
     const w = GUN[run.gun], st = g.gunStats();
     const fire = w.fire === 'burst' ? (run.fireMode === 'burst' ? 'burst' : 'semi') + ' (V)' : w.fire === 'auto' ? 'full-auto' : 'semi-auto';
@@ -581,7 +582,7 @@ export class UI {
   // Minimap of explored rooms. Drawn only when you enter a new room.
   drawMap() {
     const g = this.g, lvl = g.lvl, c = this.mapCtx, cv = this.map;
-    if (!lvl || ['title', 'select', 'map', 'shop', 'won', 'over', 'credits'].includes(g.state)) {
+    if (!lvl || ['title', 'select', 'map', 'shop', 'won', 'over', 'credits', 'coop'].includes(g.state)) {
       cv.hidden = true;
       return;
     }
@@ -652,6 +653,10 @@ export class UI {
     if (g.cell >= 0 && g.hasCompass) {
       c.fillStyle = '#ff4057';
       c.fillRect(ox + (g.cell % cols) * s, oy + Math.floor(g.cell / cols) * s, box, box);
+    }
+    if (g.coop) for (const q of g.coop.mates.values()) { // teammates, in their colours
+      c.fillStyle = q.color;
+      c.fillRect(Math.round(ox + ((q.x + 5) / TILE / CW) * s) - 1, Math.round(oy + ((q.y + 7) / TILE / CH) * s) - 1, 3, 3);
     }
     if (g.mapView) {
       // the part of the level the big screen is showing

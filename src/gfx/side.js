@@ -551,6 +551,7 @@ export function drawLight(g, ctx, camX, camY, W, H, light) {
   map.begin(W, H, amb);
   if (light > 0) { // the player carries a soft light
     map.add(px, py, 320, '#ffe4c0', light * 0.98);
+    if (g.coop) for (const q of g.coop.mates.values()) map.add(q.x + 5 - camX, q.y + 7 - camY, 180, '#ffe4c0', light * 0.8);
   }
   for (const [lx, ly, ph] of a.lamps) {
     const x = lx - camX, y = ly - camY, f = flicker(t, ph), r = (104) * f;
