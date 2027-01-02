@@ -25,7 +25,7 @@ if (!html.includes(tag)) throw new Error('module script tag not found in index.h
 // Kris's song, if it's here: audio/village.mp3 goes inside the file too. Set
 // SONG=0 to leave it out (the open worlds then play their phase's tune).
 const song = join(root, 'audio/village.mp3');
-const songs = process.env.SONG !== '0' && existsSync(song) ? `<script>LS_SONGS={village:"data:audio/mpeg;base64,${readFileSync(song, 'base64')}"}</script>\n` : '';
+const songs = process.env.SONG !== '0' && existsSync(song) ? `<script>LS_SONGS={village:"${readFileSync(song, 'base64')}"}</script>\n` : '';
 html = html.replace(tag, () => `${songs}<script>\n${js}</script>`);
 writeFileSync(process.env.OUT || join(root, 'LastStronghold-offline.html'), html);
 console.log(`LastStronghold-offline.html: ${(html.length / 1024).toFixed(0)} KB`);

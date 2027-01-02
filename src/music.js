@@ -209,6 +209,24 @@ export function toggleMusic() {
 // between visits; the decoded sound is let go when the song stops.
 const SONGS = { village: { url: './audio/village.mp3', vol: 0.33, at: 0 } };
 let playing = null; // { song, src, gain, from, len }
+// The MP3's bytes: from inside the offline file, from the file itself, or, where
+// a page may load scripts but not fetch sound files, from a script holding it.
+async function loadSong(id, url) {
+  const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+  const packed = globalThis.LS_SONGS?.[id];
+  if (packed) return bytes(packed);
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${r.status} for ${url}`);
+    const file = await r.arrayBuffer();
+    const b = new Uint8Array(file, 0, 3); // an MP3, not an error page
+    if (!(b[0] === 0xff || (b[0] === 73 && b[1] === 68 && b[2] === 51))) throw new Error(`${url} is not an MP3`);
+    return file;
+  } catch (err) {
+    console.warn('Trying the packed song:', err);
+    return bytes((await import(new URL(url.replace('.mp3', '.js'), document.baseURI).href)).default);
+  }
+}
 function playSong(id) {
   const s = SONGS[id];
   if (playing || s.busy || s.failed) return;
@@ -216,7 +234,7 @@ function playSong(id) {
   (async () => {
     try {
       const { ac, tunes } = audio();
-      s.file ??= await (await fetch(globalThis.LS_SONGS?.[id] || s.url).then((r) => (r.ok ? r : Promise.reject()))).arrayBuffer();
+      s.file ??= await loadSong(id, s.url);
       const buffer = await ac.decodeAudioData(s.file.slice(0));
       if (cur?.id !== id) return; // you went through a door while it loaded
       const src = ac.createBufferSource(), g = ac.createGain();
@@ -227,7 +245,8 @@ function playSong(id) {
       src.connect(g).connect(tunes);
       src.start(0, s.at);
       playing = { s, src, g, from: ac.currentTime - s.at, len: buffer.duration };
-    } catch {
+    } catch (err) {
+      console.warn('The song could not be played:', err);
       s.failed = true; // the phase's own tune plays instead
       if (cur?.id === id) { clearInterval(timer); cur = null; }
     } finally {
