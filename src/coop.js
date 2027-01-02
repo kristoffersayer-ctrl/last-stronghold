@@ -529,13 +529,13 @@ export class Coop {
     const g = this.g, p = g.player;
     let busy = true;
     if (input.hit('mapview') && !g.dialog) g.toggleMapView();
-    else if (g.mapView) { if (input.hit('pause') || input.hit('back') || input.hit('dodge')) g.toggleMapView(); }
+    else if (g.mapView) { if (input.hit('pause') || input.hit('back') || input.hitBar()) g.toggleMapView(); }
     else if (g.dialog) g.updateDialog();
     else if (g.paused) {
       if (input.hit('fmj')) g.askExitLevel();
-      else if (input.hit('dodge') || input.hit('pause') || input.hit('back')) g.paused = false;
+      else if (input.hitBar() || input.hit('pause') || input.hit('back')) g.paused = false;
     } else if (input.hit('pause') || input.hit('back')) g.paused = true;
-    else if (p.down) { if (input.hit('dodge') && g.run.lives > 1) this.respawn(); }
+    else if (p.down) { if (input.hitBar() && g.run.lives > 1) this.respawn(); }
     else if (input.hit('brew')) g.brewMenu();
     else busy = false;
     if (g.coop !== this || g.state !== 'play') return; // left the room
@@ -907,10 +907,10 @@ export class Coop {
     for (const q of this.mates.values()) if (q.route?.length && q.route[q.route.length - 1] === cell) q.route = [];
   }
 
-  // Everyone's paths, for the game screen and the minimap.
+  // Everyone's paths, for the game screen and the minimap: yours as a rainbow, theirs in their colours.
   routes() {
     const rgb = (i) => [1, 3, 5].map((k) => parseInt(COLORS[i].slice(k, k + 2), 16)).join();
-    return [[this.g.route, rgb(this.me), this.me - 1], ...[...this.mates.values()].map((q) => [q.route, rgb(q.i), q.i - 1])];
+    return [[this.g.route, null, this.me - 1], ...[...this.mates.values()].map((q) => [q.route, rgb(q.i), q.i - 1])];
   }
 
   // You opened the golden chest: the same Item for all of you. It is rolled from the

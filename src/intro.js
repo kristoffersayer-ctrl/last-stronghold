@@ -89,7 +89,7 @@ export class Intro {
     this.scroll = (this.scroll || 0) + dt;
     if (input.hit('back')) { meow(); return true; } // Esc: skip it all
     // hold Space to skip straight to the menu (a tap still moves on a line)
-    this.hold = input.down('dodge') ? (this.hold || 0) + dt : 0;
+    this.hold = input.downBar() ? (this.hold || 0) + dt : 0;
     if (this.hold >= HOLD_SKIP) { meow(); return true; }
     if (input.confirm()) {
       if (b.text && this.t < typeTime(b)) this.t = typeTime(b); // finish the line

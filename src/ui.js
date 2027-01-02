@@ -10,8 +10,10 @@ import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } fro
 import { TILE, CW, CH } from './levelgen.js';
 import { W as VIEW_W, HPX } from './game.js';
 import { toggleMute, isMuted, sfx, volume, setVolume } from './sfx.js';
+import { meow } from './cat.js';
+import { hue } from './rainbow.js';
 import { toggleMusic, musicOn } from './music.js';
-import { SCHEMES, LABELS, schemeId, setScheme, bind, keyName, keyText, usable } from './keys.js';
+import { SCHEMES, labels, split, schemeId, setScheme, bind, keyName, keyText, usable } from './keys.js';
 import { grabKey, input } from './input.js';
 import { toggleStreams, streamsOn } from './coop.js';
 import { drawTabIcons } from './tabicons.js';
@@ -125,7 +127,7 @@ export class UI {
       setVolume(s.dataset.vol, s.value / 100);
       s.nextElementSibling.textContent = `${s.value}%`;
     });
-    this.bodyEl.addEventListener('change', (e) => { const s = slider(e); if (s && s.dataset.vol !== 'music') sfx('pickup'); }); // hear the new level
+    this.bodyEl.addEventListener('change', (e) => { const s = slider(e); if (s?.dataset.vol === 'cat') meow(); else if (s && s.dataset.vol !== 'music') sfx('pickup'); }); // hear the new level
     // Pack: hovering anything fills the info box at the bottom
     this.bodyEl.addEventListener('mouseover', (e) => {
       const el = e.target.closest('[data-t]');
@@ -543,7 +545,7 @@ export class UI {
 
   // Options > Controls (Kris): pick a scheme, or click an action and press the key you want.
   controls() {
-    const cur = schemeId(), rows = Object.entries(LABELS);
+    const cur = schemeId(), rows = Object.entries(labels());
     const list = Object.entries(SCHEMES).map(([id, s]) => `<button data-act="scheme" data-i="${id}" class="${id === cur ? 'on' : ''}"><span>${s.name}${id === cur ? ' ✓' : ''}<small>${s.note}</small></span></button>`).join('');
     const keys = rows.map(([a, label]) => `<tr><td>${label}</td><td><button data-act="bind" data-i="${a}" class="kb${a === this.binding ? ' on' : ''}">${a === this.binding ? 'Press a key' : esc(keyName(a))}</button></td></tr>`).join('');
     return `<div class="row tight"><button data-act="options">← Back</button></div>
@@ -563,16 +565,17 @@ export class UI {
     this.binding = null;
     grabKey(null);
     if (code === 'Escape') { this.bindNote = ''; return; }
-    const other = bind(a, code);
+    const was = split(), other = bind(a, code), L = labels(), also = other && L[other] ? ` ${L[other]} is now ${keyName(other)}.` : '';
     input.clear();
-    this.bindNote = `${LABELS[a]} is now ${keyName(a)}.${other && LABELS[other] ? ` ${LABELS[other]} is now ${keyName(other)}.` : ''}`;
+    this.bindNote = split() && !was ? `${keyName('leap')} now jumps and climbs. ${keyName('up')} still climbs, but doesn't jump.${also}`
+      : was && !split() ? `${keyName('up')} jumps and climbs again.${also}` : `${L[a]} is now ${keyName(a)}.${also}`;
     sfx('pickup');
   }
 
   settings() {
     const keys = [
-      ['Move · Jump', '{left} {right} · {up}'], ['Aim and shoot', 'Mouse or {aim}'], ['Use potion · switch gun', '{brews} · {guns} or wheel'], ['Brew', '{brew}'], ['Reload · Semi/burst', '{reload} · {mode}'],
-      ['Climb ladder', '{up} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', 'Right click (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
+      ['Move · Jump', '{left} {right} · {jump}'], ['Aim and shoot', 'Mouse or {aim}'], ['Use potion · switch gun', '{brews} · {guns} or wheel'], ['Brew', '{brew}'], ['Reload · Semi/burst', '{reload} · {mode}'],
+      ['Climb ladder', '{climb} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', 'Right click (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
     ];
     if (this.optView === 'times') {
       const b = best(), tm = (r) => (r ? `<b>${Math.floor(r.t / 60)}:${String(Math.floor(r.t % 60)).padStart(2, '0')}</b><br><span class="small muted">${esc(r.a)}</span>` : '<span class="muted">-</span>');
@@ -595,7 +598,7 @@ export class UI {
     const jump = this.g.run?.dev && (this.g.state === 'play' || this.g.state === 'map') ? '<button data-act="devjump">Dev: jump ({devjump})</button>' : '';
     const exit = (this.g.state === 'play' && this.g.run?.inLevel) || this.g.coop?.hub.here ? `<button data-act="exitlevel">${this.g.coop ? 'Leave the room' : 'Exit level'}</button>` : '';
     const top = exit || jump ? `<div class="row tight">${exit}${jump}</div>` : '';
-    const vols = `<div class="vols">${[['master', 'Master'], ['music', 'Music'], ['sfx', 'Game sounds']].map(([k, n]) => { const v = Math.round(volume(k) * 100); return `<label><span>${n}</span><input type="range" min="0" max="100" step="5" value="${v}" data-vol="${k}"><output>${v}%</output></label>`; }).join('')}</div>`;
+    const vols = `<div class="vols">${[['master', 'Master'], ['music', 'Music'], ['sfx', 'Game sounds'], ['cat', 'Cat noises']].map(([k, n]) => { const v = Math.round(volume(k) * 100); return `<label><span>${n}</span><input type="range" min="0" max="100" step="5" value="${v}" data-vol="${k}"><output>${v}%</output></label>`; }).join('')}</div>`;
     return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div>${vols}<div class="row tight"><button data-act="controls">Controls</button><button data-act="display">Display</button><button data-act="times">Best times</button>${this.g.state === 'title' ? '<button data-act="coop">Play together</button><button data-act="credits">Credits</button>' : `<button data-act="quit">${this.confirmQuit ? (this.g.run ? 'Lose this run? Click again' : 'Click again to quit') : 'Quit to title'}</button>`}</div><div class="row tight"><button data-act="streams">Co-op light streams: ${streamsOn() ? 'on' : 'off'}</button></div>
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
@@ -661,15 +664,27 @@ export class UI {
         c.fillRect(ox + rx * s, oy + ry * s, rx + 1 < cols && same(i + 1) ? s : box, ry + 1 < rows && same(i + cols) ? s : box);
       }
     for (const [route, rgb, off] of g.routes()) {
-      // the planned route, same colours as on the big screen
+      // the planned route, same colours as on the big screen (yours: once through the rainbow)
       const at = (cell) => [ox + (cell % cols) * s + box / 2 + off, oy + Math.floor(cell / cols) * s + box / 2 + off];
-      for (const [w, col] of [[Math.max(2, s / 5), 'rgba(10,6,16,0.25)'], [1, `rgba(${rgb || '255,236,140'},${rgb ? 0.8 : 0.5})`]]) {
+      for (const [w, col] of [[Math.max(2, s / 5), 'rgba(10,6,16,0.25)'], ...(rgb ? [[1, `rgba(${rgb},0.8)`]] : [])]) {
         c.lineWidth = w;
         c.strokeStyle = col;
         c.lineJoin = 'round';
         c.beginPath();
         route.forEach((cell, j) => { const [x, y] = at(cell); j ? c.lineTo(x, y) : c.moveTo(x, y); });
         c.stroke();
+      }
+      if (!rgb) {
+        c.lineWidth = 1;
+        for (let j = 0; j + 1 < route.length; j++) {
+          const [x0, y0] = at(route[j]), [x1, y1] = at(route[j + 1]), G = c.createLinearGradient(x0, y0, x1, y1);
+          for (const u of [0, 0.5, 1]) G.addColorStop(u, `rgba(${hue((j + u) / 6)},0.9)`);
+          c.strokeStyle = G;
+          c.beginPath();
+          c.moveTo(x0, y0);
+          c.lineTo(x1, y1);
+          c.stroke();
+        }
       }
       c.lineWidth = 1;
     }

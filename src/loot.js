@@ -25,9 +25,10 @@ const CLASS_ORDER = ['pistol', 'shotgun', 'smg', 'rifle', 'heavy']; // roughly w
 // dmg per bullet; rate = seconds between shots; reload in seconds; spread in radians.
 // ext = magazine size with an extended magazine fitted (bought from hostages for scrap).
 // fire: 'semi' (one shot per press, or repeats at its rate while held), 'auto', or 'burst'.
+// tap: one shot for every press, never more while you hold it down.
 export const GUNS = [
   { id: 'revolver', name: 'Revolver', cls: 'pistol', mag: 6, ext: 8, dmg: 2.4, rate: 0.36, reload: 1.6, speed: 340, spread: 0.02, fire: 'semi', color: '#e8c27a', weight: 24 },
-  { id: 'nine', name: '9mm Pistol', cls: 'pistol', mag: 9, ext: 15, dmg: 1.2, rate: 0.2, reload: 1.0, speed: 330, spread: 0.03, fire: 'semi', color: '#d8dde6', weight: 30 },
+  { id: 'nine', name: '9mm Pistol', cls: 'pistol', mag: 9, ext: 15, dmg: 1.2, rate: 0.2, reload: 1.0, speed: 330, spread: 0.03, fire: 'semi', tap: true, color: '#d8dde6', weight: 30 },
   { id: 'fortyfive', name: '.45 Pistol', cls: 'pistol', mag: 9, ext: 13, dmg: 1.7, rate: 0.27, reload: 1.1, speed: 330, spread: 0.03, fire: 'semi', color: '#9cc8ff', weight: 24 },
   // Shotguns (sidearm slot): a spread of pellets that only carries a short way.
   // The pump holds more; the double-barrel fires its two shells faster.

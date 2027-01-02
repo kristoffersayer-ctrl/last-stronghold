@@ -19,8 +19,11 @@ export const input = {
   down: (a) => !input.muted && held.has(a),
   hit: (a) => !input.muted && pressed.has(a),
   // (an arrow you gave another job still only moves through a menu)
-  confirm: () => pressed.has('ok') || pressed.has('jump') || pressed.has('click') || (!Object.values(MENU).some((a) => pressed.has(a)) && (pressed.has('dodge') || pressed.has('talk'))),
-  go: () => pressed.has('ok') || (pressed.has('dodge') && !Object.values(MENU).some((a) => pressed.has(a))),
+  confirm: () => pressed.has('ok') || pressed.has('jump') || pressed.has('click') || (!Object.values(MENU).some((a) => pressed.has(a)) && (pressed.has('dodge') || pressed.has('leap') || pressed.has('talk'))),
+  go: () => pressed.has('ok') || ((pressed.has('dodge') || pressed.has('leap')) && !Object.values(MENU).some((a) => pressed.has(a))),
+  // the roll key, or Space where that's your jump key: resume, close, hold to skip
+  hitBar: () => input.hit('dodge') || input.hit('leap'),
+  downBar: () => input.down('dodge') || input.down('leap'),
   // menu navigation accepts your moving keys, your shooting keys and always the arrows
   navLeft: () => pressed.has('left') || pressed.has('aimLeft') || pressed.has('menuLeft'),
   navRight: () => pressed.has('right') || pressed.has('aimRight') || pressed.has('menuRight'),

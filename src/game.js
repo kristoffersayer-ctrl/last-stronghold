@@ -25,6 +25,8 @@ import { drawBack, drawFront, drawLight } from './gfx/side.js';
 import { drawBullet, eject, updateCases, drawCases, backBlast, exhaust, updatePuffs, drawPuffs } from './gfx/bullets.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
+import { split } from './keys.js';
+import { drawRainbow, trail } from './rainbow.js';
 import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
 import { music } from './music.js';
 import { Credits } from './credits.js';
@@ -72,7 +74,8 @@ export const CAPTAIN = { run: 115, leap: 340, dash: 280, dodge: 0.55, helpEvery:
 // shares where he changes style, lobbed shells per volley on the war throne,
 // rope attacks before he drops in, and seconds he then fights on the floor.
 // A stun grenade on bosses 2 to 5: seconds frozen, and seconds before the next one works.
-export const BOSS_STUN = { time: 0.8, rest: 4 };
+export const TAP_EARLY = 0.1; // seconds: how early the next press of a one-shot-per-press gun may come
+const BOSS_STUN = { time: 0.8, rest: 4 };
 export const KING = { at: [0.68, 0.36], shield: 0.5, lobs: 3, lobEvery: [3.4, 4.4], ropes: 2, foot: 8 };
 export const LOCK_MAX = 5; // each number is 1 to LOCK_MAX (Kris)
 // Dialogue portrait for a combination lock: the chest with a big padlock.
@@ -686,7 +689,7 @@ export class Game {
     else if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
     else if (lvl.boss) this.log(run.phase === PHASE_COUNT ? 'The deepest cell. The Human King has fled down here to make his last stand. Bring him down!' : `Boss fight: ${ENEMIES[bossType].name} blocks the way to the next phase. Bring them down!`, '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
-    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: {move} to move, {aim} or the mouse to aim and shoot. {up} jumps, {down} ducks, {dodge} dodges, {dig} digs dirt (or double-tap and hold {left}, {right}, {up} or {down} to dig that way; double {down} also drops through ledges), {talk} talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold {far} and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
+    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: {move} to move, {aim} or the mouse to aim and shoot. {jump} jumps, {down} ducks, {dodge} dodges, {dig} digs dirt (or double-tap and hold {left}, {right}, {up} or {down} to dig that way; double {down} also drops through ledges), {talk} talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold {far} and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -941,11 +944,11 @@ export class Game {
         // map view: the game is paused and the mouse scrubs the camera over the level
         if (input.hit('mapview') && !this.dialog) this.toggleMapView();
         if (this.mapView) {
-          if (input.hit('pause') || input.hit('back') || input.hit('dodge')) this.toggleMapView();
+          if (input.hit('pause') || input.hit('back') || input.hitBar()) this.toggleMapView();
           else this.updateMapView(dt);
           break;
         }
-        if (this.paused && input.hit('dodge')) { this.paused = false; break; } // Space resumes (without rolling)
+        if (this.paused && input.hitBar()) { this.paused = false; break; } // Space resumes (without rolling)
         if (this.run.dev && !this.paused && !this.dialog) {
           // dev runs: P flies through inner walls, I toggles invincibility (Esc still pauses)
           if (input.hit('pause')) this.devToggle('noclip');
@@ -1009,7 +1012,7 @@ export class Game {
     const p = this.player;
     this.levelTime = (this.levelTime || 0) + dt; // only runs while you play: pauses, menus and dialogs stop it
     const dir = (input.down('right') ? 1 : 0) - (input.down('left') ? 1 : 0);
-    const upHeld = input.down('up'), downHeld = input.down('down');
+    const upHeld = input.down('up') || input.down('leap'), downHeld = input.down('down');
     const vy0 = p.vy, wasGround = p.onGround;
     const stunned = p.stun > 0;
     if (stunned) {
@@ -1447,8 +1450,9 @@ export class Game {
     }
     // with diggable ground overhead, a double-tapped W digs instead of jumping again
     const digUp = p.dbl.up && !!this.digTime(this.tile(ptx, Math.floor((p.y + p.h - PH - 4) / TILE)));
-    const jumpHit = !digUp && (input.hit('jump') || (input.hit('up') && !onLadder && !p.climb));
-    const jumpHeld = !digUp && (input.down('jump') || (input.down('up') && !p.climb));
+    const jumpKey = split() ? 'leap' : 'up', leaping = input.down(jumpKey); // with a jump key of its own, W only climbs
+    const jumpHit = (!digUp || split()) && (input.hit('jump') || (input.hit(jumpKey) && !onLadder && !p.climb));
+    const jumpHeld = (!digUp || split()) && (input.down('jump') || (leaping && !p.climb));
     p.drop = p.onGround && p.dbl.down && this.oneWay(ptx, footTy) && !ladderBelow;
 
     // Space dodge-rolls: a quick burst you can't be hurt during (the fox rolls farther)
@@ -1521,7 +1525,7 @@ export class Game {
         p.vy = -190;
         p.vx = offSide * 90;
         p.ladderCd = 0.3;
-        if (upHeld) autoJump();
+        if (leaping) autoJump();
         else sfx('jump');
       } else if (hop || !stillOn) {
         p.climb = false;
@@ -1530,8 +1534,7 @@ export class Game {
           // off the top: stand on the top rung for a moment, then spring up
           const ft = Math.floor((p.y + p.h - 1) / TILE);
           if (this.tile(ptx, ft) === T.LADDER && this.tile(ptx, ft - 1) !== T.LADDER) p.y = ft * TILE - p.h;
-          p.ladderCd = 0.3;
-          autoJump();
+          if (leaping) { p.ladderCd = 0.3; autoJump(); } else p.vy = 0; // (W alone: just stand there)
         }
       }
       if (p.climb) {
@@ -1937,6 +1940,9 @@ export class Game {
     const state = run.guns[run.gun];
     if (input.hit('reload')) this.startReload();
     p.shootCd -= dt;
+    // a fresh press of the trigger; one made just too early still counts
+    if (['click', 'shoot', 'aimLeft', 'aimRight', 'aimUp', 'aimDown'].some((a) => input.hit(a))) p.pull = TAP_EARLY;
+    else p.pull = Math.max(0, (p.pull || 0) - dt);
     if (p.reload) {
       p.reload.t += dt;
       while (p.reload.plan[0]?.[0] <= p.reload.t) sfx(p.reload.plan.shift()[1]);
@@ -1965,7 +1971,8 @@ export class Game {
       this.startReload();
       return;
     }
-    if (!this.shooting || p.shootCd > 0 || p.climb || p.dodgeT > 0) return;
+    if (!(g.tap ? p.pull > 0 : this.shooting) || p.shootCd > 0 || p.climb || p.dodgeT > 0) return;
+    p.pull = 0;
     if (p.slide) return this.warnOnce('slidegun', 'Both paws are on the wall while you slide, so you cannot shoot. Jump off first.');
     if (p.cling && slotOf(g.id) !== 0 && this.animal.wallClimb && this.gear?.full !== 'tactical') {
       // a climbing raccoon only has a free paw for its sidearm (a full Tactical set fixes that)
@@ -4160,14 +4167,14 @@ export class Game {
     if (this.ui) this.ui.mapDirty = true;
   }
 
-  // Every route to show: [rooms, colour, how far beside the others]. In co-op
-  // your friends' routes show too, each in its player's colour.
+  // Every route to show: [rooms, colour, how far beside the others]. Yours is a
+  // rainbow (no colour); in co-op your friends' routes show in their player's colour.
   routes() {
     return (this.coop ? this.coop.routes() : [[this.route, null, 0]]).filter(([r]) => r?.length);
   }
 
-  // The route as a faint see-through line: a soft dark band under a thin pale
-  // gold core, so it reads on bright sky and dark stone without standing out. Call inside the
+  // Your route is a thin rainbow line (src/rainbow.js), a friend's a thin line in
+  // their colour; both over a soft dark band, so it reads on bright sky and dark stone without standing out. Call inside the
   // world transform.
   drawRoute(r, rgb, off) {
     const ctx = this.ctx, cols = this.lvl.cols;
@@ -4175,7 +4182,12 @@ export class Game {
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    for (const [w, col] of [[3, 'rgba(10,6,16,0.18)'], [1, `rgba(${rgb || '255,236,140'},${rgb ? 0.85 : 0.35})`]]) {
+    if (!rgb) {
+      const key = `${cols}:${off}:${r}`;
+      if (this.trailKey !== key) { this.trailKey = key; this.trail = trail(r.map(pt)); }
+      ctx.lineCap = 'butt';
+      drawRainbow(ctx, this.trail, this.t, { l: this.camX, t: this.camY, r: this.camX + W, b: this.camY + HPX });
+    } else for (const [w, col] of [[3, 'rgba(10,6,16,0.18)'], [1, `rgba(${rgb},0.85)`]]) {
       ctx.lineWidth = w;
       ctx.strokeStyle = col;
       ctx.beginPath();
@@ -4184,9 +4196,10 @@ export class Game {
     }
     r.forEach((c, i) => {
       const [x, y] = pt(c);
+      if (!rgb && i && i < r.length - 1) return; // the rainbow only marks its two ends
       ctx.fillStyle = 'rgba(10,6,16,0.2)';
       ctx.fillRect(x - 2, y - 2, 4, 4);
-      ctx.fillStyle = i === 0 ? 'rgba(156,240,160,0.45)' : i === r.length - 1 ? 'rgba(255,64,87,0.45)' : `rgba(${rgb || '255,236,140'},${rgb ? 0.85 : 0.4})`;
+      ctx.fillStyle = i === 0 ? 'rgba(156,240,160,0.45)' : i === r.length - 1 ? 'rgba(255,64,87,0.45)' : `rgba(${rgb},0.85)`;
       ctx.fillRect(x - 1, y - 1, 2, 2);
     });
     ctx.restore();
