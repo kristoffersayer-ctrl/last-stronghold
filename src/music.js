@@ -1,5 +1,5 @@
 // Background music, written as notes and played by the browser's synth. The
-// one recorded song (for the open worlds, by Pale Child) is at the bottom.
+// one recorded song (the main theme and the open worlds, by Pale Child) is at the bottom.
 // Each tune is a list of sections; a section has one chord per bar and a
 // melody. Melody bars hold one token per eighth note: a note name starts it,
 // '-' holds the last one, '.' is silence.

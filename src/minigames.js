@@ -190,6 +190,7 @@ class Hens extends Mini {
 }
 
 class Race extends Mini {
+  static fromStart = true;
   static best = (v) => `${v.toFixed(1)} s`;
   constructor(...a) {
     super(...a);
@@ -341,6 +342,7 @@ class Toss extends Panel {
 const CLUES = { velvet: 'SOMEONE WHO SELLS SILK', gus: 'A VERY KEEN TURNIP SELLER', annie: 'SOMEONE WITH ROASTED ACORNS', hollis: 'THE ONE WHO SHOUTS THE NEWS', tumble: 'A JUGGLER WHO DROPS THINGS', slink: 'SOMEONE WITH STICKY PAWS' };
 
 class Parcels extends Mini {
+  static fromStart = true;
   static best = (v) => `${v} s left`;
   constructor(...a) {
     super(...a);
@@ -608,6 +610,7 @@ class Drill extends Panel {
 }
 
 class TorchRun extends Mini {
+  static fromStart = true;
   static best = (v) => `${v} s left`;
   constructor(...a) {
     super(...a);

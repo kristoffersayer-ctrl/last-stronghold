@@ -856,8 +856,8 @@ export class Game {
   tune() {
     const st = this.state, run = this.run;
     if (st === 'intro' || st === 'over') return music(null);
-    if (st === 'credits') return music('village', PHASE_TUNES[0]);
-    if (!run || ['title', 'select', 'devpass', 'dev', 'won'].includes(st)) return music(PHASE_TUNES[0], true);
+    // the main theme (Kris): Pale Child's song, or the Meadow's tune if its file is missing
+    if (!run || ['title', 'select', 'devpass', 'dev', 'won', 'credits'].includes(st)) return music('village', PHASE_TUNES[0]);
     if (this.inBoss && this.boss) return music(run.phase === PHASE_COUNT ? 'king' : 'boss');
     const tune = PHASE_TUNES[run.phase - 1];
     if (st === 'map' || st === 'shop') return music('village', tune); // the song in every open world (the phase's tune if the file is missing)
