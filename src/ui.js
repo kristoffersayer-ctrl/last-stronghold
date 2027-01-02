@@ -190,7 +190,7 @@ export class UI {
     el.classList.toggle('compact', !!d.compact);
     this.logEl.hidden = true;
     const k = d.lock?.combo;
-    const dials = k ? `<div class="lock">${k.guess.map((g, i) => `<div class="dial${i === k.sel ? ' sel' : ''}${k.mark[i] === true ? ' ok' : k.mark[i] === false ? ' bad' : ''}"><button data-lk="${i}" data-d="1" aria-label="Up">&#9650;</button><b>${g}</b><button data-lk="${i}" data-d="-1" aria-label="Down">&#9660;</button></div>`).join('')}</div>` : '';
+    const dials = k ? `<div class="lock">${k.guess.map((g, i) => `<div class="dial${i === k.sel ? ' sel' : ''}${k.mark[i] === true ? ' ok' : k.mark[i] === 'near' ? ' near' : k.mark[i] === false ? ' bad' : ''}"><button data-lk="${i}" data-d="1" aria-label="Up">&#9650;</button><b>${g}</b><button data-lk="${i}" data-d="-1" aria-label="Down">&#9660;</button></div>`).join('')}</div>` : '';
     el.innerHTML = keyText(`<img class="portrait${d.title ? '' : ' flip'}" src="${this.portraits[h.id]}" alt="">
       <div><p class="who">${esc(d.title || `${h.name} the ${h.kind}`)}</p><p>${esc(d.text)}</p>${dials ? '<div class="lockrow">' + dials : ''}
       <ol>${d.options.map((o, i) => `<li><button data-opt="${i}" class="${i === d.sel ? 'on' : ''}">${esc(o.label)}</button></li>`).join('')}</ol>${dials ? '</div>' : ''}</div>`);
