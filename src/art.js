@@ -58,6 +58,7 @@ export function drawCritter(look, frame, gun = true, gear = null) {
     case 'thick': R(4, 17, 5, 3, fur); R(1, 19, 5, 3, fur); R(1, 21, 4, 1, dark); break;
     case 'stub': R(6, 13, 2, 2, fur); R(5, 11, 1, 3, fur); break;
     case 'puff': D(7, 16, 2, '#ffffff'); break;
+    case 'taper': R(6, 14, 2, 2, fur); R(5, 12, 1, 3, fur); R(4, 10, 1, 2, dark); break; // a mastiff's low, thick-based tail
   }
 
   // legs
@@ -77,6 +78,7 @@ export function drawCritter(look, frame, gun = true, gear = null) {
   R(9, 19, 6, 1, fur);
   R(12, 15 + by, 3, 4, belly);
   if (look.stripes) { R(9, 15, 1, 3, dark); R(11, 14, 1, 2, dark); }
+  if (look.brindle) { const b = look.brindle; R(9, 14 + by, 1, 3, b); R(10, 16, 1, 2, b); R(11, 14 + by, 1, 2, b); R(13, 17, 1, 2, b); R(14, 15 + by, 1, 2, b); R(15, 17, 1, 1, b); } // brindle streaks
 
   if (gear?.body) KIT[gear.body].body(R);
 
@@ -90,6 +92,7 @@ export function drawCritter(look, frame, gun = true, gear = null) {
     case 'round': D(10, 3 + by, 2, dark); D(15, 3 + by, 2, dark); R(15, 3 + by, 1, 1, belly); break;
     case 'tall': R(10, 0, 2, 5, fur); R(13, 0, 2, 5, fur); R(13, 1, 1, 3, belly); break;
     case 'long': R(11, 0, 2, 5, fur); R(14, 0, 2, 4, fur); R(14, 1, 1, 2, '#f2b8c8'); break;
+    case 'rose': R(9, 3 + by, 3, 3, dark); R(8, 5 + by, 2, 2, dark); R(15, 3 + by, 3, 2, dark); R(17, 4 + by, 1, 2, dark); break; // small folded mastiff ears
   }
   if (look.stripe) R(12, 3 + by, 2, 7, '#f4f4f4');
   if (look.mask) R(12, 6 + by, 6, 3, dark);
@@ -98,9 +101,19 @@ export function drawCritter(look, frame, gun = true, gear = null) {
     case 'short': R(17, 8 + by, 2, 3, belly); R(19, 8 + by, 1, 1, dark); break;
     case 'long': R(17, 9 + by, 4, 2, belly); R(20, 8 + by, 2, 2, fur); R(21, 8 + by, 1, 1, OUTLINE); break;
     case 'muzzle': R(17, 8 + by, 3, 4, belly); R(19, 8 + by, 2, 2, OUTLINE); break;
+    case 'mastiff': { // broad black muzzle with heavy jowls (Maz)
+      const m = look.maskColor || '#17110e';
+      R(16, 7 + by, 3, 3, m); // dark mask around the eye
+      R(17, 8 + by, 4, 4, m); R(16, 11 + by, 4, 2, m); R(15, 12 + by, 2, 1, m);
+      R(19, 8 + by, 2, 2, '#050406'); R(20, 8 + by, 1, 1, '#3a3236'); // nose
+      R(18, 11 + by, 2, 1, '#2a1e1a');
+      break;
+    }
   }
   R(10, 10 + by, 3, 1, belly);
-  R(15, 7 + by, 2, 2, '#18121e');
+  if (look.wrinkles) { R(13, 4 + by, 3, 1, look.wrinkles); R(14, 5 + by, 2, 1, look.wrinkles); } // furrowed brow
+  if (look.brindle) { R(11, 6 + by, 1, 2, look.brindle); R(12, 10 + by, 1, 2, look.brindle); }
+  R(15, 7 + by, 2, 2, look.eye || '#18121e');
   R(15, 7 + by, 1, 1, '#ffffff');
 
   if (gear?.head) KIT[gear.head].head(R, by, gear.full === gear.head);
