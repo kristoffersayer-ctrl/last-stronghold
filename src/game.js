@@ -72,7 +72,8 @@ export const CAPTAIN = { run: 115, leap: 340, dash: 280, dodge: 0.55, helpEvery:
 // shares where he changes style, lobbed shells per volley on the war throne,
 // rope attacks before he drops in, and seconds he then fights on the floor.
 // A stun grenade on bosses 2 to 5: seconds frozen, and seconds before the next one works.
-export const BOSS_STUN = { time: 0.8, rest: 4 };
+export const TAP_EARLY = 0.1; // seconds: how early the next press of a one-shot-per-press gun may come
+const BOSS_STUN = { time: 0.8, rest: 4 };
 export const KING = { at: [0.68, 0.36], shield: 0.5, lobs: 3, lobEvery: [3.4, 4.4], ropes: 2, foot: 8 };
 export const LOCK_MAX = 5; // each number is 1 to LOCK_MAX (Kris)
 // Dialogue portrait for a combination lock: the chest with a big padlock.
@@ -1937,6 +1938,9 @@ export class Game {
     const state = run.guns[run.gun];
     if (input.hit('reload')) this.startReload();
     p.shootCd -= dt;
+    // a fresh press of the trigger; one made just too early still counts
+    if (['click', 'shoot', 'aimLeft', 'aimRight', 'aimUp', 'aimDown'].some((a) => input.hit(a))) p.pull = TAP_EARLY;
+    else p.pull = Math.max(0, (p.pull || 0) - dt);
     if (p.reload) {
       p.reload.t += dt;
       while (p.reload.plan[0]?.[0] <= p.reload.t) sfx(p.reload.plan.shift()[1]);
@@ -1965,7 +1969,8 @@ export class Game {
       this.startReload();
       return;
     }
-    if (!this.shooting || p.shootCd > 0 || p.climb || p.dodgeT > 0) return;
+    if (!(g.tap ? p.pull > 0 : this.shooting) || p.shootCd > 0 || p.climb || p.dodgeT > 0) return;
+    p.pull = 0;
     if (p.slide) return this.warnOnce('slidegun', 'Both paws are on the wall while you slide, so you cannot shoot. Jump off first.');
     if (p.cling && slotOf(g.id) !== 0 && this.animal.wallClimb && this.gear?.full !== 'tactical') {
       // a climbing raccoon only has a free paw for its sidearm (a full Tactical set fixes that)
