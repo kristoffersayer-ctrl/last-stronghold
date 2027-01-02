@@ -54,7 +54,7 @@ export const ACTIVITIES = [
     { id: 'rats', name: 'Rat derby', host: 'whisper', prop: 'derby', at: [0.64, 0.62], skill: 'stealth', call: ['PSST... RAT DERBY', 'PICK A RAT'],
       intro: 'Psst. Four rats, one cheese. Pick yours with {up} and {down}, then {talk}. When they run, press {talk} while the marker is in the green to cheer it on. Cheer at a bad moment and it trips.' },
     { id: 'dig', name: "Grub's crystal dig", host: 'grub', prop: 'minecart', at: [0.34, 0.56], skill: 'engineering', call: ['CRYSTALS DOWN HERE', 'GOT A SHOVEL?'],
-      intro: 'Three crystals in this wall, and five bad spots that fall on your head. Dig with {move} and {talk}, or click. A number tells you how many of the squares touching it are bad. {dig} or right click marks one. Your helmet takes one knock. Not two.' },
+      intro: 'Three crystals in this wall, and five bad spots that fall on your head. Dig with {move} and {talk}, or click. A number tells you how many of the squares touching it are bad. {dig} or {rplace} marks one. Your helmet takes one knock. Not two.' },
     { id: 'bread', name: 'Supper for the cells', host: 'moth', prop: 'breadbasket', at: [0.44, 0.66], skill: 'stealth', call: ['THEY MISSED SUPPER', 'NOBODY SHOULD STARVE'],
       intro: 'The humans at three floor cells got no supper. They are prisoners, but nobody should starve. The wardens do not agree. Take these four loaves to the cells, and stay out of the lantern light: each time you are seen, they take a loaf.' },
   ],

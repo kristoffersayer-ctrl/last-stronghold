@@ -10,8 +10,8 @@ const ACTIONS = {
   up: ['KeyW', 'Jump, climb up'], left: ['KeyA', 'Left'], right: ['KeyD', 'Right'], down: ['KeyS', 'Duck, climb down'],
   dodge: ['Space', 'Roll'],
   aimUp: ['ArrowUp', 'Shoot up'], aimLeft: ['ArrowLeft', 'Shoot left'], aimRight: ['ArrowRight', 'Shoot right'], aimDown: ['ArrowDown', 'Shoot down'],
-  talk: ['KeyE', 'Use, talk, throw'], dig: ['KeyC', 'Dig'], reload: ['KeyR', 'Reload'], mode: ['KeyV', 'Semi or burst'], fmj: ['KeyX', 'Load FMJ round'], hook: ['MouseMiddle', 'Hookshot'],
-  throw: ['KeyG', 'Throw grenade'], utilNext: ['KeyT', 'Switch grenade'], place: ['KeyB', 'Place dirt ahead'], far: ['KeyF', 'Place far (with right click)'],
+  talk: ['KeyE', 'Use, talk, throw'], dig: ['KeyC', 'Dig'], reload: ['KeyR', 'Reload'], mode: ['KeyV', 'Semi or burst'], fmj: ['KeyX', 'Load FMJ round'], hook: ['MouseMiddle', 'Hookshot'], rplace: ['MouseRight', 'Place dirt by the pointer'],
+  throw: ['KeyG', 'Throw grenade'], utilNext: ['KeyT', 'Switch grenade'], place: ['KeyB', 'Place dirt ahead'], far: ['KeyF', 'Place far (hold, then place)'],
   help: ['KeyH', 'Call a freed prisoner'], brew: ['KeyZ', 'Brew'],
   gun1: ['Digit1', 'Brew slot 1'], gun2: ['Digit2', 'Brew slot 2'], gun3: ['Digit3', 'Brew slot 3'], gun4: ['Digit4', 'Brew slot 4'],
   gun5: ['Digit5', 'Sidearm'], gun6: ['Digit6', 'SMG'], gun7: ['Digit7', 'Assault'], gun8: ['Digit8', 'Heavy'],
@@ -43,11 +43,12 @@ export const SCHEMES = {
 };
 
 // Keys you can choose: no Enter, Esc, Tab, Ctrl, Alt or F-keys (menus and the browser need those).
-// mouse buttons a control can use too (Kris: the hookshot can be changed): the wheel click and the two side buttons
-const WORDS = { MouseMiddle: 'Wheel click', MouseBack: 'Mouse back button', MouseForward: 'Mouse forward button', Space: 'Space', ArrowUp: 'Up', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowDown: 'Down', ShiftLeft: 'Shift', ShiftRight: 'Right shift', Comma: 'Comma', Period: 'Period', Slash: 'Slash', Backslash: 'Backslash', Semicolon: 'Semicolon', Quote: 'Quote', BracketLeft: 'Left bracket', BracketRight: 'Right bracket', Minus: 'Minus', Equal: 'Equals', Backquote: 'Backquote', IntlBackslash: 'Key by shift', NumpadAdd: 'Num plus', NumpadSubtract: 'Num minus', NumpadMultiply: 'Num times', NumpadDivide: 'Num divide', NumpadDecimal: 'Num point', Backspace: 'Backspace' };
+// mouse buttons a control can use too (Kris: the hookshot can be changed): right click, the wheel click and the two side buttons
+const WORDS = { MouseRight: 'Right click', MouseMiddle: 'Wheel click', MouseBack: 'Mouse back button', MouseForward: 'Mouse forward button', Space: 'Space', ArrowUp: 'Up', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowDown: 'Down', ShiftLeft: 'Shift', ShiftRight: 'Right shift', Comma: 'Comma', Period: 'Period', Slash: 'Slash', Backslash: 'Backslash', Semicolon: 'Semicolon', Quote: 'Quote', BracketLeft: 'Left bracket', BracketRight: 'Right bracket', Minus: 'Minus', Equal: 'Equals', Backquote: 'Backquote', IntlBackslash: 'Key by shift', NumpadAdd: 'Num plus', NumpadSubtract: 'Num minus', NumpadMultiply: 'Num times', NumpadDivide: 'Num divide', NumpadDecimal: 'Num point', Backspace: 'Backspace' };
 export const usable = (code) => /^(Key[A-Z]|Digit\d|Numpad\d)$/.test(code) || Object.hasOwn(WORDS, code);
-// the name a mouse button goes by in a key map (left and right click stay shoot and place)
-export const mouseCode = (button) => ({ 1: 'MouseMiddle', 3: 'MouseBack', 4: 'MouseForward' })[button];
+// the name a mouse button goes by in a key map (left click always shoots; right click places
+// dirt until you give it something else, e.g. the hookshot, Kris 2027-01-02)
+export const mouseCode = (button) => ({ 2: 'MouseRight', 1: 'MouseMiddle', 3: 'MouseBack', 4: 'MouseForward' })[button];
 
 let scheme = 'classic', keys = classic, lookup = {};
 const letters = {}; // what this keyboard prints on a key, where it isn't what the code says (AZERTY, QWERTZ)

@@ -116,12 +116,13 @@ export class UI {
         b.blur();
       });
     this.bodyEl.addEventListener('click', (e) => this.onPanelClick(e));
-    // while waiting for a key, the wheel click or a mouse side button can be the answer too
+    // while waiting for a key, right click, the wheel click or a mouse side button can be the answer too
     document.addEventListener('pointerdown', (e) => {
       if (this.binding && mouseCode(e.button)) { e.preventDefault(); e.stopPropagation(); this.justBound = true; setTimeout(() => { this.justBound = false; }, 400); this.bindTo(mouseCode(e.button)); return; }
       if (this.binding && !this.bodyEl.contains(e.target)) this.letGo();
     }, true);
-    for (const ev of ['mousedown', 'mouseup', 'auxclick']) document.addEventListener(ev, (e) => { if ((this.binding || this.justBound) && mouseCode(e.button)) e.preventDefault(); }, true);
+    // (and no browser menu from a right click then)
+    for (const ev of ['mousedown', 'mouseup', 'auxclick', 'contextmenu']) document.addEventListener(ev, (e) => { if ((this.binding || this.justBound) && mouseCode(e.button)) e.preventDefault(); }, true);
     // volume sliders: the panel isn't redrawn while one is held, and letting go
     // gives the arrow keys back to the game
     const slider = (e) => e.target.closest?.('[data-vol]');
@@ -396,7 +397,7 @@ export class UI {
     const cur = GUN[run.gun], cst = run.guns[run.gun];
     const cells = [
       { img: this.supplyUrls.scrap, n: run.scrap, c: '#c9ced8', t: `Scrap ${run.scrap}`, d: 'What everything costs: the shop, hostage trades and ransoms, and the workbench in camp.' },
-      { img: this.supplyUrls.dirt, n: `${run.dirt}`, t: `Dirt pouch ${run.dirt}/${g.dirtMax}`, d: 'Right click places a block next to you; hold {far} and right click to place it farther away. Dig dirt to fill it.' },
+      { img: this.supplyUrls.dirt, n: `${run.dirt}`, t: `Dirt pouch ${run.dirt}/${g.dirtMax}`, d: '{rplace} places a block next to you; hold {far} and {rplace} to place it farther away. Dig dirt to fill it.' },
       { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press {fmj} to load one: a full magazine of shots from the gun in your hand do double damage.', dim: !run.fmj },
       ...UTIL_IDS.map((id) => ({ img: this.utilUrls[id], n: run.utility?.[id] || 0, act: 'util', i: id, on: id === run.util && run.utility?.[id] > 0, dim: !run.utility?.[id], c: UTILITY[id].color,
         t: UTILITY[id].name, d: `{talk} throws, {utilNext} switches.${id === run.util ? ' Ready to throw.' : run.utility?.[id] ? ' Click to get it ready.' : ' None left.'}` })),
@@ -558,10 +559,10 @@ export class UI {
     return `<div class="row tight"><button data-act="options">← Back</button></div>
       <p class="label">Controls</p><div class="looks">${list}</div>
       <p class="label">${cur === 'custom' ? 'Your own keys' : 'Change a key'}</p>
-      <p class="muted small" aria-live="polite">${esc(this.bindNote || 'Click a control, then press the new key (the wheel click and mouse side buttons work too). Esc cancels. If it is taken, the two trade places.')}</p>
+      <p class="muted small" aria-live="polite">${esc(this.bindNote || 'Click a control, then press the new key (right click, the wheel click and mouse side buttons work too). Esc cancels. If it is taken, the two trade places.')}</p>
       ${cur === 'custom' ? '<div class="row tight"><button data-act="scheme" data-i="classic">Reset to Classic</button></div>' : ''}
       <table class="keys binds">${keys}</table>
-      <p class="muted small">Always the same: mouse to aim and shoot, right click to place dirt, wheel to switch guns. The hookshot can be a key or the wheel click or a mouse side button: click it, then press the key or mouse button. In menus Enter picks, Esc goes back and the arrows move.</p>`;
+      <p class="muted small">Always the same: left click aims and shoots, the wheel switches guns. Any control can also be right click, the wheel click or a mouse side button: click it, then press the key or mouse button. For the hookshot on right click, set Hookshot to right click and placing dirt moves to the wheel click. In menus Enter picks, Esc goes back and the arrows move.</p>`;
   }
 
   // The key that came after a click on an action.
@@ -582,7 +583,7 @@ export class UI {
   settings() {
     const keys = [
       ['Move · Jump', '{left} {right} · {jump}'], ['Aim and shoot', 'Mouse or {aim}'], ['Use potion · switch gun', '{brews} · {guns} or wheel'], ['Brew', '{brew}'], ['Reload · Semi/burst', '{reload} · {mode}'],
-      ['Climb ladder', '{climb} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', 'Right click (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Hookshot', '{hook}'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
+      ['Climb ladder', '{climb} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', '{rplace} (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Hookshot', '{hook}'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
     ];
     if (this.optView === 'times') {
       const b = best(), tm = (r) => (r ? `<b>${Math.floor(r.t / 60)}:${String(Math.floor(r.t % 60)).padStart(2, '0')}</b><br><span class="small muted">${esc(r.a)}</span>` : '<span class="muted">-</span>');
