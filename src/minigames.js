@@ -70,7 +70,7 @@ class Fishing extends Mini {
   static best = (v) => `${v} lb`;
   constructor(...a) {
     super(...a);
-    this.keys = 'E TO CAST AND HOOK, HOLD E TO REEL';
+    this.keys = '{talk} TO CAST AND HOOK, HOLD {talk} TO REEL';
     this.hold = true; this.lead = 0; this.got = 0; this.bait = 7; this.big = 0; this.st = 'idle';
     const s = this.spot;
     this.water = s.water || [s.x - 6, s.top + 14]; // no pond left? fish from the barrel
@@ -137,7 +137,7 @@ class Fishing extends Mini {
       R(x + 12, y + h * (1 - this.prog), 4, h * this.prog, this.prog > 0.6 ? GREEN : GOLD);
     }
     this.drawPops(ctx, ox, oy);
-    this.strip(ctx, W, `FISH ${this.got}/3   BAIT ${this.bait}`, { idle: 'E TO CAST', wait: 'WAIT FOR THE FLOAT TO GO UNDER...', bite: 'NOW! PRESS E', reel: 'HOLD E TO LIFT THE GREEN BAR' }[this.st]);
+    this.strip(ctx, W, `FISH ${this.got}/3   BAIT ${this.bait}`, { idle: '{talk} TO CAST', wait: 'WAIT FOR THE FLOAT TO GO UNDER...', bite: 'NOW! PRESS {talk}', reel: 'HOLD {talk} TO LIFT THE GREEN BAR' }[this.st]);
   }
 }
 
@@ -145,7 +145,7 @@ class Hens extends Mini {
   static best = (v) => `${v} s left`;
   constructor(...a) {
     super(...a);
-    this.keys = 'RUN INTO THE HENS, SPACE TO ROLL';
+    this.keys = 'RUN INTO THE HENS, {dodge} TO ROLL';
     this.time = 45;
     const f = this.fun, d = f.flow(...f.tileOf(this.spot)), at = (x, y) => d[this.sb.idx(x, y)];
     const pool = shuffle(f.reachable((x, y) => at(x, y) >= 7 && at(x, y) <= 18));
@@ -194,7 +194,7 @@ class Race extends Mini {
   static best = (v) => `${v.toFixed(1)} s`;
   constructor(...a) {
     super(...a);
-    this.keys = 'FOLLOW THE ARROW, SPACE TO ROLL';
+    this.keys = 'FOLLOW THE ARROW, {dodge} TO ROLL';
     this.lead = 1.5; this.time = 0; this.next = 0;
     const f = this.fun, sb = this.sb, open = f.reachable((x, y) => !sb.solid[sb.idx(x - 1, y)] && !sb.solid[sb.idx(x + 1, y)] && !sb.solid[sb.idx(x, y + 1)]);
     const near = (fx, fy) => { const [x, y] = open.reduce((m, q) => (Math.hypot(q[0] - fx * sb.cols, q[1] - fy * sb.rows) < Math.hypot(m[0] - fx * sb.cols, m[1] - fy * sb.rows) ? q : m)); return { x: (x + 0.5) * ST, y: (y + 0.5) * ST + 2 }; };
@@ -242,7 +242,7 @@ class Race extends Mini {
 
 class Cups extends Panel {
   static best = (v) => `${v} in a row`;
-  constructor(...a) { super(...a); this.keys = 'A/D TO CHOOSE, E TO PICK, OR CLICK'; this.streak = 0; this.deal(); }
+  constructor(...a) { super(...a); this.keys = '{left}/{right} TO CHOOSE, {talk} TO PICK, OR CLICK'; this.streak = 0; this.deal(); }
   deal() {
     this.cups = [0, 1, 2]; // cups[i] = the place cup i stands in
     this.ball = Math.floor(Math.random() * 3); this.sel = 1; this.st = 'show'; this.wait = 1.3;
@@ -291,7 +291,7 @@ class Cups extends Panel {
 
 class Toss extends Panel {
   static best = (v) => `${v} points`;
-  constructor(...a) { super(...a); this.keys = 'AIM: MOUSE OR WASD. THROW: CLICK OR E'; this.time = 30; this.pts = 0; this.cx = 112; this.cy = 70; this.cd = 0; this.list = []; this.shots = []; this.nextT = 0; }
+  constructor(...a) { super(...a); this.keys = 'AIM: MOUSE OR {move}. THROW: CLICK OR {talk}'; this.time = 30; this.pts = 0; this.cx = 112; this.cy = 70; this.cd = 0; this.list = []; this.shots = []; this.nextT = 0; }
   update(dt) {
     this.tickPops(dt);
     this.time -= dt; this.cd -= dt;
@@ -346,7 +346,7 @@ class Parcels extends Mini {
   static best = (v) => `${v} s left`;
   constructor(...a) {
     super(...a);
-    this.keys = 'E TO HAND OVER A PARCEL, NO ROLLING';
+    this.keys = '{talk} TO HAND OVER A PARCEL, NO ROLLING';
     const f = this.fun, here = this.sb.npcs.filter((n) => CLUES[n.id] && f.steps(this.spot, n) >= 0);
     this.to = shuffle(here).slice(0, 3);
     let from = this.spot, len = 0;
@@ -378,7 +378,7 @@ class Parcels extends Mini {
     // stuck for a while? the smell of the parcel gives it away
     if (n && this.on > 12) this.fun.arrow(ctx, p.x + ox, p.y - 10 + oy, Math.atan2(n.y - p.y, n.x - p.x), GOLD);
     const m = this.sb.nearNpc();
-    if (m) this.sb.bubble(ctx, `E: GIVE TO ${m.name.toUpperCase()}`, m.x + ox, m.y + oy - 44, DARK, GOLD);
+    if (m) this.sb.bubble(ctx, `{talk}: GIVE TO ${m.name.toUpperCase()}`, m.x + ox, m.y + oy - 44, DARK, GOLD);
     this.drawPops(ctx, ox, oy);
     this.strip(ctx, W, `PARCEL ${Math.min(3, this.i + 1)}/3   ${secs(this.time)}`, `FOR: ${n ? CLUES[n.id] : ''}`);
   }
@@ -386,11 +386,11 @@ class Parcels extends Mini {
 
 // ---------------------------------------------------------- 3 The Courtyard
 
-const BELLS = [['up', 'aimUp', 'W', 112, 44, 784, '#8ad0ff'], ['left', 'aimLeft', 'A', 62, 76, 392, '#ff9a9a'], ['down', 'aimDown', 'S', 112, 100, 494, '#9cf0a0'], ['right', 'aimRight', 'D', 162, 76, 587, '#ffd880']];
+const BELLS = [['up', 'aimUp', '{up}', 112, 44, 784, '#8ad0ff'], ['left', 'aimLeft', '{left}', 62, 76, 392, '#ff9a9a'], ['down', 'aimDown', '{down}', 112, 100, 494, '#9cf0a0'], ['right', 'aimRight', '{right}', 162, 76, 587, '#ffd880']];
 
 class Bells extends Panel {
   static best = (v) => `${v} notes`;
-  constructor(...a) { super(...a); this.keys = 'W, A, S, D RING THE BELLS'; this.slips = 0; this.tune = [0, 0].map(() => Math.floor(Math.random() * 4)); this.ring = [9, 9, 9, 9]; this.more(); }
+  constructor(...a) { super(...a); this.keys = '{up}, {left}, {down}, {right} RING THE BELLS'; this.slips = 0; this.tune = [0, 0].map(() => Math.floor(Math.random() * 4)); this.ring = [9, 9, 9, 9]; this.more(); }
   more() { this.tune.push(Math.floor(Math.random() * 4)); this.play(); }
   play() { this.st = 'hear'; this.i = 0; this.wait = 0.7; }
   strike(k) { this.ring[k] = 0; note(BELLS[k][5]); }
@@ -431,7 +431,7 @@ class Bells extends Panel {
 
 class Duel extends Panel {
   static best = (v) => `${v} heart${v === 1 ? '' : 's'} left`;
-  constructor(...a) { super(...a); this.keys = 'W PARRIES HIGH, D MIDDLE, S LOW'; this.hp = 3; this.hits = 0; this.st = 'rest'; this.wait = 0.8; }
+  constructor(...a) { super(...a); this.keys = '{up} PARRIES HIGH, {right} MIDDLE, {down} LOW'; this.hp = 3; this.hits = 0; this.st = 'rest'; this.wait = 0.8; }
   swing() { this.line = Math.floor(Math.random() * 3); this.st = 'aim'; this.len = this.wait = Math.max(0.58, 1 - this.hits * 0.07); this.fake = this.hits >= 3 && Math.random() < 0.4; sfx('select'); }
   update(dt) {
     this.wait -= dt;
@@ -465,11 +465,11 @@ class Duel extends Panel {
     sword(px + 38, (this.st === 'parry' || this.st === 'ouch') && this.guard >= 0 ? Y[this.guard] : 92, 1, '#d8b080');
     if (this.st === 'aim') {
       R(62, 24, 100, 6, DARK); R(63, 25, Math.round(98 * clamp(this.wait / this.len, 0, 1)), 4, GOLD);
-      if (this.hits < 2) C(['W: HIGH!', 'D: MIDDLE!', 'S: LOW!'][this.line], 112, 36, CREAM, 2);
+      if (this.hits < 2) C(['{up}: HIGH!', '{right}: MIDDLE!', '{down}: LOW!'][this.line], 112, 36, CREAM, 2);
     } else if (this.st === 'parry') C('CLACK!', 112, 36, GREEN, 2); else if (this.st === 'ouch') C('OUCH!', 112, 36, RED, 2);
     for (let i = 0; i < 3; i++) R(8 + i * 10, 18, 7, 6, i < this.hp ? '#ff4057' : '#3a3346');
     R(0, 136, 224, 14, '#4a4250');
-    C('W HIGH   D MIDDLE   S LOW', 112, 141);
+    C('{up} HIGH   {right} MIDDLE   {down} LOW', 112, 141);
   }
 }
 
@@ -477,7 +477,7 @@ class Bulbs extends Mini {
   static best = (v) => `${v} s left`;
   constructor(...a) {
     super(...a);
-    this.keys = 'E TO DIG, OFF THE PATHS';
+    this.keys = '{talk} TO DIG, OFF THE PATHS';
     this.time = 90; this.holes = []; this.bulbs = [];
     const f = this.fun, sb = this.sb, d = f.flow(...f.tileOf(this.spot));
     const pool = shuffle(f.reachable((x, y) => { const i = sb.idx(x, y); return sb.ground[i] === 0 && d[i] > 3 && d[i] < 24 && Math.hypot(x - this.spot.x / ST, y - this.spot.y / ST) < 15; }));
@@ -521,7 +521,7 @@ class Bulbs extends Mini {
 
 class Stew extends Panel {
   static best = (v) => `${v} caught`;
-  constructor(...a) { super(...a); this.keys = 'A/D OR THE MOUSE TO MOVE THE POT'; this.time = 40; this.x = 112; this.got = 0; this.bad = 0; this.list = []; this.nextT = 0.2; }
+  constructor(...a) { super(...a); this.keys = '{left}/{right} OR THE MOUSE TO MOVE THE POT'; this.time = 40; this.x = 112; this.got = 0; this.bad = 0; this.list = []; this.nextT = 0.2; }
   update(dt) {
     this.tickPops(dt);
     this.time -= dt;
@@ -564,13 +564,13 @@ class Stew extends Panel {
   }
 }
 
-const LANES = [['left', 'aimLeft', 'A', '#ff9a9a'], ['down', 'aimDown', 'S', '#9cf0a0'], ['up', 'aimUp', 'W', '#8ad0ff'], ['right', 'aimRight', 'D', '#ffd880']];
+const LANES = [['left', 'aimLeft', '{left}', '#ff9a9a'], ['down', 'aimDown', '{down}', '#9cf0a0'], ['up', 'aimUp', '{up}', '#8ad0ff'], ['right', 'aimRight', '{right}', '#ffd880']];
 
 class Drill extends Panel {
   static best = (v) => `${v}%`;
   constructor(...a) {
     super(...a);
-    this.keys = 'PRESS A, S, W, D ON THE LINE';
+    this.keys = 'PRESS {left}, {down}, {up}, {right} ON THE LINE';
     this.clock = -1.6; this.hits = 0; this.stray = 0; this.flash = 9; this.notes = [];
     let t = 0.4, last = 0;
     for (let i = 0; i < 34; i++) { let k = Math.floor(Math.random() * 4); if (k === last && Math.random() < 0.6) k = (k + 1) % 4; last = k; this.notes.push({ t, k }); t += i > 10 && Math.random() < 0.28 ? 0.3 : Math.random() < 0.15 ? 0.9 : 0.6; }
@@ -659,7 +659,7 @@ const RATS = [['NIBBLES II', '#6a6070'], ['LORD CHEDDAR', '#a8783a'], ['GUTTERSN
 
 class Rats extends Panel {
   static best = (v) => `${v.toFixed(1)} s`;
-  constructor(...a) { super(...a); this.keys = 'W/S AND E TO PICK, THEN E TO CHEER'; this.st = 'pick'; this.sel = 0; this.lead = 0; this.rats = RATS.map(([name, col]) => ({ name, col, x: 0, v: 0, turn: 0 })); this.time = 0; this.cd = 0; }
+  constructor(...a) { super(...a); this.keys = '{up}/{down} AND {talk} TO PICK, THEN {talk} TO CHEER'; this.st = 'pick'; this.sel = 0; this.lead = 0; this.rats = RATS.map(([name, col]) => ({ name, col, x: 0, v: 0, turn: 0 })); this.time = 0; this.cd = 0; }
   update(dt) {
     this.tickPops(dt);
     if (this.st === 'pick') {
@@ -701,16 +701,16 @@ class Rats extends Panel {
       R(x - 11, y + 15, 18, 2, 'rgba(0,0,0,0.3)'); R(x - 8, y + 8, 13, 7, r.col); R(x + 4, y + 9, 6, 5, r.col); R(x + 4, y + 6, 3, 3, r.col); R(x + 8, y + 10, 1, 1, '#ff4057'); R(x + 10, y + 12, 1, 1, '#f2a8b8'); R(x - 17, y + 11 + f, 9, 1, '#c89098'); R(x - 6 + f * 2, y + 15, 2, 2, '#c89098'); R(x + 3 - f * 2, y + 15, 2, 2, '#c89098');
     });
     R(198, 60, 20, 16, GOLD); R(198, 60, 20, 3, '#ffe680'); R(202, 66, 3, 3, '#c89a20'); R(210, 70, 4, 3, '#c89a20');
-    if (this.st === 'run') { R(52, 124, 120, 12, DARK); R(53, 125, 118, 10, '#7a3030'); R(112 - 21, 125, 42, 10, '#3a8a3a'); R(112 + (this.mark || 0) * 57 - 1, 122, 3, 16, CREAM); C('E IN THE GREEN!', 112, 140, CREAM); }
+    if (this.st === 'run') { R(52, 124, 120, 12, DARK); R(53, 125, 118, 10, '#7a3030'); R(112 - 21, 125, 42, 10, '#3a8a3a'); R(112 + (this.mark || 0) * 57 - 1, 122, 3, 16, CREAM); C('{talk} IN THE GREEN!', 112, 140, CREAM); }
     else if (this.st === 'end') C(`${this.first.name} WINS`, 112, 124, this.first === this.rats[this.sel] ? GREEN : RED, 2);
-    else C('E TO PICK', 112, 126, CREAM);
+    else C('{talk} TO PICK', 112, 126, CREAM);
     this.drawPops(ctx, this.bx, this.by);
   }
 }
 
 class Dig extends Panel {
   static best = (v) => `${v} s`;
-  constructor(...a) { super(...a); this.keys = 'WASD AND E TO DIG, C TO MARK, OR CLICK'; this.cols = 8; this.rows = 5; this.cx = 3; this.cy = 2; this.knocks = 0; this.found = 0; this.time = 0; this.cells = Array.from({ length: 40 }, () => ({})); }
+  constructor(...a) { super(...a); this.keys = '{move} AND {talk} TO DIG, {dig} TO MARK, OR CLICK'; this.cols = 8; this.rows = 5; this.cx = 3; this.cy = 2; this.knocks = 0; this.found = 0; this.time = 0; this.cells = Array.from({ length: 40 }, () => ({})); }
   around(i) { const x = i % 8, y = Math.floor(i / 8), out = []; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if ((a || b) && x + a >= 0 && x + a < 8 && y + b >= 0 && y + b < 5) out.push(i + b * 8 + a); return out; }
   lay(i) { // the first dig is always safe, with safe squares round it
     const safe = new Set([i, ...this.around(i)]), rest = shuffle([...Array(40).keys()].filter((k) => !safe.has(k)));

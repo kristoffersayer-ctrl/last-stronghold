@@ -300,8 +300,8 @@ export class Sandbox {
   // Everyone walking around: you, and your teammates.
   get people() { return this.hub ? [this.player, ...this.hub.mates] : [this.player]; }
   nearest(o) { return this.people.reduce((a, b) => (Math.hypot(b.x - o.x, b.y - o.y) < Math.hypot(a.x - o.x, a.y - o.y) ? b : a)); }
-  // Open to walk into? Puzzle rooms are not in co-op yet.
-  open(id) { return canVisit(id, this.g.run.cleared) && !(this.hub && NODES[id].kind === 'puzzle'); }
+  // Open to walk into?
+  open(id) { return canVisit(id, this.g.run.cleared); }
 
   idx(tx, ty) { return ty * this.cols + tx; }
   inside(tx, ty) { return tx >= 0 && ty >= 0 && tx < this.cols && ty < this.rows; }
@@ -644,7 +644,7 @@ export class Sandbox {
     this.notes = [];
     this.fun.reset();
     const sarge = this.npcs.find((n) => n.id === SARGE.id);
-    if (sarge && !sarge.talked && (id || 'start') === 'start') this.g.log(`${SARGE.name} is waving at you from right by the camp. Walk up and press E to talk.`, '#ffd23f');
+    if (sarge && !sarge.talked && (id || 'start') === 'start') this.g.log(`${SARGE.name} is waving at you from right by the camp. Walk up and press {talk} to talk.`, '#ffd23f');
   }
 
   // ------------------------------------------------------------- movement
@@ -710,7 +710,7 @@ export class Sandbox {
     void run;
   }
 
-  done(id) { return this.g.run.cleared.includes(id) && NODES[id].kind !== 'shop' && !(this.hub && NODES[id].kind === 'puzzle'); }
+  done(id) { return this.g.run.cleared.includes(id) && NODES[id].kind !== 'shop'; }
 
   nearDoor() {
     const p = this.player;
@@ -758,7 +758,6 @@ export class Sandbox {
   }
 
   lockedText(id) {
-    if (this.hub) return id === 'pz' ? 'NOT IN CO-OP YET' : id === 'd2' ? 'CLEAR DUNGEON 1 FIRST' : 'CLEAR DUNGEON 2 FIRST';
     if (id === 'sh' || id === 'd3') return 'CLEAR THE PUZZLE AND DUNGEON 2';
     return 'CLEAR DUNGEON 1 FIRST';
   }
@@ -777,6 +776,7 @@ export class Sandbox {
     const g = this.g;
     const key = n.portrait || `npc-${n.species}`;
     if (g.ui && !g.ui.portraits[key]) g.ui.portraits[key] = n.frames.idle.toDataURL();
+    const again = n.talked;
     n.talking = true;
     n.talked = true;
     n.flip = this.player.x < n.x;
@@ -785,7 +785,7 @@ export class Sandbox {
     if (n.id === SARGE.id) return this.sargeTalk(n);
     if (n.id === 'barty') {
       const open = canVisit('sh', g.run.cleared);
-      text = open ? 'Back again? The shop is open. Scrap only, mind.' : 'Shop is shut until you clear the puzzle room and the second dungeon. Then we talk scrap.';
+      text = open ? `${again ? 'Back again?' : 'Welcome!'} The shop is open. Scrap only, mind.` : 'Shop is shut until you clear the puzzle room and the second dungeon. Then we talk scrap.';
       if (open) opts.push({ label: 'Shop', fn: () => { g.setDialog(null); this.tryEnter('sh'); } });
     } else {
       const lines = n.lines || ['...'];
@@ -1010,7 +1010,7 @@ export class Sandbox {
     for (const c of this.critters) if (c.st !== 'gone' && c.x > cx - 10 && c.x < cx + W + 10 && c.y > cy - 10 && c.y < cy + H + 40) list.push({ y: c.y + (c.z > 20 ? 400 : 0), f: () => this.drawCritter(R, c) });
     list.push({ y: p.y, f: () => this.drawWalker(ctx, p, g.playerFrames(), ox, oy) });
     if (this.hub) list.push(...this.hub.drawList(ctx, R, ox, oy));
-    list.push(...this.fun.drawList(ctx, R, ox, oy));
+    list.push(...this.fun.drawList(ctx, R, ox, oy), ...g.drops.drawList(ctx, ox, oy));
     list.sort((a, b) => a.y - b.y);
     for (const e of list) e.f();
 
@@ -1036,11 +1036,11 @@ export class Sandbox {
     if (!g.dialog && !this.fun.busy) {
       const door = this.nearDoor(), st = door ? null : this.nearStation();
       const n = door || st || this.fun.near() ? null : this.nearNpc();
-      if (st) this.bubble(ctx, st.kind === 'bench' ? 'E: GUNSMITHING' : 'E: BREW', st.x + ox, st.y + oy - 34 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
+      if (st) this.bubble(ctx, st.kind === 'bench' ? '{talk}: GUNSMITHING' : '{talk}: BREW', st.x + ox, st.y + oy - 34 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
       if (door) {
         const ok = this.open(door.id) && !this.hub?.at;
-        if (ok) this.bubble(ctx, `E: GO IN`, door.door.x + ox, door.door.y + oy - 20 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
-      } else if (n) this.bubble(ctx, 'E: TALK', n.x + ox, n.y + oy - 42 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
+        if (ok) this.bubble(ctx, `{talk}: GO IN`, door.door.x + ox, door.door.y + oy - 20 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
+      } else if (n) this.bubble(ctx, '{talk}: TALK', n.x + ox, n.y + oy - 42 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
     }
     this.hub?.drawOver(ctx, W, H, ox, oy);
     this.fun.drawOver(ctx, W, H, ox, oy);

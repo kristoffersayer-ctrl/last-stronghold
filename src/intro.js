@@ -10,6 +10,7 @@ import { ANIMALS } from './animals.js';
 import { SPECIES, HUMANS } from './npcs.js';
 import { input } from './input.js';
 import { sfx } from './sfx.js';
+import { meow, readyCat } from './cat.js';
 
 // Kris's macaroni logo as 72 x 32 pixel art: run-length pairs of
 // (colour 0-3, count as a letter a=1 .. z=26). 0 is the background.
@@ -58,6 +59,7 @@ const beatLen = (b) => b.dur || typeTime(b) + (b.hold || 2.2);
 export class Intro {
   constructor(game) {
     this.g = game;
+    readyCat();
     this.i = 0;
     this.t = 0;
     this.logoImg = drawLogo();
@@ -84,13 +86,13 @@ export class Intro {
     const b = this.beat;
     this.t += dt;
     this.scroll = (this.scroll || 0) + dt;
-    if (input.hit('back')) return true; // Esc: skip it all
+    if (input.hit('back')) { meow(); return true; } // Esc: skip it all
     // hold Space to skip straight to the menu (a tap still moves on a line)
     this.hold = input.down('dodge') ? (this.hold || 0) + dt : 0;
-    if (this.hold >= HOLD_SKIP) return true;
+    if (this.hold >= HOLD_SKIP) { meow(); return true; }
     if (input.confirm()) {
       if (b.text && this.t < typeTime(b)) this.t = typeTime(b); // finish the line
-      else return this.next();
+      else { meow(); return this.next(); } // (Kris: the cat answers every skip)
     } else if (this.t > beatLen(b)) return this.next();
     return false;
   }
@@ -133,7 +135,7 @@ export class Intro {
     // scrolling banner across the top: hold Space to skip
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(0, 0, W, 11);
-    const msg = 'HOLD SPACE TO SKIP TO MENU   *   SPACE: NEXT LINE   *   ';
+    const msg = 'HOLD {dodge} TO SKIP TO MENU   *   {dodge}: NEXT LINE   *   ';
     const mw = textWidth(msg), off = ((this.scroll || 0) * 30) % mw;
     for (let x = -off; x < W; x += mw) drawText(ctx, msg, Math.round(x), 2, 'rgba(255,244,216,0.8)', 1, null);
     if (this.hold > 0) R(0, 10, W * Math.min(1, this.hold / HOLD_SKIP), 1, '#ffd23f');
@@ -283,9 +285,9 @@ export class Intro {
     crowd.forEach((s, k) => { if (this.beasts[s]) S(this.beasts[s][0], tx - 18 + k * 10, gy - 44 - (k % 2) * 8, k % 2 === 1); });
     if (t > 4.4) drawText(ctx, '?!', tx + 4, gy - 60, '#ffffff', 1, '#3a2a1a');
     const label = 'Timelapse x10,000';
-    R(6, 6, textWidth(label) + 18, 12, 'rgba(0,0,0,0.5)');
-    R(10, 10, 4, 4, '#ff3030');
-    drawText(ctx, label, 18, 10, '#ffffff', 1, null);
+    R(6, 16, textWidth(label) + 18, 12, 'rgba(0,0,0,0.5)'); // (under the scrolling skip text)
+    R(10, 20, 4, 4, '#ff3030');
+    drawText(ctx, label, 18, 20, '#ffffff', 1, null);
   }
 
   // The Nugget-O-Matic: in go chickens, out come nuggets.

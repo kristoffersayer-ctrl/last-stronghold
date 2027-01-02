@@ -1,6 +1,6 @@
 // Co-op in the open worlds (Kris). Everyone walks around the same one: the map
 // is built from the run's seed, so it is the same in every browser.
-//   Shared: which stops are cleared, going into a dungeon (together), the
+//   Shared: which stops are cleared, going into a dungeon or puzzle room (together), the
 //   ball, the keepsakes, and where the townsfolk walk (the host moves them).
 //   Your own: scrap, shopping, the workbench, brewing, activities and their prizes.
 // Positions here are the feet of a character, in map pixels (see src/sandbox.js).
@@ -72,9 +72,9 @@ export class Hub {
 
   // ------------------------------------------------------------ going in together
 
-  can(id) { return NODES[id]?.kind === 'dungeon' && this.sb.open(id) && !this.sb.done(id); }
+  can(id) { return ['dungeon', 'puzzle'].includes(NODES[id]?.kind) && this.sb.open(id) && !this.sb.done(id); }
 
-  // E at a dungeon's door: you wait there until everyone is at it.
+  // E at the door of a dungeon or the puzzle room: you wait there until everyone is at it.
   ready(id) {
     const p = this.sb.player;
     Object.assign(this, { at: id, atX: p.x, atY: p.y }); // (walk away to change your mind)
@@ -95,7 +95,7 @@ export class Hub {
       this.told = id;
       this.waitT = 0;
       const q = set.find((o) => !o.me);
-      if (q && this.at !== id) { this.g.log(`${this.c.nameOf(q)} is at ${this.title(id)}. Go to its door and press E. Everyone goes in after ${GATHER} seconds.`, q.color); sfx('rare'); }
+      if (q && this.at !== id) { this.g.log(`${this.c.nameOf(q)} is at ${this.title(id)}. Go to its door and press {talk}. Everyone goes in after ${GATHER} seconds.`, q.color); sfx('rare'); }
     }
     if (this.c.host && (!this.waiting || this.waitT > GATHER)) this.c.enter(id);
   }
@@ -152,7 +152,7 @@ export class Hub {
   // Names over their heads, arrows at the edge, lives, and who waits where.
   drawOver(ctx, W, H, ox, oy) {
     const p = this.sb.player;
-    if (this.sb.fun.active?.panel) return;
+    if (this.sb.fun.active?.panel) return this.drawWait(ctx, W, H);
     for (const q of this.mates) {
       const sx = q.x + ox, sy = q.y - 9 + oy;
       if (sx > 0 && sx < W && sy > 22 && sy < H - 20) {
@@ -171,6 +171,11 @@ export class Hub {
       if (text) drawText(ctx, text, 32, y, '#c9ced8');
       y += 10;
     }
+    this.drawWait(ctx, W, H);
+  }
+
+  // Someone is at a door: how long the rest have to get there.
+  drawWait(ctx, W, H) {
     if (!this.stop || this.c.count < 2) return;
     const left = Math.max(0, Math.ceil(GATHER - this.waitT));
     const text = this.at === this.stop ? `WAITING FOR ${this.waiting} MORE: ${left}` : `GO TO ${this.title(this.stop).toUpperCase()}: ${left}`;

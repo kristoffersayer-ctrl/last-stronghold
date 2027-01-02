@@ -20,7 +20,7 @@ export const SETS = {
   tactical: {
     name: 'Tactical', color: '#5fd38a', dark: '#22262e', accent: '#5fd38a',
     pieces: { head: 'Tactical Helmet', body: 'Tactical Vest', legs: 'Tactical Pants', feet: 'Tactical Boots' },
-    piece: { armor: 0, damage: 0.5 }, bonus: { armor: 0, damage: 2 }, bonusText: '+2 damage, stick to walls (pistols only while on a wall)',
+    piece: { armor: 0, damage: 0.5 }, bonus: { armor: 0, damage: 2 }, bonusText: '+2 damage, stick to walls (and fire any gun from there)',
   },
 };
 export const SET_IDS = Object.keys(SETS);

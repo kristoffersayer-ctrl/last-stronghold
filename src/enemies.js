@@ -94,7 +94,7 @@ export const ENEMIES = {
     look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#3a2a4a', shirtHi: '#54406a', pants: '#24182e', hat: 'peaked', hatColor: '#3a2a4a', extra: 'medals', gun: 'rifle' },
   },
   king: {
-    name: 'The Human King', tier: 4, role: 'heavy', hp: 180, speed: 14, chase: 14, range: 400, sight: 4,
+    name: 'The Human King', tier: 4, role: 'heavy', hp: 300, speed: 14, chase: 14, range: 400, sight: 4,
     cd: 1.3, burst: 1, dmg: 1, shot: 'boss', w: 20, h: 34, boss: true, scale: 1.6,
     fight: { minions: ['cop', 'agent'] },
     // Three styles taken from the other bosses (Kris): a war throne that rams,

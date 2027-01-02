@@ -29,6 +29,8 @@ import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
 import { music } from './music.js';
 import { Credits } from './credits.js';
 import { Coop } from './coop.js';
+import { meow, updateCat } from './cat.js';
+import { Drops } from './drops.js';
 import { HELP, callFriend, updateHelper } from './helpers.js';
 import { best, record, daily, dayName, today } from './records.js';
 import { makeRng } from './rng.js';
@@ -69,6 +71,8 @@ export const CAPTAIN = { run: 115, leap: 340, dash: 280, dodge: 0.55, helpEvery:
 // The Human King (phase 5 boss, Kris: borrow from the other bosses). Health
 // shares where he changes style, lobbed shells per volley on the war throne,
 // rope attacks before he drops in, and seconds he then fights on the floor.
+// A stun grenade on bosses 2 to 5: seconds frozen, and seconds before the next one works.
+export const BOSS_STUN = { time: 0.8, rest: 4 };
 export const KING = { at: [0.68, 0.36], shield: 0.5, lobs: 3, lobEvery: [3.4, 4.4], ropes: 2, foot: 8 };
 export const LOCK_MAX = 5; // each number is 1 to LOCK_MAX (Kris)
 // Dialogue portrait for a combination lock: the chest with a big padlock.
@@ -116,6 +120,8 @@ const WON_TIME = 9; // seconds on the final score before the credits roll by the
 const DOOR_TIME = 0.8, DOOR_START = 0.4;
 const MAXFALL = 480;
 const rnd = (a, b) => a + Math.random() * (b - a);
+const someA = (slot) => (slot === 'head' || slot === 'body' ? 'a' : 'a pair of'); // greaves and boots come in pairs
+const livesLeft = (n) => `${n} ${n === 1 ? 'life' : 'lives'} left`;
 const anA = (name) => (/^([AEIOU]|MPK)/.test(name) ? 'an' : 'a'); // "an MPK", "a Machine Gun"
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
@@ -156,6 +162,8 @@ export class Game {
     this.t = 0;
     this.sel = 0;
     this.sprites = buildSprites();
+    Object.assign(this, { popups: [], particles: [], iconPops: [] }); // (a saved game can start in town, before any level)
+    this.drops = new Drops(this); // guns put down for a friend
     // the studio logo and the story come first; any time Esc skips to the title
     this.state = 'intro';
     this.intro = new Intro(this);
@@ -237,7 +245,7 @@ export class Game {
     const hearts = this.fx.hearts;
     this.refreshSkills();
     const s = SKILLS.find((k) => k.id === id);
-    this.log(`Congratulations, you just advanced a ${s.name} level. Your ${s.name} level is now ${after}.`, s.color);
+    this.log(`Congratulations, you just advanced ${anA(s.name)} ${s.name} level. Your ${s.name} level is now ${after}.`, s.color);
     if (this.player) {
       this.popup(`${s.name} ${after}!`, this.player.x + 5, this.player.y - 14, s.color);
       if (this.fx.hearts > hearts) this.player.hp += this.fx.hearts - hearts;
@@ -273,6 +281,7 @@ export class Game {
   // Between levels: the phase sandbox, a top-down area to walk around in.
   openMap() {
     const run = this.run;
+    this.drops.settle();
     this.state = 'map';
     this.setTheme(run.phase, 1);
     this.dialog = null;
@@ -340,6 +349,7 @@ export class Game {
     else if (this.dialog) { this.updateDialog(); input.endFrame(); } // so the key that answered doesn't also talk or roll
     if (!this.run) return; // left the room
     this.sandbox.update(dt);
+    this.drops.update(dt);
   }
 
   enterNode(id) {
@@ -379,8 +389,9 @@ export class Game {
     const tx = Math.floor((p.x + p.w / 2) / TILE), ty = Math.floor((p.y + p.h - 1) / TILE);
     const blocked = (x, y) => {
       const box = { x: x * TILE, y: y * TILE, w: TILE, h: TILE };
-      return overlap(box, p) || this.guards.some((e) => overlap(box, e));
+      return overlap(box, p) || this.coop?.inBox(box) || this.guards.some((e) => overlap(box, e));
     };
+    // (co-op: only your own dirt counts, so a friend who holds it all and wanders off can't block you)
     const back = lostSoil(this.lvl, this.grid, tx, ty, this.run.dirt, this.openedGates, blocked);
     for (const c of back) {
       this.setTile(c.x, c.y, T.DIRT);
@@ -398,6 +409,7 @@ export class Game {
 
   // Called when you walk out of a level's exit.
   finishNode() {
+    this.drops.settle();
     const run = this.run, id = run.inLevel;
     if (run.daily) return this.endPractice();
     run.inLevel = null;
@@ -469,13 +481,13 @@ export class Game {
   // "Exit level": back to the phase map. Everything gained in the level is lost,
   // so ask first (Yes / No in the dialogue box; Esc also means No).
   askExitLevel() {
-    if (!this.coop?.hub.here && (this.state !== 'play' || !this.run?.inLevel || !this.levelEntry)) return;
+    if (!this.coop?.hub.here && (this.state !== 'play' || !this.run?.inLevel || (!this.coop && !this.levelEntry))) return;
     this.paused = false;
     if (this.mapView) this.toggleMapView(false);
     const a = this.animal;
     this.setDialog({
       who: { id: a.id, name: a.name }, title: this.coop ? 'Leave the room?' : 'Exit level?',
-      text: !this.coop ? 'You will lose all your progress in this level. Are you sure?' : this.coop.host ? 'You are the host, so the game ends for everyone. Are you sure?' : 'The others play on without you. Are you sure?',
+      text: !this.coop ? 'You will lose all your progress in this level. Are you sure?' : this.coop.host ? 'You are the host, so the game ends for everyone, and everything you carry is lost. Are you sure?' : 'The others play on without you. Come back with the same code while the room is open and you still have your things. Are you sure?',
       options: [{ label: 'Yes', fn: () => (this.coop ? this.coop.leave() : this.exitLevel()) }, { label: 'No', fn: () => this.setDialog(null) }],
       sel: 1,
     });
@@ -516,30 +528,32 @@ export class Game {
       this.shopMenu(msg);
     };
     const pack = ammoPack(g.id);
+    const full = (run.ammo[g.id] || 0) >= maxAmmo(g.id), dirtFull = run.dirt >= this.dirtMax; // (no charge for what doesn't fit)
     const opts = [
       { label: `A gun (${SHOP.gun} scrap)`, fn: buy(SHOP.gun, () => { const id = rollGun({ level: run.level + 1, luck: this.luck }); this.collect({ kind: 'gun', gun: id }, 0, 0); run.score--; return `One ${GUN[id].name}, as promised.`; }) },
-      { label: `${pack} ${shortName(g.id)} rounds (${SHOP.ammo} scrap)`, fn: buy(SHOP.ammo, () => { this.collect({ kind: 'ammo', gun: g.id, amount: pack }, 0, 0); run.score--; return 'Counted them myself.'; }) },
-      { label: `FMJ round (${SHOP.fmj} scrap), you have ${run.fmj}`, fn: buy(SHOP.fmj, () => { run.fmj++; return 'Full metal jacket. Goes through dirt and clay. Press X to load it.'; }) },
-      { label: `Fill dirt pouch (${SHOP.dirt} scrap), ${run.dirt}/${this.dirtMax}`, fn: buy(SHOP.dirt, () => { run.dirt = this.dirtMax; return 'Good packing dirt. Right click to place it.'; }) },
-      { label: `Armour piece (${SHOP.armor} scrap)`, fn: buy(SHOP.armor, () => { const a = randomPiece(); this.takeArmor(a.set, a.slot); return `A ${pieceName(a.set, a.slot)}. Fits you well.`; }) },
+      { label: `${pack} ${shortName(g.id)} rounds (${SHOP.ammo} scrap)`, fn: full ? () => this.shopMenu('You are full up on those. Keep your scrap.') : buy(SHOP.ammo, () => { this.collect({ kind: 'ammo', gun: g.id, amount: pack }, 0, 0); run.score--; return 'Counted them myself.'; }) },
+      { label: `FMJ round (${SHOP.fmj} scrap), you have ${run.fmj}`, fn: buy(SHOP.fmj, () => { run.fmj++; return 'Full metal jacket. Goes through dirt and clay. Press {fmj} to load it.'; }) },
+      { label: `Fill dirt pouch (${SHOP.dirt} scrap), ${run.dirt}/${this.dirtMax}`, fn: dirtFull ? () => this.shopMenu('That pouch is full to the brim. Keep your scrap.') : buy(SHOP.dirt, () => { run.dirt = this.dirtMax; return 'Good packing dirt. Right click to place it.'; }) },
+      { label: `Armour piece (${SHOP.armor} scrap)`, fn: buy(SHOP.armor, () => { const a = randomPiece(), name = pieceName(a.set, a.slot); return { worn: `${name}. Fits you well.`, pack: `${name}. It's in your pack.`, have: `${name}. You have that already, so we stripped it for 3 scrap.`, full: `${name}. Your pack is full, so we stripped it for 3 scrap.` }[this.takeArmor(a.set, a.slot)]; }) },
       { label: `Extra life (${SHOP.life} scrap), you have ${run.lives}`, fn: buy(SHOP.life, () => { run.lives++; return 'A lucky charm. Do not waste it.'; }) },
     ];
     for (const id of UTIL_IDS) {
       const u = UTILITY[id], have = run.utility[id] || 0;
       opts.push({
         label: `${u.name} (${SHOP[id]} scrap), you have ${have}`,
-        fn: have >= this.utilMax ? () => this.shopMenu(`You can only carry ${this.utilMax} of those.`) : buy(SHOP[id], () => { this.addGrenade(id); return 'Careful with that. Throw it with E.'; }),
+        fn: have >= this.utilMax ? () => this.shopMenu(`You can only carry ${this.utilMax} of those.`) : buy(SHOP[id], () => { this.addGrenade(id); return 'Careful with that. Throw it with {throw}.'; }),
       });
     }
     if (!st.ext) opts.push({ label: `Extended mag for ${shortName(g.id)} (${extCost(g.id)} scrap)`, fn: buy(extCost(g.id), () => { run.scrap += extCost(g.id); this.buyExtMag(g.id); return `Your ${g.name} holds ${g.ext} now.`; }) });
     opts.push({ label: 'Leave', fn: () => { this.setDialog(null); this.state = 'map'; } });
-    this.setDialog({ who: SHOPKEEPER, text: note || `Welcome, friend. You have ${run.scrap} scrap. What do you need?`, speak: !!note, options: opts, sel: 0 });
+    this.setDialog({ who: SHOPKEEPER, text: note || `Welcome, friend. You have ${run.scrap} scrap. What do you need?`, speak: !!note, options: opts, sel: 0, compact: true });
   }
 
   // bossRoom: the fight at the end of a phase's last level (reached through
   // that level's exit; the level's entry snapshot is kept, so exiting means
   // doing the whole level again).
   startLevel(n, id, bossRoom = false) {
+    this.drops.settle(); // guns you put down and nobody took
     // what the run looked like at the door, so "Exit level" can put it back
     if (!bossRoom) this.levelEntry = structuredClone({ ...this.run, inLevel: null });
     if (!bossRoom) this.levelTime = 0; // the dungeon timer (a Gate level's boss fight counts toward it)
@@ -611,7 +625,7 @@ export class Game {
         }
         case 'boss': {
           const d = ENEMIES[bossType];
-          this.boss = { type: bossType, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp: d.hp, maxHp: d.hp, cd: 2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true, pattern: 0 };
+          this.boss = { nid: ++nid, type: bossType, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp: d.hp * tough, maxHp: d.hp * tough, cd: 2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true, pattern: 0 };
           if (d.truck || d.king) Object.assign(this.boss, { mode: 'truck', w: TRUCK.w, h: TRUCK.h, x: px + 8 - TRUCK.w / 2, y: foot - TRUCK.h, act: 'drive', actT: 1.5 });
           this.guards.push(this.boss);
           break;
@@ -635,6 +649,7 @@ export class Game {
         }
       }
     }
+    this.nid = nid;
     this.origin = { x: lvl.start.x, y: lvl.start.y };
     this.questNeed = Math.min(3, this.guards.length);
     this.refreshSkills();
@@ -643,7 +658,10 @@ export class Game {
       hp: this.maxHp, inv: 0, coyote: 0, jumpBuf: 0, airJumps: 0, dodgeT: 0, dodgeCd: 0, shootCd: 0, climb: false, dig: null, duck: false, reload: null, burst: 0, burstCd: 0,
     };
     // never start a level with no ammo at all
-    if (!Object.keys(run.guns).some((id) => run.guns[id].mag + (run.ammo[id] || 0) > 0)) run.ammo[STARTER] = (run.ammo[STARTER] || 0) + 18;
+    if (!Object.keys(run.guns).some((id) => run.guns[id].mag + (run.ammo[id] || 0) > 0)) {
+      const id = run.guns[STARTER] ? STARTER : run.gun; // (you may have given the 9mm away)
+      run.ammo[id] = (run.ammo[id] || 0) + (id === STARTER ? 18 : ammoPack(id));
+    }
     this.hasMap = false;
     this.hasCompass = false;
     this.route = [];
@@ -668,13 +686,13 @@ export class Game {
     else if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
     else if (lvl.boss) this.log(run.phase === PHASE_COUNT ? 'The deepest cell. The Human King has fled down here to make his last stand. Bring him down!' : `Boss fight: ${ENEMIES[bossType].name} blocks the way to the next phase. Bring them down!`, '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
-    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: WASD moves, arrows or the mouse aim and shoot, W jumps, S ducks, Space dodges, C digs dirt (or double-tap and hold A, D, W or S to dig that way; double S also drops through ledges), E talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold F and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
+    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: {move} to move, {aim} or the mouse to aim and shoot. {up} jumps, {down} ducks, {dodge} dodges, {dig} digs dirt (or double-tap and hold {left}, {right}, {up} or {down} to dig that way; double {down} also drops through ledges), {talk} talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold {far} and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
 
   snapshot() {
-    return this.run && !this.run.practice && !this.run.daily && !this.run.coop && ['play', 'clear', 'dead', 'map', 'shop'].includes(this.state) ? { run: this.run } : {};
+    return this.run && !this.run.practice && !this.run.daily && !this.run.coop && ['play', 'clear', 'dead', 'map', 'shop'].includes(this.state) ? { run: this.drops.saved() } : {};
   }
 
   restore(data) {
@@ -873,6 +891,7 @@ export class Game {
 
   update(dt) {
     this.t += dt;
+    if (this.run) updateCat(dt);
     this.tune();
     if (input.hit('mute') && this.state !== 'devpass' && !this.coop?.typing) toggleMute();
     if (this.coop) {
@@ -887,7 +906,7 @@ export class Game {
         this.titleScroll += dt * 20;
         if (input.hit('right')) { this.state = 'devpass'; this.devTyped = ''; this.devMsg = ''; sfx('select'); }
         else if (input.hit('dig')) this.openCoop(); // C: play together
-        else if (input.confirm()) { this.state = 'select'; sfx('select'); }
+        else if (input.confirm()) { this.state = 'select'; sfx('select'); meow(); }
         break;
       case 'coop':
         this.titleScroll += dt * 20;
@@ -906,14 +925,14 @@ export class Game {
         this.updateDev();
         break;
       case 'select':
-        if (input.navLeft()) { this.sel = (this.sel + ANIMALS.length - 1) % ANIMALS.length; sfx('select'); this.changed(); }
-        if (input.navRight()) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); this.changed(); }
-        if (input.confirm()) { sfx('door'); this.newRun(this.sel); }
+        if (input.navLeft()) { this.sel = (this.sel + ANIMALS.length - 1) % ANIMALS.length; sfx('select'); meow(); this.changed(); }
+        if (input.navRight()) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); meow(); this.changed(); }
+        if (input.confirm()) { sfx('door'); meow(); this.newRun(this.sel); }
         if (input.hit('back')) this.state = 'title';
-        if (input.hit('up')) { this.startDaily(); break; } // W: today's dungeon
+        if (input.hit('up')) { meow(); this.startDaily(); break; } // W: today's dungeon
         // double-tap S: drop into a small practice level with this animal
         if (input.hit('down')) {
-          if (this.t - (this.selTapAt ?? -1) < 0.35) { this.selTapAt = -1; this.startPractice(); }
+          if (this.t - (this.selTapAt ?? -1) < 0.35) { this.selTapAt = -1; meow(); this.startPractice(); }
           else this.selTapAt = this.t;
         }
         break;
@@ -934,9 +953,9 @@ export class Game {
           if (input.hit('sandbox') && this.run.inLevel) { this.devToSandbox(); break; }
           if (input.hit('devjump')) { this.devJumpMenu(); break; }
         } else if (input.hit('pause')) this.paused = !this.paused;
-        if (input.hit('back') && !this.dialog && this.run.practice) { this.endPractice(); break; }
+        if (input.hit('back') && !this.dialog && this.run.practice && !this.paused) { this.endPractice(); break; }
         if (input.hit('back') && !this.dialog) this.paused = !this.paused;
-        if (this.paused && input.hit('fmj')) { this.askExitLevel(); break; } // X while paused: exit level
+        if (this.paused && input.hit('fmj')) { this.run.practice ? this.endPractice() : this.askExitLevel(); break; } // X while paused: exit level
         if (this.paused) break;
         if (input.hit('brew') && !this.dialog) { this.brewMenu(); break; }
         if (this.dialog) this.updateDialog();
@@ -945,7 +964,7 @@ export class Game {
       case 'clear':
         this.timer += dt;
         this.updateFx(dt);
-        if (this.timer > 0.8 && input.confirm()) this.coop ? this.coop.next() : this.finishNode();
+        if (this.timer > 0.8 && input.confirm()) { if (!this.coop || this.coop.host) meow(); this.coop ? this.coop.next() : this.finishNode(); }
         break;
       case 'map':
         this.updateMap(dt);
@@ -957,10 +976,10 @@ export class Game {
         break;
       case 'won':
         this.timer += dt;
-        if (this.timer > WON_TIME || (this.timer > 1.5 && input.confirm())) this.rollCredits();
+        if (this.timer > 1.5 && input.confirm()) { meow(); this.rollCredits(); } else if (this.timer > WON_TIME) this.rollCredits();
         break;
       case 'credits':
-        if (this.credits.update(dt, input.confirm() || input.hit('back'))) { this.credits = null; this.state = 'title'; this.changed(); }
+        if (this.credits.update(dt, input.confirm() || input.hit('back'))) { this.credits = null; if (this.coop) this.coop.backToRoom(); else this.state = 'title'; this.changed(); }
         break;
       case 'dead':
         this.timer += dt;
@@ -975,7 +994,7 @@ export class Game {
         break;
       case 'over':
         this.timer += dt;
-        if (this.timer > 0.8 && input.confirm()) this.state = 'title';
+        if (this.timer > 0.8 && input.confirm()) { meow(); this.state = 'title'; }
         break;
     }
   }
@@ -1004,7 +1023,7 @@ export class Game {
     else this.movePlayer(dt, dir, upHeld, downHeld);
     this.heavySteps(dt, vy0, wasGround);
     // lava (puzzle rooms): touching it burns for a heart and bounces you up
-    if (!this.run.noclip && this.touchingLava()) {
+    if (!this.run.noclip && !p.down && this.touchingLava()) {
       if (p.inv <= 0 && !this.run.god) {
         this.popup('Hot!', p.x + 5, p.y - 10, '#ff8a2a');
         this.warnOnce('lava', 'Lava! It burns. Build stepping stones over it with dirt.');
@@ -1066,6 +1085,7 @@ export class Game {
     updateHelper(this, dt);
     this.coop ? this.coop.foes(dt) : this.updateEnemies(dt);
     this.updateFx(dt);
+    this.drops.update(dt);
 
     this.followers.forEach((f, i) => {
       const tx = p.x - p.face * 16 * (i + 1), ty = p.y - 10;
@@ -1121,7 +1141,7 @@ export class Game {
   askForHelp() {
     const freed = this.run.companions.filter((id) => HELP[id]);
     if (!freed.length) return this.warnOnce('nohelp', 'Nobody to call yet. Free a prisoner and they will help you out for the rest of the phase.');
-    if (this.lvl.puzzle) return this.warnOnce('pzhelp', 'Puzzle rooms are for you alone. Your friends wait outside.');
+    if (this.lvl.puzzle) return this.warnOnce('pzhelp', this.coop ? 'The prisoners you freed wait outside puzzle rooms.' : 'Puzzle rooms are for you alone. Your friends wait outside.');
     if (this.helpUsed) return this.warnOnce('helped', 'You already called a friend in this level. They need a breather.');
     if (freed.length === 1) return callFriend(this, freed[0]);
     const a = this.animal, who = (id) => HOSTAGES.find((h) => h.id === id);
@@ -1203,7 +1223,7 @@ export class Game {
     let cx = Math.floor(g.x / TILE), cy = Math.floor(g.y / TILE);
     if (this.solid(cx, cy)) cy -= 1; // wedged in a block: go off just above it
     const tiles = blastArea(cx, cy, u.rx, u.ry, (x, y) => this.solid(x, y));
-    const cloud = { type: g.type, enemy: g.enemy, ghost: g.ghost, tiles, set: new Set(tiles.map(([x, y]) => y * this.lvl.width + x)), t: u.linger || (g.type === 'frag' ? 0.35 : 0.5), max: u.linger || (g.type === 'frag' ? 0.35 : 0.5), tick: TICK };
+    const cloud = { type: g.type, enemy: g.enemy, ghost: g.ghost, copy: g.copy, tiles, set: new Set(tiles.map(([x, y]) => y * this.lvl.width + x)), t: u.linger || (g.type === 'frag' ? 0.35 : 0.5), max: u.linger || (g.type === 'frag' ? 0.35 : 0.5), tick: TICK };
     this.clouds.push(cloud);
     if (g.type === 'frag') {
       this.burst(g.x, g.y, '#ffb030', 22, 160);
@@ -1211,10 +1231,10 @@ export class Game {
       this.shake = 0.3;
       sfx('boom');
       // the blast cracks player-placed dirt around it
-      if (!g.ghost) for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.solid(x + dx, y + dy)) this.damageBlock(x + dx, y + dy, 10);
+      if (!g.ghost && !g.copy) for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.solid(x + dx, y + dy)) this.damageBlock(x + dx, y + dy, 10);
       // and blows open secret-room bricks, dirt and clay it touches, and cracks concrete (Kris)
       const hit = new Set();
-      if (!g.ghost) for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (!g.ghost && !g.copy) for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const tx = x + dx, ty = y + dy, k = ty * this.lvl.width + tx;
         if (hit.has(k)) continue;
         hit.add(k);
@@ -1238,10 +1258,10 @@ export class Game {
           if (c.set.has(Math.floor(py / TILE) * LW + Math.floor(px / TILE))) return true;
       return false;
     };
-    for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
+    if (!c.copy) for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
       for (const e of [...list]) {
         if (!inside(e) || (c.enemy && e.d?.boss)) continue; // the Marshal's own grenades spare him
-        if (u.stun && isGuard) e.stun = Math.max(e.stun || 0, u.stun);
+        if (u.stun && isGuard) this.stunFoe(e, u.stun);
         this.damage(e, u.enemyDmg, isGuard);
       }
     const p = this.player;
@@ -1250,6 +1270,16 @@ export class Game {
       if (u.stun && !this.run.god) p.stun = Math.max(p.stun || 0, u.stun);
       this.hurt(u.playerDmg);
     }
+  }
+
+  // Bosses who fight their own way shake a stun off quickly, and can't be stunned again right away.
+  stunFoe(e, t) {
+    if (e.d.truck || e.d.agile || e.d.rope || e.d.king) {
+      if (e.act === 'hidden' || this.t < (e.noStun || 0)) return;
+      t = Math.min(t, BOSS_STUN.time);
+      e.noStun = this.t + t + BOSS_STUN.rest;
+    }
+    e.stun = Math.max(e.stun || 0, t);
   }
 
   devToggle(what) {
@@ -1713,7 +1743,7 @@ export class Game {
     if (this.tile(tx, ty) !== T.AIR) return; // blocks never overlap anything
     const cxp = tx * TILE + 8, cyp = ty * TILE + 8;
     if (far && Math.hypot(cxp - (p.x + 5), cyp - (p.y + 7)) > TILE * 4)
-      return quiet || this.warnOnce('far', 'Too far away. Holding F you can place dirt up to 4 tiles from you.');
+      return quiet || this.warnOnce('far', 'Too far away. Holding {far} you can place dirt up to 4 tiles from you.');
     const box = { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
     if (overlap(box, p) || this.guards.some((e) => overlap(box, e)) || this.coop?.inBox(box) || (this.hostage && overlap(box, this.hostage))) return;
     this.setTile(tx, ty, T.DIRT);
@@ -1878,11 +1908,11 @@ export class Game {
       sfx('hit');
       if (c === T.DIRT) {
         this.pocketDirt(tx * TILE + 8, ty * TILE);
-        if (Math.random() < ROOT_FROM_DIRT) this.gather('root', tx * TILE + 8, ty * TILE - 8);
+        if (!wasPlaced && Math.random() < ROOT_FROM_DIRT) this.gather('root', tx * TILE + 8, ty * TILE - 8);
       }
       if (c === T.SECRET) { this.secretHp?.delete(idx); this.secretOpened(tx, ty); }
       if (!wasPlaced) this.addXp('engineering', c === T.CONCRETE ? 25 : c === T.CLAY || c === T.SECRET ? 12 : 6);
-      if (Math.random() < 0.06) this.spawnPickup({ kind: 'scrap', amount: 1 }, tx * TILE + 8, ty * TILE + 8);
+      if (!wasPlaced && Math.random() < 0.06) this.spawnPickup({ kind: 'scrap', amount: 1 }, tx * TILE + 8, ty * TILE + 8);
       p.dig = null;
     }
   }
@@ -1939,7 +1969,7 @@ export class Game {
     if (p.slide) return this.warnOnce('slidegun', 'Both paws are on the wall while you slide, so you cannot shoot. Jump off first.');
     if (p.cling && slotOf(g.id) !== 0 && this.animal.wallClimb && this.gear?.full !== 'tactical') {
       // a climbing raccoon only has a free paw for its sidearm (a full Tactical set fixes that)
-      this.warnOnce('wallgun', 'A climbing raccoon can only fire its sidearm (pistol or shotgun, key 5). A full Tactical set lets it use any gun on a wall.');
+      this.warnOnce('wallgun', 'A climbing raccoon can only fire its sidearm (pistol or shotgun, key {gun5}). A full Tactical set lets it use any gun on a wall.');
       return;
     }
     if (state.mag <= 0) {
@@ -1985,14 +2015,16 @@ export class Game {
   }
 
   switchGun(id) {
-    const run = this.run, p = this.player;
+    const run = this.run, p = this.player; // (no player yet: in town, before the first level)
     if (!run.guns[id] || run.gun === id) return;
     run.slots[slotOf(id)] = id; // (a gun from your collection takes its class's slot)
     run.gun = id;
-    p.reload = null;
-    p.burst = 0;
-    p.shootCd = Math.max(p.shootCd, 0.15);
-    this.popup(shortName(id), p.x + 5, p.y - 12, GUN[id].color);
+    if (p) {
+      p.reload = null;
+      p.burst = 0;
+      p.shootCd = Math.max(p.shootCd, 0.15);
+      this.popup(shortName(id), p.x + 5, p.y - 12, GUN[id].color);
+    }
     sfx('select');
     this.changed();
   }
@@ -2007,13 +2039,14 @@ export class Game {
     const p = this.player, run = this.run, w = this.gun;
     if (!run.infinite?.[run.gun]) run.guns[run.gun].mag--; // dev-picked guns never run dry
     const mods = run.guns[run.gun], spread = w.spread * (mods.grip ? GRIP_SPREAD : 1);
+    const volley = w.pellets ? {} : null; // one blast: if it catches someone unaware, every pellet does
     // shotguns fire a spread of pellets that only carry a short way
     for (let k = 0; k < (w.pellets || 1); k++) {
       const ang = this.aim + rnd(-spread, spread);
       const sp = w.speed * this.items.bulletSpeed * (w.pellets ? rnd(0.85, 1.1) : 1);
       this.bullets.push({
         x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-        dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage * (mods.scope ? SCOPE_DAMAGE : 1), pierce: w.pierce, splash: w.splash, friendly: true, t: w.life || (w.splash ? 2 : 0.9), small: !!w.pellets, hit: new Set(), color: w.color,
+        dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage * (mods.scope ? SCOPE_DAMAGE : 1), pierce: w.pierce, splash: w.splash, friendly: true, t: w.life || (w.splash ? 2 : 0.9), small: !!w.pellets, volley, hit: new Set(), color: w.color,
         air: !p.onGround && !p.climb, // jumping or falling: a kill with this shot scores double
       });
     }
@@ -2075,12 +2108,12 @@ export class Game {
       sfx('select');
       return;
     }
+    p.inv = amount < 1 ? 0.45 : 1; // chip hits come quicker (judged before armour, so armour never shortens the breather)
     if (!hazard) {
       this.addXp('defense', 15);
       amount *= this.gear.hurt; // armour
     }
     p.hp -= amount;
-    p.inv = amount < 1 ? 0.45 : 1; // chip hits come quicker
     if (p.hp <= 0 && this.lv.defense >= PERK && !this.windUsed) {
       // Defense 20: once per level, a knockout leaves you standing on one heart
       this.windUsed = true;
@@ -2100,7 +2133,7 @@ export class Game {
       this.burst(p.x + 5, p.y + 7, this.animal.look.fur, 20, 140);
       this.state = 'dead';
       this.timer = 0;
-      this.log(this.run.lives > 0 ? `You were knocked down. ${this.run.lives} lives left. Back to your last checkpoint.` : 'You have no lives left.', '#ff6b6b');
+      this.log(this.run.lives > 0 ? `You were knocked down. ${livesLeft(this.run.lives)}. Back to your last checkpoint.` : 'You have no lives left.', '#ff6b6b');
     }
     this.changed();
   }
@@ -2145,7 +2178,7 @@ export class Game {
       if (!c.open && overlap(p, c)) {
         if (c.lock) { // locked: E picks the lock
           this.nearLock = c;
-          if (!this.lockHint) { this.lockHint = true; this.log('A locked chest. Press E to work the combination lock.', '#ffd23f'); }
+          if (!this.lockHint) { this.lockHint = true; this.log('A locked chest. Press {talk} to work the combination lock.', '#ffd23f'); }
           continue;
         }
         this.openChest(c);
@@ -2252,6 +2285,16 @@ export class Game {
     for (const e of guards) {
       if (!near(e) && !e.d.boss && !e.minion) continue; // far-away humans sleep
       const d = e.d;
+      if (e.stun > 0 && (d.truck || d.agile || d.rope || d.king)) {
+        // frozen for a moment (on a rope: he just hangs there)
+        e.stun -= dt;
+        e.flash -= dt;
+        e.vx = 0;
+        if (d.rope || e.form === 'rope') continue;
+        e.vy = Math.min(MAXFALL, e.vy + GRAV * dt);
+        this.moveBody(e, dt);
+        continue;
+      }
       if (d.truck) { this.updateWarden(e, dt); continue; }
       if (d.agile) { this.updateCaptain(e, dt); continue; }
       if (d.rope) { this.updateMarshal(e, dt); continue; }
@@ -2497,11 +2540,7 @@ export class Game {
         }
       }
       this.moveBody(e, dt);
-      if (overlap(p, e)) {
-        const ramming = e.act === 'ram', fresh = p.inv <= 0 && !this.run.god;
-        this.hurt(ramming ? TRUCK.ramDmg : 0.5);
-        if (ramming && fresh) { p.vx = e.dir * 260; p.vy = -220; } // thrown along by the bumper
-      }
+      if (!this.coop) this.bossTouch(e);
       return;
     }
     // on foot: walk you down, shotgun blast when you're close
@@ -2542,7 +2581,17 @@ export class Game {
       this.popup('Help!', ex, e.y - 14, '#ff6b81');
     }
     this.moveBody(e, dt);
-    if (overlap(p, e)) this.hurt(e.charging > 0 ? 1.5 : 1);
+    if (!this.coop) this.bossTouch(e);
+  }
+
+  // Bumping into a boss (in co-op each player checks this for themselves).
+  bossTouch(e) {
+    const p = this.player;
+    if (!overlap(p, e)) return;
+    if (e.mode !== 'truck') return this.hurt(e.charging > 0 ? 1.5 : 1);
+    const ramming = e.act === 'ram', fresh = p.inv <= 0 && !this.run.god;
+    this.hurt(ramming ? TRUCK.ramDmg : 0.5);
+    if (ramming && fresh) { p.vx = e.dir * 260; p.vy = -220; } // thrown along by the bumper
   }
 
   // The Captain of the Guard (phase 3 boss, Kris: highly agile and quick,
@@ -2623,7 +2672,7 @@ export class Game {
       }
     }
     this.moveBody(e, dt);
-    if (overlap(p, e)) this.hurt(1);
+    if (!this.coop) this.bossTouch(e);
   }
 
   // The Lord Marshal (phase 4 boss, Kris). Hidden above the ceiling between
@@ -2645,7 +2694,9 @@ export class Game {
       if (e.actT > 0) return;
       if (e.next === 'sneak') {
         // in from the left or right edge of what you can see, on your level
-        const lo = TILE, hi = this.worldW - TILE - e.w, edge = (l) => Math.max(lo, Math.min(hi, l ? this.camX + 6 : this.camX + W - 6 - e.w));
+        // (co-op: what the player he is after can see)
+        const cam = p.remote ? Math.max(0, Math.min(this.worldW - W, p.x + 5 - W / 2)) : this.camX;
+        const lo = TILE, hi = this.worldW - TILE - e.w, edge = (l) => Math.max(lo, Math.min(hi, l ? cam + 6 : cam + W - 6 - e.w));
         // stand on the ground at x, at about your level; is there a clear shot from there?
         const spot = (x, l) => {
           const tx = Math.floor((x + e.w / 2) / TILE);
@@ -2723,7 +2774,7 @@ export class Game {
       }
       if (e.actT <= 0) { e.next = 'rope'; hide(rnd(M.gap[0], M.gap[1])); }
     }
-    if (overlap(p, e)) this.hurt(1);
+    if (!this.coop) this.bossTouch(e);
   }
 
   // The Human King (the last boss, Kris: elements of the other bosses).
@@ -2947,7 +2998,7 @@ export class Game {
     if (this.coop && !this.coop.host) return this.coop.hit(e, dmg, air); // the host keeps everyone's health
     e.hp -= dmg;
     if (e.hp > 0) return;
-    this.coop?.emit('kill', { n: e.nid, by: this.coop.me, air });
+    this.coop?.fell(e, this.coop.me, air);
     this.die(e, isGuard, air, !bot);
   }
 
@@ -3029,7 +3080,7 @@ export class Game {
         run.utility[item.type] = have + 1;
         if (!run.util || !run.utility[run.util]) run.util = item.type;
         this.popup(`+1 ${u.short}`, x, y, u.color);
-        if (!have) this.log(`${u.name}! It goes in your Utility slot. E throws it, T switches type.`, u.color);
+        if (!have) this.log(`${u.name}! It goes in your Utility slot. {talk} throws it, {utilNext} switches type.`, u.color);
       }
       sfx('pickup');
     } else if (item.kind === 'armor') {
@@ -3037,7 +3088,7 @@ export class Game {
     } else if (item.kind === 'fmj') {
       run.fmj += item.amount || 1;
       this.popup('FMJ round!', x, y - 8, '#ffe08a');
-      this.log('You found an FMJ round. Press X to load it: the shot goes through dirt and clay.', '#ffe08a');
+      this.log('You found an FMJ round. Press {fmj} to load it: the shot goes through dirt and clay.', '#ffe08a');
       sfx('rare');
     } else if (item.kind === 'ammo') {
       const g = GUN[item.gun], cap = maxAmmo(item.gun), have = run.ammo[item.gun] || 0;
@@ -3105,7 +3156,7 @@ export class Game {
     run.score++;
     this.addXp('arcana', GATHER_XP * n);
     this.iconPops.push({ id, n, x, y, t: 1.2 });
-    if (!run.ingrTip && (run.ingrTip = true)) this.log(`${INGREDIENT[id].name}! Ingredients are for brewing potions and food with Arcana: press Z (or the Brew button in the Pack tab).`, INGREDIENT[id].color);
+    if (!run.ingrTip && (run.ingrTip = true)) this.log(`${INGREDIENT[id].name}! Ingredients are for brewing potions and food with Arcana: press {brew} (or the Brew button in the Pack tab).`, INGREDIENT[id].color);
     sfx('pickup');
     this.changed();
   }
@@ -3132,14 +3183,14 @@ export class Game {
     const run = this.run;
     if (!canBrew(run, r)) return this.brewMenu(`${r.name} needs ${needsText(r)}.`);
     const slot = stash(run, r.id);
-    if (slot < 0) return this.brewMenu(`Your Arcana slots are full. Use something first (keys 1-4).`);
+    if (slot < 0) return this.brewMenu(`Your Arcana slots are full. Use something first (keys {brews}).`);
     for (const [id, n] of Object.entries(r.needs)) run.ingr[id] -= n;
     // Arcana 20: one brew in three makes two (if there's room for it)
     const two = this.lv.arcana >= PERK && Math.random() < 1 / 3 && stash(run, r.id) >= 0;
     this.addXp('arcana', r.xp);
     sfx('rare');
     this.changed();
-    this.brewMenu(`You made ${two ? 'two of ' : ''}${two ? '' : 'a '}${r.name} (${r.text.toLowerCase()}). ${two ? 'The pot had plenty.' : `It's in slot ${slot + 1}.`}`);
+    this.brewMenu(`You made ${two ? 'two of ' : ''}${two ? '' : `${anA(r.name)} `}${r.name} (${r.text.toLowerCase()}). ${two ? 'The pot had plenty.' : `It's in slot ${slot + 1}.`}`);
   }
 
   // Pack tab (Kris): drag a brew onto another slot to swap them (or move it
@@ -3285,7 +3336,7 @@ export class Game {
     const opts = UTIL_IDS.map((id) => ({
       label: `${UTILITY[id].name}: ${GUNSMITH[id]} scrap (have ${run.utility[id]}/${this.utilMax})`,
       fn: () => {
-        if (run.utility[id] >= this.utilMax) return this.benchGrenades(`You can't carry more ${UTILITY[id].name.toLowerCase()}s.`);
+        if (run.utility[id] >= this.utilMax) return this.benchGrenades(`You can't carry more ${UTILITY[id].name.toLowerCase().replace(/s?$/, 's')}.`);
         this.benchPay(GUNSMITH[id], (m) => this.benchGrenades(m), () => { this.addGrenade(id); this.addXp('engineering', 15); return `You put together a ${UTILITY[id].name.toLowerCase()}.`; });
       },
     }));
@@ -3324,7 +3375,7 @@ export class Game {
     const slotted = !run.slots[i];
     if (slotted) run.slots[i] = id;
     if (!run.guns[run.gun]) { run.gun = id; this.player && (this.player.reload = null); }
-    return { key: i + 5, slotted };
+    return { key: `{gun${i + 5}}`, slotted };
   }
 
   // Every gun you own, in roster order.
@@ -3353,23 +3404,28 @@ export class Game {
   // A piece of armour: wear it if the slot is empty, else keep it as a spare.
   takeArmor(set, slot, x = 0, y = 0) {
     const run = this.run, name = pieceName(set, slot), col = SETS[set].color;
+    let got = 'worn'; // where it went (Barty wants to know)
     this.popup(name, x, y - 8, col);
     if (!run.worn[slot]) {
       run.worn[slot] = set;
       this.log(`You put on the ${name}.`, col);
       this.armorChanged();
     } else if (run.worn[slot] === set || run.spareArmor.some((a) => a.set === set && a.slot === slot)) {
+      got = 'have';
       run.scrap += 3;
-      this.log(`You already have a ${name}. You strip it for 3 scrap.`, '#c9ced8');
+      this.log(`You already have ${someA(slot)} ${name}. You strip it for 3 scrap.`, '#c9ced8');
     } else if (run.spareArmor.length < SPARE_MAX) {
+      got = 'pack';
       run.spareArmor.push({ set, slot });
-      this.log(`You found a ${name}. It's in your pack; open Gear or Pack to wear it.`, col);
+      this.log(`You found ${someA(slot)} ${name}. It's in your pack; open Gear or Pack to wear it.`, col);
     } else {
+      got = 'full';
       run.scrap += 3;
       this.log(`Your pack has no room for the ${name}. Stripped for 3 scrap.`, '#c9ced8');
     }
     sfx('pickup');
     this.changed();
+    return got;
   }
 
   // Swap a spare piece in for whatever is in its slot.
@@ -3464,6 +3520,7 @@ export class Game {
             b.near.add(e);
             const from = -Math.sign(b.vx) || e.dir;
             if (!e.alerted || e.dir !== from) this.popup(e.alerted ? '!' : '?!', cx, e.y - 10, '#ff5a4a');
+            if (b.volley && !e.alerted) e.sneakBy = b.volley;
             e.alerted = true;
             e.dir = from;
             this.coop?.alert(e);
@@ -3489,6 +3546,7 @@ export class Game {
                     this.popup('Headshot!', e.x + e.w / 2, e.y - 14, '#ff6b5a');
                   } else if (f >= 0.7) dmg *= 0.6;
                 }
+                if (b.volley && isGuard) { if (!e.alerted) e.sneakBy = b.volley; else if (e.sneakBy === b.volley) dmg *= this.fx.sneak; }
                 this.damage(e, dmg, isGuard, Math.sign(b.vx), b.air, b.bot);
                 if (!b.pierce) dead = true;
               }
@@ -3626,7 +3684,7 @@ export class Game {
       this.log(`Every prisoner in ${phaseName(run.phase)} is free! They leave you a gift: a golden Item and +${ALL_FREED_SCORE} score.`, '#ffd23f');
       extra = ' That is all of us here. Take this gift!';
     }
-    this.say(`${d.name} joins your band! +3 score, your luck improves and your hearts are restored. Press H once per level to call a friend: ${d.name} ${HELP[d.id].does}.${extra}`);
+    this.say(`${d.name} joins your band! +3 score, your luck improves and your hearts are restored. Press {help} once per level to call a friend: ${d.name} ${HELP[d.id].does}.${extra}`);
   }
 
   // What a hostage will trade for scrap: a gun, ammo for the gun in hand, or an extended magazine.
@@ -3647,7 +3705,7 @@ export class Game {
     opts.push({
       label: `${pack} ${shortName(g.id)} rounds (${HOSTAGE_TRADE.ammo} scrap)`,
       fn: () => {
-        if ((run.ammo[g.id] || 0) >= maxAmmo(g.id)) return this.tradeMenu(`You can't carry more ${shortName(g.id)} ammo. ${CLASSES[g.cls].label} ammo tops out at ${maxAmmo(g.id)}.`);
+        if ((run.ammo[g.id] || 0) >= maxAmmo(g.id)) return this.tradeMenu(`You can't carry more ${shortName(g.id)} ammo. It tops out at ${maxAmmo(g.id)}.`);
         if (run.scrap < HOSTAGE_TRADE.ammo) return this.tradeMenu(`You need ${HOSTAGE_TRADE.ammo} scrap.`);
         run.scrap -= HOSTAGE_TRADE.ammo;
         this.collect({ kind: 'ammo', gun: g.id, amount: pack }, this.player.x + 5, this.player.y);
@@ -3661,7 +3719,7 @@ export class Game {
         run.scrap -= HOSTAGE_TRADE.fmj;
         run.fmj++;
         this.changed();
-        this.tradeMenu('Full metal jacket. Goes through dirt and clay like butter. Press X to load it.');
+        this.tradeMenu('Full metal jacket. Goes through dirt and clay like butter. Press {fmj} to load it.');
       },
     });
     opts.push({
@@ -3674,7 +3732,7 @@ export class Game {
         let id = rollUtility();
         if (!free.includes(id)) id = free[0];
         this.addGrenade(id);
-        this.tradeMenu(`A ${UTILITY[id].name.toLowerCase()}. I swiped it off a guard. Throw it with E.`);
+        this.tradeMenu(`A ${UTILITY[id].name.toLowerCase()}. I swiped it off a guard. Throw it with {throw}.`);
       },
     });
     if (!st.ext) {
@@ -3861,7 +3919,7 @@ export class Game {
     if (input.hit('back')) { this.setDialog(null); return; }
     if (input.navLeft() || input.navRight()) this.nudgeLock((k.sel + (input.navLeft() ? k.guess.length - 1 : 1)) % k.guess.length, 0);
     if (input.navUp() || input.navDown()) this.nudgeLock(k.sel, input.navUp() ? 1 : -1);
-    if (input.hit('ok') || input.hit('dodge')) this.solveLock(d.lock);
+    if (input.go()) this.solveLock(d.lock);
   }
 
   updateDialog() {
@@ -3894,10 +3952,11 @@ export class Game {
       this.drawWorld();
       if (!this.mapView) this.drawHud();
       if (this.state === 'clear') this.drawClear();
-      if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [`${this.run.lives} lives left`] : this.inBoss ? ['The phase starts over'] : []);
+      if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [livesLeft(this.run.lives)] : this.inBoss ? ['The phase starts over'] : []);
       if (this.mapView) this.drawMapView();
-      if (this.paused) this.panel('Paused', ['Space, P or Esc to resume', 'M, Tab or click the minimap for the map', 'N to mute', this.coop ? 'X to leave the room. The others keep playing meanwhile!' : 'X to exit the level (back to the map)']);
+      if (this.paused) this.panel('Paused', ['{dodge}, {pause} or Esc to resume', '{mapview}, Tab or click the minimap for the map', '{mute} to mute', this.coop ? '{fmj} to leave the room. The others keep playing meanwhile!' : this.run.practice ? '{fmj} to leave practice' : this.run.daily ? '{fmj} to leave the daily dungeon' : '{fmj} to exit the level (back to the map)']);
     }
+    if (this.dragGun) this.drops.drawHint(ctx, W, HPX);
     ctx.restore();
   }
 
@@ -4063,8 +4122,8 @@ export class Game {
     }
     // with the map and the compass: right click rooms to draw a route through them
     if (input.hit('rclick')) this.markRoute(mouse.x + this.camX, mouse.y + this.camY);
-    const kx = (input.down('right') || input.down('aimRight') ? 1 : 0) - (input.down('left') || input.down('aimLeft') ? 1 : 0);
-    const ky = (input.down('down') || input.down('aimDown') ? 1 : 0) - (input.down('up') || input.down('aimUp') ? 1 : 0);
+    const kx = (['right', 'aimRight', 'menuRight'].some(input.down) ? 1 : 0) - (['left', 'aimLeft', 'menuLeft'].some(input.down) ? 1 : 0);
+    const ky = (['down', 'aimDown', 'menuDown'].some(input.down) ? 1 : 0) - (['up', 'aimUp', 'menuUp'].some(input.down) ? 1 : 0);
     tx += kx * 500 * dt;
     ty += ky * 500 * dt;
     this.viewX = Math.max(0, Math.min(spanX, tx));
@@ -4154,7 +4213,7 @@ export class Game {
     drawCentered(ctx, this.hasMap && this.hasCompass ? head + ' MOVE THE MOUSE TO LOOK, RIGHT CLICK ROOMS TO DRAW A ROUTE' : head + ' MOVE THE MOUSE TO LOOK AROUND', W / 2, 3, '#ffd23f');
     ctx.fillStyle = 'rgba(16,6,18,0.8)';
     ctx.fillRect(0, HPX - 12, W, 12);
-    drawCentered(ctx, 'CLICK THE MAP OR PRESS M / SPACE / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
+    drawCentered(ctx, 'CLICK THE MAP OR PRESS {mapview} / {dodge} / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
   }
 
   drawWorld() {
@@ -4238,7 +4297,7 @@ export class Game {
         ctx.fillStyle = '#1a1220'; ctx.fillRect(lx - 1, ly - 3, 8, 10);
         ctx.fillStyle = col; ctx.fillRect(lx + 1, ly - 2, 4, 1); ctx.fillRect(lx + 1, ly - 2, 1, 3); ctx.fillRect(lx + 4, ly - 2, 1, 3); ctx.fillRect(lx, ly + 1, 6, 5);
         ctx.fillStyle = '#1a1220'; ctx.fillRect(lx + 2, ly + 2, 2, 2);
-        if (this.nearLock === c && !this.dialog) drawText(ctx, 'E: PICK LOCK', c.x - 14, c.y - 12, '#ffffff');
+        if (this.nearLock === c && !this.dialog) drawText(ctx, '{talk}: PICK LOCK', c.x - 14, c.y - 12, '#ffffff');
       }
     }
     for (const k of this.keys) if (!k.taken && vis(k)) {
@@ -4258,7 +4317,7 @@ export class Game {
       ctx.fillRect(h.x - 2, h.y - 4, 28, 2);
       ctx.fillRect(h.x - 2, h.y + 20, 28, 2);
       for (const bx of h.state === 'caged' ? [0, 6, 12, 18, 24] : [0, 24]) ctx.fillRect(h.x - 2 + bx, h.y - 4, 2, 26);
-      if (this.nearHostage) drawText(ctx, 'E: TALK', h.x - 2, h.y - 14, '#ffffff');
+      if (this.nearHostage && !this.dialog) drawText(ctx, '{talk}: TALK', h.x - 2, h.y - 14, '#ffffff');
       else if (h.state === 'caged' && !h.quest) drawText(ctx, '!', h.x + 11, h.y - 12 + Math.sin(t * 5) * 2, '#ffd23f');
     }
 
@@ -4271,7 +4330,7 @@ export class Game {
       ctx.fillRect(0, -2, 11, 4);
       ctx.restore();
       this.sprite(list === this.hacked ? S.turretHacked : S.turret, e.x - 1, e.y);
-      if (this.nearTurret === e && !this.dialog) drawText(ctx, 'E: HACK', e.x - 7, e.y - 14, '#ffffff');
+      if (this.nearTurret === e && !this.dialog) drawText(ctx, '{talk}: HACK', e.x - 7, e.y - 14, '#ffffff');
       if (e.flash > 0) { ctx.fillStyle = '#fff'; ctx.fillRect(e.x, e.y + 5, 14, 6); }
     }
     for (const e of this.guards) {
@@ -4294,7 +4353,7 @@ export class Game {
         while (len < 600 && !this.solidAt(lx + Math.cos(e.laser) * len, ly + Math.sin(e.laser) * len)) len += 4; // stops at walls
         ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + Math.cos(e.laser) * len, ly + Math.sin(e.laser) * len); ctx.stroke();
       }
-      if (this.nearSneak === e && !this.dialog) drawText(ctx, 'E: TAKE DOWN', e.x + e.w / 2 - 24, e.y - 18, '#ffffff');
+      if (this.nearSneak === e && !this.dialog) drawText(ctx, '{talk}: TAKE DOWN', e.x + e.w / 2 - 24, e.y - 18, '#ffffff');
       const fr = e.aim > 0 ? 2 : Math.abs(e.vx) > 1 ? Math.floor(t * (e.d.rush ? 11 : 6)) % 2 : 0;
       const img = S.humans[e.type][fr], sc = e.d.scale || 1;
       if (e.flash > 0) ctx.globalAlpha = 0.5;
@@ -4352,6 +4411,7 @@ export class Game {
       }
       else this.sprite(it.kind === 'scrap' ? S.items.scrap : S.items.heart, k.x - 1, k.y - 1 + bob);
     }
+    this.drops.drawLevel(ctx, vis);
     if (this.helper) {
       const h = this.helper, fr = h.id === 'rabbit' && !h.onGround ? 3 : 1 + (Math.floor(t * 12) % 2), img = S.hostages[h.id][fr];
       this.sprite(img, h.x + h.w / 2 - img.width / 2, h.y + h.h - img.height + 1, h.dir < 0);
@@ -4511,7 +4571,7 @@ export class Game {
       this.sprite(S.hostages[id][0], q.x, q.y, false, 0.5);
       ctx.globalAlpha = 1;
     });
-    if (run.companions.length && !this.helpUsed && this.lvl && !this.lvl.puzzle) drawText(ctx, 'H', 6 + run.companions.length * 14, 32, '#ffffff');
+    if (run.companions.length && !this.helpUsed && this.lvl && !this.lvl.puzzle) drawText(ctx, '{help}', 6 + run.companions.length * 14, 32, '#ffffff');
     for (const c of this.crawlers) {
       const k = Math.min(1, (now - c.t0) / 1500), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
       const q = slot(run.companions.indexOf(c.id));
@@ -4678,8 +4738,8 @@ export class Game {
     drawCentered(ctx, 'After fifty years of war, the animals have', W / 2, 54, '#ffffff');
     drawCentered(ctx, "breached humanity's final fortress.", W / 2, 64, '#ffffff');
     if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or click', W / 2, 80, '#ffd23f', 2);
-    drawText(ctx, 'C: PLAY TOGETHER ONLINE', 4, HPX - 10, '#9cf0a0');
-    drawText(ctx, 'D: DEV MENU', W - 4 - textWidth('D: DEV MENU'), HPX - 10, '#9a93a8');
+    drawText(ctx, '{dig}: PLAY TOGETHER ONLINE', 4, HPX - 10, '#9cf0a0');
+    drawText(ctx, '{right}: DEV MENU', W - 4 - textWidth('{right}: DEV MENU'), HPX - 10, '#9a93a8');
     const guns = ['revolver', 'arburst', 'mg', 'hunting', 'rockets'];
     ANIMALS.forEach((a, i) => this.critter(this.sprites.animals[a.id], 0, W / 2 - 140 + i * 56 + 4, HPX - 96, false, guns[i], 2));
   }
@@ -4706,7 +4766,7 @@ export class Game {
       if (dv.row === 3) dv.sandbox = !dv.sandbox;
       sfx('select');
     }
-    if (input.hit('ok') || input.hit('dodge')) { // Enter or Space starts from any line
+    if (input.go()) { // Enter or Space starts from any line
       const id = DEV_STOPS[dv.stop];
       this.newRun(this.sel);
       const run = this.run;
@@ -4742,8 +4802,8 @@ export class Game {
       'Start',
     ];
     rows.forEach((r, i) => drawCentered(ctx, (i === dv.row ? '> ' : '') + r + (i === dv.row ? ' <' : ''), W / 2, 44 + i * 20, i === dv.row ? '#ffd23f' : '#ffffff', i === 4 ? 2 : 1));
-    drawCentered(ctx, 'In a dev run, J jumps to any phase and stop, K to the sandbox', W / 2, HPX - 32, '#7fd8ff');
-    drawCentered(ctx, 'W/S pick a line, A/D change it, Enter or Space to start, Esc back', W / 2, HPX - 20, '#9a93a8');
+    drawCentered(ctx, 'In a dev run, {devjump} jumps to any phase and stop, {sandbox} to the sandbox', W / 2, HPX - 32, '#7fd8ff');
+    drawCentered(ctx, '{up}/{down} pick a line, {left}/{right} change it, Enter or {dodge} to start, Esc back', W / 2, HPX - 20, '#9a93a8');
   }
 
   drawSelect() {
@@ -4777,10 +4837,10 @@ export class Game {
       ctx.fillStyle = s.color;
       ctx.fillRect(bx, y, 14 * v, 5);
     });
-    drawCentered(ctx, 'A/D or arrows to choose (more about it in the side panel)', W / 2, 189, '#ffffff');
-    drawCentered(ctx, 'Enter, Space or click to start', W / 2, 199, '#ffffff');
+    drawCentered(ctx, '{left}/{right} or arrows to choose (more about it in the side panel)', W / 2, 189, '#ffffff');
+    drawCentered(ctx, 'Enter, {dodge} or click to start', W / 2, 199, '#ffffff');
     const b = best().daily[today()];
-    drawCentered(ctx, `W: daily dungeon, ${dayName(today())}${b ? ` (your best ${clock(b.t, true)})` : ''}     Double-tap S: practice room`, W / 2, 209, '#9cf0a0');
+    drawCentered(ctx, `{up}: daily dungeon, ${dayName(today())}${b ? ` (your best ${clock(b.t, true)})` : ''}     Double-tap {down}: practice room`, W / 2, 209, '#9cf0a0');
   }
 
   // Play together (src/coop.js). code: from an invite link.
@@ -4835,8 +4895,8 @@ export class Game {
       ctx.fillRect(W - 6 - (PHASE_COUNT - i) * 8, 13, 6, 5);
     }
     const fun = this.sandbox.fun;
-    drawText(ctx, fun.hint || this.coop && 'WASD to walk, E at a door or next to someone. Dungeons: everyone to the door. Esc to leave' || "WASD to walk, Space to roll. E at a door to go in, or next to someone to talk", 6, HPX - 16, fun.hint ? '#8ad0ff' : '#c9ced8');
-    const goal = this.coop ? 'Beat the Gate dungeon together' : run.phase === PHASE_COUNT ? 'The king waits at the end' : `Beat the Gate dungeon and ${ENEMIES[PHASE_BOSS[run.phase - 1]].name}`;
+    drawText(ctx, fun.hint || this.coop && '{move} to walk, {talk} at a door or next to someone. Dungeons: everyone to the door. Esc to leave' || "{move} to walk, {dodge} to roll. {talk} at a door to go in, or next to someone to talk", 6, HPX - 16, fun.hint ? '#8ad0ff' : '#c9ced8');
+    const goal = run.phase === PHASE_COUNT ? 'The king waits at the end' : `Beat the Gate dungeon and ${ENEMIES[PHASE_BOSS[run.phase - 1]].name}`;
     drawText(ctx, goal, 6, HPX - 8, '#9cf0a0');
     if (textWidth(goal) + textWidth(fun.tally) + 24 < W) drawText(ctx, fun.tally, W - 6 - textWidth(fun.tally), HPX - 8, '#8ad0ff');
     if (this.state === 'shop') {

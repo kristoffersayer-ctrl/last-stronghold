@@ -11,6 +11,7 @@ export const CREDITS = [
   ['Director', ['KD']],
   ['Dev', ['Claude']],
   ['Music', ['Pale Child', 'Open World and Shop Theme'], ['Claude']],
+  ['Cat Noises', ['Babylon']],
   ['Noodle Art', ['Jess']],
 ];
 const SPEED = 17, GROUND = 44; // pixels a second, height of the strip the heroes walk on

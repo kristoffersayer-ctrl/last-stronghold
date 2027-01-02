@@ -20,41 +20,41 @@ const ST = 16;
 export const ACTIVITIES = [
   [
     { id: 'fish', name: 'Pond fishing', host: 'finn', prop: 'funbarrel', at: [0.7, 0.6], skill: 'arcana', call: ['THEY ARE BITING!', 'FANCY A CAST?'],
-      intro: 'Pull up some grass and take a rod. E casts. When the float goes under, press E quick. Then hold E to lift the green bar and let go to drop it: keep it on the fish until the line is in. Land three before the bait runs out.' },
+      intro: 'Pull up some grass and take a rod. {talk} casts. When the float goes under, press {talk} quick. Then hold {talk} to lift the green bar and let go to drop it: keep it on the fish until the line is in. Land three before the bait runs out.' },
     { id: 'hens', name: 'Hen round-up', host: 'trotter', prop: 'coop', at: [0.45, 0.33], skill: 'agility', call: ['THE HENS ARE OUT!', 'HELP ME CATCH THEM!'],
-      intro: 'Five hens over the fence and not one of them sorry! Run into a hen to catch it. They tire after a sprint, and a roll (Space) closes the gap. Get all five before the time is up.' },
+      intro: 'Five hens over the fence and not one of them sorry! Run into a hen to catch it. They tire after a sprint, and a roll ({dodge}) closes the gap. Get all five before the time is up.' },
     { id: 'race', name: "Clover's race", host: 'clover', prop: 'flagpost', at: [0.32, 0.55], skill: 'agility', call: ['RACE ME!', 'BET YOU CANNOT WIN'],
-      intro: 'Four flags and back here, and I am FAST. Follow the arrow to each flag in turn. You will not beat me walking, so roll (Space) whenever you can. Ready to lose?' },
+      intro: 'Four flags and back here, and I am FAST. Follow the arrow to each flag in turn. You will not beat me walking, so roll ({dodge}) whenever you can. Ready to lose?' },
   ],
   [
     { id: 'cups', name: 'Find the acorn', host: 'slink', prop: 'cuptable', at: [0.62, 0.6], skill: 'stealth', call: ['FIND THE ACORN!', 'WATCH MY PAWS'],
-      intro: 'Three cups, one acorn, honest paws. Watch it go under, follow the shuffle, then pick a cup with A and D and press E (or click it). Right three times running and you win.' },
+      intro: 'Three cups, one acorn, honest paws. Watch it go under, follow the shuffle, then pick a cup with {left} and {right} and press {talk} (or click it). Right three times running and you win.' },
     { id: 'toss', name: 'Turnip toss', host: 'gus', prop: 'tossbooth', at: [0.66, 0.38], skill: 'attack', call: ['THROW A TURNIP!', 'HIT THE TIN MEN!'],
-      intro: 'Turnips! For throwing! Aim with the mouse or WASD, throw with a click or E. Tin guards are 1 point, the quick little crowns are 2, and hitting a hen costs you 2. Get 15 points in 30 seconds.' },
+      intro: 'Turnips! For throwing! Aim with the mouse or {move}, throw with a click or {talk}. Tin guards are 1 point, the quick little crowns are 2, and hitting a hen costs you 2. Get 15 points in 30 seconds.' },
     { id: 'parcels', name: 'Parcel run', host: 'porter1', prop: 'parcels', at: [0.3, 0.5], skill: 'agility', call: ['PARCELS! SO MANY...', 'ANY SPARE PAWS?'],
-      intro: 'Three parcels, sir, and the labels got wet. I only remember what each one is like, not the name. Find the right beast and press E next to them. No rolling with a parcel, please: every tumble costs time.' },
+      intro: 'Three parcels, sir, and the labels got wet. I only remember what each one is like, not the name. Find the right beast and press {talk} next to them. No rolling with a parcel, please: every tumble costs time.' },
   ],
   [
     { id: 'bells', name: 'Chapel bells', host: 'bramble', prop: 'bellframe', at: [0.68, 0.56], skill: 'arcana', call: ['COME, RING A BELL', 'LISTEN...'],
-      intro: 'Four bells, friend: W, A, S and D. I play a tune, you ring it back. It grows by one each time. Get through four tunes. One wrong note I can forgive. Not two.' },
+      intro: 'Four bells, friend: {up}, {left}, {down} and {right}. I play a tune, you ring it back. It grows by one each time. Get through four tunes. One wrong note I can forgive. Not two.' },
     { id: 'duel', name: "Hopsworth's duel", host: 'hopsworth', prop: 'swordrack', at: [0.4, 0.5], skill: 'defense', call: ['FACE ME!', 'WHO DARES DUEL?'],
-      intro: 'En garde! Wooden swords, real honour. Watch my blade: W parries high, D parries middle, S parries low. Parry six of my strikes to win. Three hits and you yield. I do cheat a little: late in the bout I fake.' },
+      intro: 'En garde! Wooden swords, real honour. Watch my blade: {up} parries high, {right} parries middle, {down} parries low. Parry six of my strikes to win. Three hits and you yield. I do cheat a little: late in the bout I fake.' },
     { id: 'bulbs', name: "Moss's lost bulbs", host: 'moss', prop: 'barrow', at: [0.3, 0.38], skill: 'engineering', call: ['WHERE DID I BURY IT?', 'MY POOR BULBS'],
-      intro: 'I buried three prize tulip bulbs close by and forgot where. Press E to dig on soft ground (not on the paths). Your nose will tell you: freezing, cold, warm, hot. Find all three before dark.' },
+      intro: 'I buried three prize tulip bulbs close by and forgot where. Press {talk} to dig on soft ground (not on the paths). Your nose will tell you: freezing, cold, warm, hot. Find all three before dark.' },
   ],
   [
     { id: 'stew', name: "Porridge's stew", host: 'porridge', prop: 'stewpot', at: [0.7, 0.36], skill: 'arcana', call: ['HANDS IN THE KITCHEN!', 'CATCH THE TURNIPS!'],
-      intro: 'The larder shelf is coming down! Slide the pot with A and D (or the mouse) and catch 22 vegetables. Boots and bombs do NOT go in the stew. Three of those and it is ruined.' },
+      intro: 'The larder shelf is coming down! Slide the pot with {left} and {right} (or the mouse) and catch 22 vegetables. Boots and bombs do NOT go in the stew. Three of those and it is ruined.' },
     { id: 'drill', name: 'Parade drill', host: 'grey', prop: 'drum', at: [0.5, 0.4], skill: 'attack', call: ['DRILL SQUAD, FORM UP!', 'KEEP IN STEP!'],
-      intro: 'Time to drill the troops. Orders come down the four lanes: A, S, W, D. Press each one as it crosses the line. Hit seven in ten and they march like soldiers. Mashing keys counts against you.' },
+      intro: 'Time to drill the troops. Orders come down the four lanes: {left}, {down}, {up}, {right}. Press each one as it crosses the line. Hit seven in ten and they march like soldiers. Mashing keys counts against you.' },
     { id: 'torch', name: 'Torch run', host: 'lancelop', prop: 'torchstand', at: [0.35, 0.62], skill: 'agility', call: ['LIGHT THE FIRES!', 'RUN WITH ME!'],
       intro: 'Five cold braziers in this hall, one torch. Run past a brazier to light it, which feeds your torch too. The torch burns down fast, and a roll snuffs it out. If it dies, run back to any fire that is lit.' },
   ],
   [
     { id: 'rats', name: 'Rat derby', host: 'whisper', prop: 'derby', at: [0.64, 0.62], skill: 'stealth', call: ['PSST... RAT DERBY', 'PICK A RAT'],
-      intro: 'Psst. Four rats, one cheese. Pick yours with W and S, then E. When they run, press E while the marker is in the green to cheer it on. Cheer at a bad moment and it trips.' },
+      intro: 'Psst. Four rats, one cheese. Pick yours with {up} and {down}, then {talk}. When they run, press {talk} while the marker is in the green to cheer it on. Cheer at a bad moment and it trips.' },
     { id: 'dig', name: "Grub's crystal dig", host: 'grub', prop: 'minecart', at: [0.34, 0.56], skill: 'engineering', call: ['CRYSTALS DOWN HERE', 'GOT A SHOVEL?'],
-      intro: 'Three crystals in this wall, and five bad spots that fall on your head. Dig with WASD and E, or click. A number tells you how many of the squares touching it are bad. C or right click marks one. Your helmet takes one knock. Not two.' },
+      intro: 'Three crystals in this wall, and five bad spots that fall on your head. Dig with {move} and {talk}, or click. A number tells you how many of the squares touching it are bad. {dig} or right click marks one. Your helmet takes one knock. Not two.' },
     { id: 'bread', name: 'Supper for the cells', host: 'moth', prop: 'breadbasket', at: [0.44, 0.66], skill: 'stealth', call: ['THEY MISSED SUPPER', 'NOBODY SHOULD STARVE'],
       intro: 'The humans at three floor cells got no supper. They are prisoners, but nobody should starve. The wardens do not agree. Take these four loaves to the cells, and stay out of the lantern light: each time you are seen, they take a loaf.' },
   ],
@@ -83,7 +83,7 @@ export const KEEPSAKES = [
     { name: 'A page of the ballad', text: 'Verse one of the Siege of the Last Stronghold. Fiddlewhisk has been singing it wrong for years.' },
   ],
   [
-    { name: 'Tally marks', text: 'Scratched on a slate: 14,600 lines. Forty years. The last line is a little paw print.' },
+    { name: 'Tally marks', text: 'Scratched on a slate: 18,250 lines. Fifty years. The last line is a little paw print.' },
     { name: 'A wooden spoon', text: 'Worn down to a stub on one side. Just wide enough to dig a tunnel with.' },
     { name: "The King's letter", text: '"I built these cells because I was afraid. I am more afraid now." It was never sent.' },
   ],
@@ -465,7 +465,8 @@ export class Fun {
   tellBall(fast) {
     const b = this.ball, r = (v) => Math.round(v * 10) / 10;
     b.sent = 0.1;
-    this.tell('ball', { b: [r(b.x), r(b.y), r(b.vx), r(b.vy)] }, fast);
+    if (!fast && b.live) b.k = (b.k || 0) + 1; // a new kick
+    this.tell('ball', { b: [r(b.x), r(b.y), r(b.vx), r(b.vy), b.k || 0] }, fast);
   }
 
   // News from teammate q.
@@ -474,7 +475,9 @@ export class Fun {
     if (!c) return;
     if (m.t === 'ball') {
       if (!b || b.wait > 0.3 || !Array.isArray(m.b) || m.b.length < 4 || !m.b.slice(0, 4).every(Number.isFinite)) return;
-      if (b.owner === c.me && b.fresh > 0 && c.me < q.i) return; // both kicked at once: the lower number has it
+      const k = Number.isInteger(m.b[4]) ? m.b[4] : 0, had = b.k || 0;
+      if (k < had || (k === had && q.i > b.owner)) return; // older than the last kick, or both kicked at once: the lower number has it
+      b.k = k;
       const v = (n) => Math.max(-400, Math.min(400, n));
       Object.assign(b, this.onMap(m.b), { vx: v(m.b[2]), vy: v(m.b[3]), wait: 0, owner: q.i, live: false });
     } else if (m.t === 'goal') {
@@ -491,14 +494,14 @@ export class Fun {
   onMap([x, y]) { return { x: Math.max(0, Math.min(this.sb.cols * ST, x)), y: Math.max(0, Math.min(this.sb.rows * ST, y)) }; }
 
   // What a late joiner needs, and taking it in (no scrap for old finds).
-  state() { return { finds: [...this.log.finds], goals: this.log.goals, ball: this.ball ? [this.ball.x, this.ball.y] : null }; }
+  state() { return { finds: [...this.log.finds], goals: this.log.goals, ball: this.ball ? [this.ball.x, this.ball.y, this.ball.k || 0] : null }; }
 
   join(s) {
     if (!s || typeof s !== 'object') return;
     const L = this.log;
     if (Array.isArray(s.finds)) for (const k of this.keeps || []) if (s.finds.includes(k.i) && !L.finds.includes(k.i)) L.finds.push(k.i);
     if (Number.isInteger(s.goals) && s.goals > L.goals && s.goals < 1e5) L.goals = s.goals;
-    if (this.ball && Array.isArray(s.ball) && s.ball.length > 1 && s.ball.slice(0, 2).every(Number.isFinite)) Object.assign(this.ball, this.onMap(s.ball), { vx: 0, vy: 0, wait: 0 });
+    if (this.ball && Array.isArray(s.ball) && s.ball.length > 1 && s.ball.slice(0, 2).every(Number.isFinite)) Object.assign(this.ball, this.onMap(s.ball), { vx: 0, vy: 0, wait: 0, k: Number.isInteger(s.ball[2]) ? s.ball[2] : 0 });
   }
 
   resetBall() {
@@ -600,7 +603,7 @@ export class Fun {
       }
       if (this.guide) this.arrow(ctx, p.x + ox, p.y - 10 + oy, Math.atan2(this.guide.y - p.y, this.guide.x - p.x), '#8ad0ff');
       const s = g.dialog ? null : this.near();
-      if (s && !sb.nearDoor() && !sb.nearStation()) sb.bubble(ctx, s.board ? 'E: READ' : 'E: PLAY', p.x + ox, p.y + oy - 36 + Math.round(Math.sin(t * 5)), '#1a1220', '#8ad0ff');
+      if (s && !sb.nearDoor() && !sb.nearStation()) sb.bubble(ctx, s.board ? '{talk}: READ' : '{talk}: PLAY', p.x + ox, p.y + oy - 36 + Math.round(Math.sin(t * 5)), '#1a1220', '#8ad0ff');
       return;
     }
     a.draw(ctx, W, H, ox, oy);

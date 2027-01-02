@@ -11,6 +11,9 @@ import { TILE, CW, CH } from './levelgen.js';
 import { W as VIEW_W, HPX } from './game.js';
 import { toggleMute, isMuted, sfx, volume, setVolume } from './sfx.js';
 import { toggleMusic, musicOn } from './music.js';
+import { SCHEMES, LABELS, schemeId, setScheme, bind, keyName, keyText, usable } from './keys.js';
+import { grabKey, input } from './input.js';
+import { toggleStreams, streamsOn } from './coop.js';
 import { drawTabIcons } from './tabicons.js';
 import { drawSkillIcons, drawSupplyIcons } from './skillicons.js';
 import { SKILLS, XP_TABLE, MAX_LEVEL, PERK, levelFor } from './skills.js';
@@ -103,11 +106,14 @@ export class UI {
     for (const b of document.querySelectorAll('[data-tab]'))
       b.addEventListener('click', () => {
         this.tab = b.dataset.tab;
+        this.letGo();
+        this.confirmQuit = false;
         this.picked = -1;
         this.dirty = true;
         b.blur();
       });
     this.bodyEl.addEventListener('click', (e) => this.onPanelClick(e));
+    document.addEventListener('pointerdown', (e) => { if (this.binding && !this.bodyEl.contains(e.target)) this.letGo(); });
     // volume sliders: the panel isn't redrawn while one is held, and letting go
     // gives the arrow keys back to the game
     const slider = (e) => e.target.closest?.('[data-vol]');
@@ -126,7 +132,7 @@ export class UI {
       const info = this.bodyEl.querySelector('.inv-info');
       if (!info) return;
       this.packHover = el ? { t: el.dataset.t, d: el.dataset.d } : null;
-      info.innerHTML = this.packInfo();
+      info.innerHTML = keyText(this.packInfo());
     });
     this.setupTips();
     this.setupBrewDrag();
@@ -150,6 +156,7 @@ export class UI {
 
   // speaker: optional "Name: " shown first in the same gold as the welcome line
   log(text, color = '#e8e0d0', speaker = null) {
+    text = keyText(text);
     const div = document.createElement('div');
     if (speaker) {
       const who = document.createElement('span');
@@ -176,9 +183,9 @@ export class UI {
     this.logEl.hidden = true;
     const k = d.lock?.combo;
     const dials = k ? `<div class="lock">${k.guess.map((g, i) => `<div class="dial${i === k.sel ? ' sel' : ''}${k.mark[i] === true ? ' ok' : k.mark[i] === false ? ' bad' : ''}"><button data-lk="${i}" data-d="1" aria-label="Up">&#9650;</button><b>${g}</b><button data-lk="${i}" data-d="-1" aria-label="Down">&#9660;</button></div>`).join('')}</div>` : '';
-    el.innerHTML = `<img class="portrait${d.title ? '' : ' flip'}" src="${this.portraits[h.id]}" alt="">
+    el.innerHTML = keyText(`<img class="portrait${d.title ? '' : ' flip'}" src="${this.portraits[h.id]}" alt="">
       <div><p class="who">${esc(d.title || `${h.name} the ${h.kind}`)}</p><p>${esc(d.text)}</p>${dials ? '<div class="lockrow">' + dials : ''}
-      <ol>${d.options.map((o, i) => `<li><button data-opt="${i}" class="${i === d.sel ? 'on' : ''}">${esc(o.label)}</button></li>`).join('')}</ol>${dials ? '</div>' : ''}</div>`;
+      <ol>${d.options.map((o, i) => `<li><button data-opt="${i}" class="${i === d.sel ? 'on' : ''}">${esc(o.label)}</button></li>`).join('')}</ol>${dials ? '</div>' : ''}</div>`);
   }
 
   onPanelClick(e) {
@@ -196,9 +203,14 @@ export class UI {
     if (act === 'util' && g.run?.utility?.[i] > 0) { g.run.util = i; g.changed(); }
     if (act === 'mute') toggleMute();
     if (act === 'music') toggleMusic();
+    if (act === 'streams') toggleStreams();
+    if (act === 'scheme') { setScheme(i); input.clear(); }
+    this.binding = act === 'bind' && i !== this.binding ? i : null; // any other click lets go
+    this.bindNote = '';
+    grabKey(this.binding && ((code) => this.bindTo(code)));
     if (act === 'credits' && g.state === 'title') g.rollCredits();
     if (act === 'coop' && g.state === 'title') g.openCoop();
-    if (act === 'display' || act === 'options' || act === 'times') this.optView = act === 'options' ? null : act;
+    if (act === 'display' || act === 'options' || act === 'times' || act === 'controls') this.optView = act === 'options' ? null : act;
     if (act === 'exitlevel') g.askExitLevel();
     if (act === 'devjump') g.devJumpMenu();
     if (act === 'utilnext') g.nextUtility();
@@ -253,19 +265,21 @@ export class UI {
 
   // Drag a brew (Kris): onto another brew slot to swap them, onto the game
   // screen to throw it away. A plain click still drinks it.
+  // (and guns: onto the game screen to drop them, see src/drops.js)
   setupBrewDrag() {
     const g = this.g;
-    this.bodyEl.addEventListener('dragstart', (e) => { if (e.target.closest?.('.inv-s.brew')) e.preventDefault(); }); // no native image drag
+    this.bodyEl.addEventListener('dragstart', (e) => { if (e.target.closest?.('.inv-s.brew, .inv-s[data-gun]')) e.preventDefault(); }); // no native image drag
     this.bodyEl.addEventListener('pointerdown', (e) => {
-      const src = e.target.closest('.inv-s.brew');
+      const src = e.target.closest('.inv-s.brew, .inv-s[data-gun]');
       if (!src || e.button !== 0) return;
-      this.drag = { i: +src.dataset.slot, x: e.clientX, y: e.clientY, on: false, img: src.querySelector('img')?.src };
+      this.drag = { gun: src.dataset.gun, i: +src.dataset.slot, x: e.clientX, y: e.clientY, on: false, img: src.querySelector('img')?.src };
     });
     document.addEventListener('pointermove', (e) => {
       const d = this.drag;
       if (!d) return;
       if (!d.on && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) {
         d.on = true;
+        g.dragGun = d.gun || null;
         this.tipEl.hidden = true;
         d.ghost = document.createElement('div');
         d.ghost.className = 'drag-ghost';
@@ -277,22 +291,23 @@ export class UI {
       d.ghost.style.left = `${e.clientX - 14}px`;
       d.ghost.style.top = `${e.clientY - 14}px`;
       const over = document.elementFromPoint(e.clientX, e.clientY);
-      const slot = over?.closest('[data-slot]'), screen = over?.closest('#play');
+      const slot = d.gun ? null : over?.closest('[data-slot]'), screen = over?.closest('#play');
       for (const el of this.bodyEl.querySelectorAll('[data-slot]')) el.classList.toggle('drop', el === slot && +el.dataset.slot !== d.i);
-      d.ghost.classList.toggle('bin', !!screen);
-      d.ghost.querySelector('span').textContent = screen ? 'Throw away' : '';
+      d.ghost.classList.toggle('bin', !!screen && !d.gun);
+      d.ghost.querySelector('span').textContent = screen ? d.gun ? '' : 'Throw away' : '';
     });
     document.addEventListener('pointerup', (e) => {
       const d = this.drag;
       this.drag = null;
       if (!d?.on) return;
       d.ghost.remove();
+      g.dragGun = null;
       document.body.classList.remove('dragging');
       this.eatClick = true; // the click that follows a drag doesn't drink the brew
       setTimeout(() => { this.eatClick = false; }, 0);
       const over = document.elementFromPoint(e.clientX, e.clientY);
       const slot = over?.closest('[data-slot]');
-      if (slot) g.swapBrews(d.i, +slot.dataset.slot);
+      if (d.gun) { if (over?.closest('#play')) g.drops.drop(d.gun); } else if (slot) g.swapBrews(d.i, +slot.dataset.slot);
       else if (over?.closest('#play')) g.discardBrew(d.i);
       this.dirty = true;
     });
@@ -316,8 +331,8 @@ export class UI {
     if (this.tipEl) this.tipEl.hidden = true; // what it pointed at is about to be replaced
     for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === this.tab);
     // on the animal picker the panel explains the highlighted animal (Options still works)
-    this.bodyEl.innerHTML = (g.state === 'select' || (g.state === 'coop' && g.coop?.lobby)) && this.tab !== 'settings' ? this.animalGuide() : this[this.tab]();
-    this.statusEl.innerHTML = this.status();
+    this.bodyEl.innerHTML = keyText((g.state === 'select' || (g.state === 'coop' && (g.coop?.lobby || g.coop?.screen === 'pick'))) && this.tab !== 'settings' ? this.animalGuide() : this[this.tab]());
+    this.statusEl.innerHTML = keyText(this.status());
   }
 
   // What the highlighted animal on the picker is like to play.
@@ -331,7 +346,7 @@ export class UI {
       <p class="label">Weak at</p>${list(gd.weak, 'weak')}
       <p class="small muted">${esc(gd.tip)}</p>
       <p class="label">Starting skills</p><table class="keys">${stats}</table>
-      <p class="small muted">A/D to look at another animal. Double-tap S to try it in a practice room. W plays the daily dungeon.</p>`;
+      <p class="small muted">{left}/{right} to look at another animal. Double-tap {down} to try it in a practice room. {up} plays the daily dungeon.</p>`;
   }
 
   // Compact spec card for a gun.
@@ -357,31 +372,31 @@ export class UI {
     const fire = (w) => (w.fire === 'burst' ? 'semi/burst' : w.fire === 'auto' ? 'full-auto' : 'semi-auto');
     const guns = run.slots.map((id, i) => {
       const gun = GUN[id], cls = SLOT_CLASSES[i];
-      if (!gun) return `<span class="inv-s empty" ${attr(`${SLOT_LABELS[cls]} slot`, 'Nothing found for it yet.')}><small>${i + 5}</small></span>`;
+      if (!gun) return `<span class="inv-s empty" ${attr(`${SLOT_LABELS[cls]} slot`, 'Nothing found for it yet.')}><small>{gun${i + 5}}</small></span>`;
       const st = run.guns[id];
       const mods = [st.ext && 'extended mag', st.scope && 'scope', st.grip && 'grip'].filter(Boolean);
       const count = Object.keys(run.guns).filter((k) => slotOf(k) === i).length;
       const d = `${SLOT_LABELS[cls]} · ${fire(gun)} · damage ${gun.dmg}${gun.pellets ? ` x${gun.pellets}` : ''} · ${dps(gun)}/s · mag ${st.mag}/${magSize(run, id)} · ammo ${run.infinite?.[id] ? 'unlimited' : `${run.ammo[id] || 0}/${maxAmmo(id)}`}${mods.length ? ` · ${mods.join(', ')}` : ''}${count > 1 ? `. Click to choose from your ${count}.` : '.'}`;
-      return `<button class="inv-s${id === run.gun ? ' on' : ''}" data-act="equip" data-i="${i}" style="--c:${gun.color}" ${attr(gun.name, d)}><img class="gun" src="${this.gunUrls[id]}" alt=""><small>${i + 5}</small>${count > 1 ? `<b>${count}</b>` : mods.length ? '<b>+</b>' : ''}</button>`;
+      return `<button class="inv-s${id === run.gun ? ' on' : ''}" data-act="equip" data-gun="${id}" data-i="${i}" style="--c:${gun.color}" ${attr(gun.name, d)}><img class="gun" src="${this.gunUrls[id]}" alt=""><small>{gun${i + 5}}</small>${count > 1 ? `<b>${count}</b>` : mods.length ? '<b>+</b>' : ''}</button>`;
     }).join('');
     const arc = (run.arcana || []).map((a, i) => {
       const r = a && RECIPE[a.id];
       return r
-        ? `<button class="inv-s brew" data-act="arc" data-i="${i}" data-slot="${i}" style="--c:${r.color}" ${attr(r.name, `${r.text}. Press ${i + 1} or click to use. ${a.n} left. Drag it to another slot to swap, or onto the game screen to throw it away.`)}><img src="${this.brewUrls[r.id]}" alt=""><small>${i + 1}</small><b>${a.n}</b></button>`
-        : `<span class="inv-s empty" data-slot="${i}" ${attr('Empty brew slot', 'Potions and food you brew go here. Drag a brew here to move it.')}><small>${i + 1}</small></span>`;
+        ? `<button class="inv-s brew" data-act="arc" data-i="${i}" data-slot="${i}" style="--c:${r.color}" ${attr(r.name, `${r.text}. Press {gun${i + 1}} or click to use. ${a.n} left. Drag it to another slot to swap, or onto the game screen to throw it away.`)}><img src="${this.brewUrls[r.id]}" alt=""><small>{gun${i + 1}}</small><b>${a.n}</b></button>`
+        : `<span class="inv-s empty" data-slot="${i}" ${attr('Empty brew slot', 'Potions and food you brew go here. Drag a brew here to move it.')}><small>{gun${i + 1}}</small></span>`;
     }).join('');
     const cur = GUN[run.gun], cst = run.guns[run.gun];
     const cells = [
       { img: this.supplyUrls.scrap, n: run.scrap, c: '#c9ced8', t: `Scrap ${run.scrap}`, d: 'What everything costs: the shop, hostage trades and ransoms, and the workbench in camp.' },
-      { img: this.supplyUrls.dirt, n: `${run.dirt}`, t: `Dirt pouch ${run.dirt}/${g.dirtMax}`, d: 'Right click places a block next to you; hold F and right click to place it farther away. Dig dirt to fill it.' },
-      { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press X to load one: your next shot goes through dirt and clay.', dim: !run.fmj },
+      { img: this.supplyUrls.dirt, n: `${run.dirt}`, t: `Dirt pouch ${run.dirt}/${g.dirtMax}`, d: 'Right click places a block next to you; hold {far} and right click to place it farther away. Dig dirt to fill it.' },
+      { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press {fmj} to load one: your next shot goes through dirt and clay.', dim: !run.fmj },
       ...UTIL_IDS.map((id) => ({ img: this.utilUrls[id], n: run.utility?.[id] || 0, act: 'util', i: id, on: id === run.util && run.utility?.[id] > 0, dim: !run.utility?.[id], c: UTILITY[id].color,
-        t: UTILITY[id].name, d: `E throws, T switches.${id === run.util ? ' Ready to throw.' : run.utility?.[id] ? ' Click to get it ready.' : ' None left.'}` })),
+        t: UTILITY[id].name, d: `{talk} throws, {utilNext} switches.${id === run.util ? ' Ready to throw.' : run.utility?.[id] ? ' Click to get it ready.' : ' None left.'}` })),
       ...(run.blueprints || []).map((id) => ({ img: this.supplyUrls.blueprint, t: `${GUN[id].name} blueprint`, d: 'Build it at the workbench in the sandbox camp (Engineering).' })),
       ...(run.spareArmor || []).map((a, k) => ({ img: this.armorUrls[a.set + a.slot], act: 'wear', i: k, c: SETS[a.set].color, t: pieceName(a.set, a.slot), d: `Spare ${SETS[a.set].name} armour. Click to wear it.` })),
       ...INGREDIENTS.filter((ig) => run.ingr?.[ig.id]).map((ig) => {
         const uses = RECIPES.filter((r) => r.needs[ig.id]).map((r) => r.name);
-        return { img: this.ingrUrls[ig.id], n: run.ingr[ig.id], t: ig.name, d: `Arcana ingredient${ig.rare ? ' (rare)' : ''}.${uses.length ? ` Used in: ${uses.join(', ')}.` : ''} Brew with Z, or at the cauldron in camp.` };
+        return { img: this.ingrUrls[ig.id], n: run.ingr[ig.id], t: ig.name, d: `Arcana ingredient${ig.rare ? ' (rare)' : ''}.${uses.length ? ` Used in: ${uses.join(', ')}.` : ''} Brew with {brew}, or at the cauldron in camp.` };
       }),
       ...(run.items || []).map((id) => ITEM[id]).filter(Boolean).map((it) => ({ img: this.itemUrls[it.id], c: it.color, t: it.name, d: `${it.text}. Golden chest item: lasts the whole run.` })),
     ];
@@ -392,9 +407,9 @@ export class UI {
       const tag = c.act ? 'button' : 'span', act = c.act ? ` data-act="${c.act}" data-i="${c.i}"` : '';
       return `<${tag} class="inv-i${c.on ? ' on' : ''}${c.dim ? ' dim' : ''}"${act} style="--c:${c.c || 'var(--edge)'}" ${attr(c.t, c.d)}><img src="${c.img}" alt="">${c.n !== undefined && c.n !== '' ? `<b>${c.n}</b>` : ''}</${tag}>`;
     }).join('');
-    return `<p class="kh">Guns <span>5-8 · scroll to switch</span></p><div class="inv-bar guns">${guns}</div>
+    return `<p class="kh">Guns <span>{guns} · scroll to switch · drag to drop</span></p><div class="inv-bar guns">${guns}</div>
       <p class="inv-now"><b style="color:${cur.color}">${esc(cur.name)}</b><span>${cst.mag}/${magSize(run, cur.id)} · ${run.infinite?.[cur.id] ? '∞' : `${run.ammo[cur.id] || 0} left`}</span></p>
-      <p class="kh">Brews <span>1-4 to use <button data-act="brew" title="Brew potions and food (Z)">Brew (Z)</button></span></p><div class="inv-bar">${arc}</div>
+      <p class="kh">Brews <span>{brews} to use <button data-act="brew" title="Brew potions and food ({brew})">Brew ({brew})</button></span></p><div class="inv-bar">${arc}</div>
       <p class="kh">Inventory <span>${n} thing${n === 1 ? '' : 's'}</span></p><div class="inv-grid kbox">${grid}</div>
       <div class="inv-info kbox">${this.packInfo()}</div>${run.dev ? this.devGivePicker() : ''}`;
   }
@@ -445,7 +460,7 @@ export class UI {
     // utility: the grenade type ready to throw (G); click to switch type (T)
     const ut = run.util && run.utility?.[run.util] > 0 ? run.util : null;
     const spareSlot = ut
-      ? `<button class="slot uslot" style="grid-area:tbd;--c:${UTILITY[ut].color}" title="${UTILITY[ut].name} x${run.utility[ut]} (E throws, click or T to switch)" data-act="${dev ? 'devpick' : 'utilnext'}" data-i="util"><img src="${this.utilUrls[ut]}" alt=""><small>Utility</small><b class="cnt">${run.utility[ut]}</b></button>`
+      ? `<button class="slot uslot" style="grid-area:tbd;--c:${UTILITY[ut].color}" title="${UTILITY[ut].name} x${run.utility[ut]} ({talk} throws, click or {utilNext} to switch)" data-act="${dev ? 'devpick' : 'utilnext'}" data-i="util"><img src="${this.utilUrls[ut]}" alt=""><small>Utility</small><b class="cnt">${run.utility[ut]}</b></button>`
       : `<${tag} class="slot empty" style="grid-area:tbd" title="Utility: grenades you find go here"${pick('util')}><small>Utility</small></${tag}>`;
     // Kris's pick: damage meters, a tracker per armour set (click a set you hold
     // all four pieces of to wear it), what the next full set gives, spare armour
@@ -526,10 +541,38 @@ export class UI {
       <p class="label">Your band</p><ul class="band">${band}</ul>`;
   }
 
+  // Options > Controls (Kris): pick a scheme, or click an action and press the key you want.
+  controls() {
+    const cur = schemeId(), rows = Object.entries(LABELS);
+    const list = Object.entries(SCHEMES).map(([id, s]) => `<button data-act="scheme" data-i="${id}" class="${id === cur ? 'on' : ''}"><span>${s.name}${id === cur ? ' ✓' : ''}<small>${s.note}</small></span></button>`).join('');
+    const keys = rows.map(([a, label]) => `<tr><td>${label}</td><td><button data-act="bind" data-i="${a}" class="kb${a === this.binding ? ' on' : ''}">${a === this.binding ? 'Press a key' : esc(keyName(a))}</button></td></tr>`).join('');
+    return `<div class="row tight"><button data-act="options">← Back</button></div>
+      <p class="label">Controls</p><div class="looks">${list}</div>
+      <p class="label">${cur === 'custom' ? 'Your own keys' : 'Change a key'}</p>
+      <p class="muted small" aria-live="polite">${esc(this.bindNote || 'Click a key, then press the new one. Esc cancels. If it is taken, the two trade places.')}</p>
+      ${cur === 'custom' ? '<div class="row tight"><button data-act="scheme" data-i="classic">Reset to Classic</button></div>' : ''}
+      <table class="keys binds">${keys}</table>
+      <p class="muted small">Always the same: mouse to aim and shoot, right click to place dirt, wheel to switch guns. In menus Enter picks, Esc goes back and the arrows move.</p>`;
+  }
+
+  // The key that came after a click on an action.
+  bindTo(code) {
+    const a = this.binding;
+    this.dirty = true;
+    if (code !== 'Escape' && !usable(code)) { this.bindNote = 'That key is needed elsewhere. Try another one.'; return; }
+    this.binding = null;
+    grabKey(null);
+    if (code === 'Escape') { this.bindNote = ''; return; }
+    const other = bind(a, code);
+    input.clear();
+    this.bindNote = `${LABELS[a]} is now ${keyName(a)}.${other && LABELS[other] ? ` ${LABELS[other]} is now ${keyName(other)}.` : ''}`;
+    sfx('pickup');
+  }
+
   settings() {
     const keys = [
-      ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Use potion · switch gun', '1-4 · 5-8 or wheel'], ['Brew', 'Z'], ['Reload · Semi/burst', 'R · V'],
-      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Throw · switch grenade', 'E · T'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk to a hostage · hack a turret', 'E'], ['Call a freed prisoner', 'H'], ['Map · Pause · Mute', 'M · P · N'],
+      ['Move · Jump', '{left} {right} · {up}'], ['Aim and shoot', 'Mouse or {aim}'], ['Use potion · switch gun', '{brews} · {guns} or wheel'], ['Brew', '{brew}'], ['Reload · Semi/burst', '{reload} · {mode}'],
+      ['Climb ladder', '{up} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', 'Right click (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
     ];
     if (this.optView === 'times') {
       const b = best(), tm = (r) => (r ? `<b>${Math.floor(r.t / 60)}:${String(Math.floor(r.t % 60)).padStart(2, '0')}</b><br><span class="small muted">${esc(r.a)}</span>` : '<span class="muted">-</span>');
@@ -538,9 +581,10 @@ export class UI {
       return `<div class="row tight"><button data-act="options">← Back</button></div>
         <p class="label">Fastest dungeon clears</p><table class="keys"><tr><td></td><td>1</td><td>2</td><td>Gate + boss</td></tr>${rows}</table>
         <p class="label">Whole game, time in dungeons</p><p>${tm(b.run?.full)}</p>
-        <p class="label">Daily dungeon</p>${days ? `<table class="keys">${days}</table>` : '<p class="muted small">Press W on the animal picker to play today\'s.</p>'}
+        <p class="label">Daily dungeon</p>${days ? `<table class="keys">${days}</table>` : '<p class="muted small">Press {up} on the animal picker to play today\'s.</p>'}
         <p class="muted small">Times are kept in this browser.</p>`;
     }
+    if (this.optView === 'controls') return this.controls();
     if (this.optView === 'display') {
       const cur = document.documentElement.dataset.look || 'gray';
       const looks = Object.entries(LOOKS).map(([id, l]) => `<button data-act="look" data-i="${id}" class="${id === cur ? 'on' : ''}"><span class="swatch" style="background:${l.swatch}"></span>${l.name}${id === cur ? ' ✓' : ''}</button>`).join('');
@@ -548,21 +592,24 @@ export class UI {
         <p class="label">Appearance</p><p class="muted small">Colours of the panels around the game screen.</p>
         <div class="looks">${looks}</div>`;
     }
-    const jump = this.g.run?.dev && (this.g.state === 'play' || this.g.state === 'map') ? '<button data-act="devjump">Dev: jump (J)</button>' : '';
+    const jump = this.g.run?.dev && (this.g.state === 'play' || this.g.state === 'map') ? '<button data-act="devjump">Dev: jump ({devjump})</button>' : '';
     const exit = (this.g.state === 'play' && this.g.run?.inLevel) || this.g.coop?.hub.here ? `<button data-act="exitlevel">${this.g.coop ? 'Leave the room' : 'Exit level'}</button>` : '';
     const top = exit || jump ? `<div class="row tight">${exit}${jump}</div>` : '';
     const vols = `<div class="vols">${[['master', 'Master'], ['music', 'Music'], ['sfx', 'Game sounds']].map(([k, n]) => { const v = Math.round(volume(k) * 100); return `<label><span>${n}</span><input type="range" min="0" max="100" step="5" value="${v}" data-vol="${k}"><output>${v}%</output></label>`; }).join('')}</div>`;
-    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div>${vols}<div class="row tight"><button data-act="display">Display</button><button data-act="times">Best times</button>${this.g.state === 'title' ? '<button data-act="coop">Play together</button><button data-act="credits">Credits</button>' : `<button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button>`}</div>
+    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div>${vols}<div class="row tight"><button data-act="controls">Controls</button><button data-act="display">Display</button><button data-act="times">Best times</button>${this.g.state === 'title' ? '<button data-act="coop">Play together</button><button data-act="credits">Credits</button>' : `<button data-act="quit">${this.confirmQuit ? (this.g.run ? 'Lose this run? Click again' : 'Click again to quit') : 'Quit to title'}</button>`}</div><div class="row tight"><button data-act="streams">Co-op light streams: ${streamsOn() ? 'on' : 'off'}</button></div>
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }
+
+  // Stop waiting for a key in Options > Controls.
+  letGo() { this.binding = null; grabKey(null); this.dirty = true; }
 
   status() {
     const g = this.g, run = g.run;
     if (!run || g.state === 'title' || g.state === 'select' || g.state === 'coop') return '<p class="muted wide">Choose an animal to begin.</p>';
     // the gun in your hands (Kris): what it really does with your bonuses
     const w = GUN[run.gun], st = g.gunStats();
-    const fire = w.fire === 'burst' ? (run.fireMode === 'burst' ? 'burst' : 'semi') + ' (V)' : w.fire === 'auto' ? 'full-auto' : 'semi-auto';
+    const fire = w.fire === 'burst' ? (run.fireMode === 'burst' ? 'burst' : 'semi') + ' ({mode})' : w.fire === 'auto' ? 'full-auto' : 'semi-auto';
     const n1 = (v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1).replace(/\.0$/, ''));
     const bonus = Math.round((st.mul - 1) * 100);
     const row = (k, v, t = '') => `<span class="gk"${t ? ` title="${esc(t)}"` : ''}>${k}</span><span class="gv">${v}</span>`;

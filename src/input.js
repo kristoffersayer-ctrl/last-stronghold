@@ -1,16 +1,13 @@
 // Keyboard and mouse state with "just pressed" tracking, plus on-screen touch buttons.
-// WASD moves (W jumps), Space dodges, the arrow keys aim and shoot, and the mouse aims (hold the button to shoot).
-// 1-4 use Arcana slots, 5-8 or the mouse wheel switch gun slots (pistol, SMG, assault, heavy), Z brews, R reloads, V toggles semi/burst.
-const MAP = {
-  KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down',
-  ArrowLeft: 'aimLeft', ArrowRight: 'aimRight', ArrowUp: 'aimUp', ArrowDown: 'aimDown',
-  KeyE: 'talk',
-  Space: 'dodge', ShiftLeft: 'far', ShiftRight: 'far', KeyF: 'far', // F too: Firefox always opens its menu on Shift + right click
-  KeyC: 'dig', KeyQ: 'dig',
-  KeyR: 'reload', KeyV: 'mode', KeyB: 'place', KeyX: 'fmj', KeyI: 'god', KeyG: 'throw', KeyT: 'utilNext',
-  Digit1: 'gun1', Digit2: 'gun2', Digit3: 'gun3', Digit4: 'gun4', Digit5: 'gun5', Digit6: 'gun6', Digit7: 'gun7', Digit8: 'gun8',
-  Enter: 'ok', Escape: 'back', KeyP: 'pause', KeyN: 'mute', KeyM: 'mapview', Tab: 'mapview', KeyK: 'sandbox', KeyJ: 'devjump', KeyZ: 'brew', KeyH: 'help',
-};
+// Which key does what is the player's choice: src/keys.js. The mouse aims (hold the button to shoot) and its wheel switches guns.
+import { actionOf, learn } from './keys.js';
+
+// these do the same in every scheme, so you can always get through a menu
+const FIXED = { Enter: 'ok', Escape: 'back' };
+const MENU = { ArrowLeft: 'menuLeft', ArrowRight: 'menuRight', ArrowUp: 'menuUp', ArrowDown: 'menuDown' };
+let grab = null, caught = null; // caught: the key you just chose, ignored until you let go of it
+// Options > Controls: the next key goes to fn (its code) and not to the game. null: stop listening.
+export const grabKey = (fn) => { grab = fn; };
 
 const held = new Set();
 const pressed = new Set();
@@ -21,12 +18,15 @@ export const input = {
   muted: false, // co-op: the world keeps running while you're in a menu, without your keys
   down: (a) => !input.muted && held.has(a),
   hit: (a) => !input.muted && pressed.has(a),
-  confirm: () => pressed.has('ok') || pressed.has('jump') || pressed.has('dodge') || pressed.has('talk') || pressed.has('click'),
-  // menu navigation accepts WASD or arrows
-  navLeft: () => pressed.has('left') || pressed.has('aimLeft'),
-  navRight: () => pressed.has('right') || pressed.has('aimRight'),
-  navUp: () => pressed.has('up') || pressed.has('aimUp'),
-  navDown: () => pressed.has('down') || pressed.has('aimDown'),
+  // (an arrow you gave another job still only moves through a menu)
+  confirm: () => pressed.has('ok') || pressed.has('jump') || pressed.has('click') || (!Object.values(MENU).some((a) => pressed.has(a)) && (pressed.has('dodge') || pressed.has('talk'))),
+  go: () => pressed.has('ok') || (pressed.has('dodge') && !Object.values(MENU).some((a) => pressed.has(a))),
+  // menu navigation accepts your moving keys, your shooting keys and always the arrows
+  navLeft: () => pressed.has('left') || pressed.has('aimLeft') || pressed.has('menuLeft'),
+  navRight: () => pressed.has('right') || pressed.has('aimRight') || pressed.has('menuRight'),
+  navUp: () => pressed.has('up') || pressed.has('aimUp') || pressed.has('menuUp'),
+  navDown: () => pressed.has('down') || pressed.has('aimDown') || pressed.has('menuDown'),
+  clear() { held.clear(); pressed.clear(); }, // other keys now: let go of the old ones
   endFrame: () => pressed.clear(),
   press(a) {
     if (!held.has(a)) pressed.add(a);
@@ -36,17 +36,28 @@ export const input = {
 };
 
 addEventListener('keydown', (e) => {
-  const a = MAP[e.code];
-  if (!a) return;
+  if (grab) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) { learn(e.code, e.key); caught = e.code; grab(e.code); }
+    return;
+  }
+  if (e.code === caught) { if (e.repeat) return e.preventDefault(); caught = null; }
+  const a = FIXED[e.code] || actionOf(e.code), menu = MENU[e.code];
+  if (!a && !menu) return;
   if (e.target.type === 'range' && e.code.startsWith('Arrow')) return; // moving a volume slider
   // Leave browser shortcuts alone (Ctrl+Shift+R, Ctrl+R, Ctrl+W, Alt+Left...).
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault();
-  input.press(a);
+  learn(e.code, e.key);
+  if (menu) input.press(menu);
+  if (a) input.press(a);
 });
 addEventListener('keyup', (e) => {
-  const a = MAP[e.code];
+  const a = FIXED[e.code] || actionOf(e.code);
   if (a) input.release(a);
+  if (MENU[e.code]) input.release(MENU[e.code]);
 });
 addEventListener('blur', () => {
   held.clear();
