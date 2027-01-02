@@ -15,7 +15,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const shuffle = (list) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const act = () => input.hit('talk') || input.hit('dodge') || input.hit('ok');
+const act = () => input.hit('talk') || input.hitBar() || input.hit('ok');
 const held = (d, aim) => input.down(d) || input.down(aim);
 const axisX = () => (held('right', 'aimRight') ? 1 : 0) - (held('left', 'aimLeft') ? 1 : 0);
 const axisY = () => (held('down', 'aimDown') ? 1 : 0) - (held('up', 'aimUp') ? 1 : 0);
@@ -96,7 +96,7 @@ class Fishing extends Mini {
       } else if (this.wait <= 0) { this.st = 'idle'; this.pop('IT GOT AWAY', this.water[0], this.water[1] - 16, DIM); }
     } else if (s === 'reel') {
       // f: the fish on the bar, z: the middle of your green zone (0 bottom, 1 top)
-      const up = input.down('talk') || input.down('dodge') || input.down('ok');
+      const up = input.down('talk') || input.downBar() || input.down('ok');
       this.zv = clamp(this.zv + (up ? 2.6 : -2.6) * dt, -1.1, 1.1);
       this.z += this.zv * dt;
       if (this.z < 0.15) { this.z = 0.15; this.zv = Math.max(0, -this.zv * 0.3); }

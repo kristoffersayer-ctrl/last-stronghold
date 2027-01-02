@@ -25,6 +25,7 @@ import { drawBack, drawFront, drawLight } from './gfx/side.js';
 import { drawBullet, eject, updateCases, drawCases, backBlast, exhaust, updatePuffs, drawPuffs } from './gfx/bullets.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
+import { split } from './keys.js';
 import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
 import { music } from './music.js';
 import { Credits } from './credits.js';
@@ -687,7 +688,7 @@ export class Game {
     else if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
     else if (lvl.boss) this.log(run.phase === PHASE_COUNT ? 'The deepest cell. The Human King has fled down here to make his last stand. Bring him down!' : `Boss fight: ${ENEMIES[bossType].name} blocks the way to the next phase. Bring them down!`, '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
-    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: {move} to move, {aim} or the mouse to aim and shoot. {up} jumps, {down} ducks, {dodge} dodges, {dig} digs dirt (or double-tap and hold {left}, {right}, {up} or {down} to dig that way; double {down} also drops through ledges), {talk} talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold {far} and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
+    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: {move} to move, {aim} or the mouse to aim and shoot. {jump} jumps, {down} ducks, {dodge} dodges, {dig} digs dirt (or double-tap and hold {left}, {right}, {up} or {down} to dig that way; double {down} also drops through ledges), {talk} talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold {far} and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -942,11 +943,11 @@ export class Game {
         // map view: the game is paused and the mouse scrubs the camera over the level
         if (input.hit('mapview') && !this.dialog) this.toggleMapView();
         if (this.mapView) {
-          if (input.hit('pause') || input.hit('back') || input.hit('dodge')) this.toggleMapView();
+          if (input.hit('pause') || input.hit('back') || input.hitBar()) this.toggleMapView();
           else this.updateMapView(dt);
           break;
         }
-        if (this.paused && input.hit('dodge')) { this.paused = false; break; } // Space resumes (without rolling)
+        if (this.paused && input.hitBar()) { this.paused = false; break; } // Space resumes (without rolling)
         if (this.run.dev && !this.paused && !this.dialog) {
           // dev runs: P flies through inner walls, I toggles invincibility (Esc still pauses)
           if (input.hit('pause')) this.devToggle('noclip');
@@ -1010,7 +1011,7 @@ export class Game {
     const p = this.player;
     this.levelTime = (this.levelTime || 0) + dt; // only runs while you play: pauses, menus and dialogs stop it
     const dir = (input.down('right') ? 1 : 0) - (input.down('left') ? 1 : 0);
-    const upHeld = input.down('up'), downHeld = input.down('down');
+    const upHeld = input.down('up') || input.down('leap'), downHeld = input.down('down');
     const vy0 = p.vy, wasGround = p.onGround;
     const stunned = p.stun > 0;
     if (stunned) {
@@ -1448,8 +1449,9 @@ export class Game {
     }
     // with diggable ground overhead, a double-tapped W digs instead of jumping again
     const digUp = p.dbl.up && !!this.digTime(this.tile(ptx, Math.floor((p.y + p.h - PH - 4) / TILE)));
-    const jumpHit = !digUp && (input.hit('jump') || (input.hit('up') && !onLadder && !p.climb));
-    const jumpHeld = !digUp && (input.down('jump') || (input.down('up') && !p.climb));
+    const jumpKey = split() ? 'leap' : 'up', leaping = input.down(jumpKey); // with a jump key of its own, W only climbs
+    const jumpHit = (!digUp || split()) && (input.hit('jump') || (input.hit(jumpKey) && !onLadder && !p.climb));
+    const jumpHeld = (!digUp || split()) && (input.down('jump') || (leaping && !p.climb));
     p.drop = p.onGround && p.dbl.down && this.oneWay(ptx, footTy) && !ladderBelow;
 
     // Space dodge-rolls: a quick burst you can't be hurt during (the fox rolls farther)
@@ -1522,7 +1524,7 @@ export class Game {
         p.vy = -190;
         p.vx = offSide * 90;
         p.ladderCd = 0.3;
-        if (upHeld) autoJump();
+        if (leaping) autoJump();
         else sfx('jump');
       } else if (hop || !stillOn) {
         p.climb = false;
@@ -1531,8 +1533,7 @@ export class Game {
           // off the top: stand on the top rung for a moment, then spring up
           const ft = Math.floor((p.y + p.h - 1) / TILE);
           if (this.tile(ptx, ft) === T.LADDER && this.tile(ptx, ft - 1) !== T.LADDER) p.y = ft * TILE - p.h;
-          p.ladderCd = 0.3;
-          autoJump();
+          if (leaping) { p.ladderCd = 0.3; autoJump(); } else p.vy = 0; // (W alone: just stand there)
         }
       }
       if (p.climb) {

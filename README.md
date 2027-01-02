@@ -17,7 +17,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 | Action | Keys |
 | --- | --- |
 | Move | A / D |
-| Jump | W |
+| Jump | W. With *Space to jump* (Options > Controls, or give Jump the Space key), Space jumps and climbs, W only climbs and Q rolls |
 | Aim and shoot | Arrow keys (8 directions, hold to fire), or the mouse (gun follows the cursor, hold the button to fire) |
 | Use a potion or food · switch gun | 1 to 4 · 5 to 8, or the mouse wheel for guns |
 | Reload | R (also reloads by itself when the magazine runs dry) |

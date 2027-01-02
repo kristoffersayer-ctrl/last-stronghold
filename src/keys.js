@@ -23,10 +23,14 @@ const ACTIONS = {
 export const EXTRA = { ShiftLeft: 'far', ShiftRight: 'far', KeyQ: 'dig', Tab: 'mapview' };
 
 export const ACTION_IDS = Object.keys(ACTIONS);
+// A jump key of its own (Kris): 'leap' jumps and climbs, and then 'up' (W) still climbs
+// and walks up but doesn't jump. Without one, 'up' does it all.
+const LEAP = 'Jump, climb up';
 export const LABELS = Object.fromEntries(ACTION_IDS.filter((a) => ACTIONS[a][1]).map((a) => [a, ACTIONS[a][1]]));
 const classic = Object.fromEntries(ACTION_IDS.map((a) => [a, ACTIONS[a][0]]));
 export const SCHEMES = {
   classic: { name: 'Classic', note: 'WASD moves, mouse or arrows shoot', keys: classic },
+  space: { name: 'Space to jump', note: 'Space jumps and climbs, W only climbs, Q rolls', keys: { ...classic, leap: 'Space', dodge: 'KeyQ' } },
   // the arrows and WASD trade places, the rest sits on the right of the keyboard
   arrows: { name: 'Arrow keys', note: 'arrows move, mouse or WASD shoots', keys: { ...classic,
     up: 'ArrowUp', left: 'ArrowLeft', right: 'ArrowRight', down: 'ArrowDown', aimUp: 'KeyW', aimLeft: 'KeyA', aimRight: 'KeyD', aimDown: 'KeyS',
@@ -49,17 +53,33 @@ function use(id, map) {
   scheme = id;
   keys = map;
   lookup = { ...EXTRA };
-  for (const a of ACTION_IDS) lookup[keys[a]] = a;
+  for (const a of idsOf(keys)) lookup[keys[a]] = a;
+}
+const idsOf = (map) => (map.leap ? [...ACTION_IDS, 'leap'] : ACTION_IDS);
+export const split = () => !!keys.leap; // does jumping have its own key?
+export const labels = () => (split() ? { leap: LEAP, ...LABELS, up: 'Climb up (no jump)' } : LABELS);
+// a key nothing uses, for the roll when Space becomes the jump key: near your moving hand
+const spare = (map) => (map.up === 'KeyI' ? ['Semicolon', 'KeyQ'] : ['KeyQ', 'Semicolon']).concat('ShiftLeft', 'Backquote', 'Slash', 'Quote').find((c) => !idsOf(map).some((a) => map[a] === c));
+// Space jumps and climbs; the old jump key keeps climbing.
+function splitOff(map) {
+  const next = { ...map, leap: 'Space' }, other = ACTION_IDS.find((a) => map[a] === 'Space');
+  if (other) next[other] = spare(next);
+  return [next, other];
 }
 // A whole, unmuddled set of keys?
-export const valid = (map) => !!map && typeof map === 'object' && ACTION_IDS.every((a) => typeof map[a] === 'string' && usable(map[a])) && new Set(ACTION_IDS.map((a) => map[a])).size === ACTION_IDS.length;
+export const valid = (map) => !!map && typeof map === 'object' && idsOf(map).every((a) => typeof map[a] === 'string' && usable(map[a])) && new Set(idsOf(map).map((a) => map[a])).size === idsOf(map).length;
 
 function load() {
   use('classic', classic);
   try {
     const s = JSON.parse(localStorage.getItem('ls-keys'));
     if (s && Object.hasOwn(SCHEMES, s.scheme)) use(s.scheme, SCHEMES[s.scheme].keys);
-    else if (s?.scheme === 'custom' && valid(s.keys)) use('custom', Object.fromEntries(ACTION_IDS.map((a) => [a, s.keys[a]])));
+    else if (s?.scheme === 'custom' && valid(s.keys)) {
+      let map = Object.fromEntries(idsOf(s.keys).map((a) => [a, s.keys[a]]));
+      // Space was chosen for jumping before it could have W climb as well, so W became the roll
+      if (!map.leap && map.up === 'Space' && map.dodge === 'KeyW') [map] = splitOff({ ...map, up: 'KeyW', dodge: 'Space' });
+      use('custom', map);
+    }
   } catch { /* storage blocked or garbled: Classic */ }
 }
 const save = () => { try { localStorage.setItem('ls-keys', JSON.stringify(scheme === 'custom' ? { scheme, keys } : { scheme })); } catch { /* lasts until reload */ } };
@@ -71,11 +91,19 @@ export const keyOf = (action) => keys[action];
 export function setScheme(id) { if (Object.hasOwn(SCHEMES, id)) { use(id, SCHEMES[id].keys); save(); } }
 
 // Gives an action a key. Whatever had that key gets the old one, so nothing is left without.
-// Returns the action it traded with, if any.
+// Returns the action it traded with, if any. Giving Space the jump splits it from climbing
+// (see LEAP); giving the jump back to the climbing key puts them together again.
 export function bind(action, code) {
-  if (!Object.hasOwn(ACTIONS, action) || !usable(code) || keys[action] === code) return null;
-  const other = ACTION_IDS.find((a) => keys[a] === code), next = { ...keys, [action]: code };
+  if (!idsOf(keys).includes(action) || !usable(code) || keys[action] === code) return null;
+  let other = idsOf(keys).find((a) => keys[a] === code), next = { ...keys, [action]: code };
   if (other) next[other] = keys[action];
+  if (action === 'up' && code === 'Space' && !split()) [next, other] = splitOff(keys);
+  else if (action === 'leap' && other === 'up') {
+    next = { ...keys };
+    delete next.leap;
+    if (keys.leap === 'Space') next.dodge = 'Space';
+    other = 'dodge';
+  }
   use('custom', next);
   save();
   return other || null;
@@ -88,7 +116,7 @@ export function learn(code, key) { if (/^Key[A-Z]$/.test(code) && /^[a-z]$/i.tes
 globalThis.navigator?.keyboard?.getLayoutMap?.().then((m) => m.forEach((key, code) => learn(code, key)), () => {});
 
 const codeName = (c) => letters[c] || WORDS[c] || c.replace(/^(Key|Digit)/, '').replace('Numpad', 'Num ');
-export const keyName = (action) => codeName(keys[action]);
+export const keyName = (action) => codeName(keys[action] || keys.up); // (no jump key of its own: the climbing key)
 const row = (ids) => {
   const c = ids.map((a) => keys[a]), n = ids.map(keyName);
   if (c.every((k) => k.startsWith('Arrow'))) return 'arrows';
@@ -98,8 +126,8 @@ const row = (ids) => {
 };
 const GROUPS = { move: ['up', 'left', 'down', 'right'], aim: ['aimUp', 'aimLeft', 'aimDown', 'aimRight'], brews: ['gun1', 'gun2', 'gun3', 'gun4'], guns: ['gun5', 'gun6', 'gun7', 'gun8'] };
 
-// Puts your keys in a text: {talk}, {dodge}..., or {move}, {aim}, {brews}, {guns} for four at once.
+// Puts your keys in a text: {talk}, {dodge}, {jump}, {climb}..., or {move}, {aim}, {brews}, {guns} for four at once.
 export function keyText(text) {
   const s = String(text);
-  return s.includes('{') ? s.replace(/\{(\w+)\}/g, (all, a) => (Object.hasOwn(GROUPS, a) ? row(GROUPS[a]) : Object.hasOwn(ACTIONS, a) ? keyName(a) : all)) : s;
+  return s.includes('{') ? s.replace(/\{(\w+)\}/g, (all, a) => (Object.hasOwn(GROUPS, a) ? row(GROUPS[a]) : a === 'jump' ? keyName('leap') : a === 'climb' ? [...new Set([keyName('leap'), keyName('up')])].join(' or ') : Object.hasOwn(ACTIONS, a) ? keyName(a) : all)) : s;
 }

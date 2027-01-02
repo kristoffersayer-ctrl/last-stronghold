@@ -529,13 +529,13 @@ export class Coop {
     const g = this.g, p = g.player;
     let busy = true;
     if (input.hit('mapview') && !g.dialog) g.toggleMapView();
-    else if (g.mapView) { if (input.hit('pause') || input.hit('back') || input.hit('dodge')) g.toggleMapView(); }
+    else if (g.mapView) { if (input.hit('pause') || input.hit('back') || input.hitBar()) g.toggleMapView(); }
     else if (g.dialog) g.updateDialog();
     else if (g.paused) {
       if (input.hit('fmj')) g.askExitLevel();
-      else if (input.hit('dodge') || input.hit('pause') || input.hit('back')) g.paused = false;
+      else if (input.hitBar() || input.hit('pause') || input.hit('back')) g.paused = false;
     } else if (input.hit('pause') || input.hit('back')) g.paused = true;
-    else if (p.down) { if (input.hit('dodge') && g.run.lives > 1) this.respawn(); }
+    else if (p.down) { if (input.hitBar() && g.run.lives > 1) this.respawn(); }
     else if (input.hit('brew')) g.brewMenu();
     else busy = false;
     if (g.coop !== this || g.state !== 'play') return; // left the room

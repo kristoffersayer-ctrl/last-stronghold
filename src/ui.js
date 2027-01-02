@@ -12,7 +12,7 @@ import { W as VIEW_W, HPX } from './game.js';
 import { toggleMute, isMuted, sfx, volume, setVolume } from './sfx.js';
 import { meow } from './cat.js';
 import { toggleMusic, musicOn } from './music.js';
-import { SCHEMES, LABELS, schemeId, setScheme, bind, keyName, keyText, usable } from './keys.js';
+import { SCHEMES, labels, split, schemeId, setScheme, bind, keyName, keyText, usable } from './keys.js';
 import { grabKey, input } from './input.js';
 import { toggleStreams, streamsOn } from './coop.js';
 import { drawTabIcons } from './tabicons.js';
@@ -544,7 +544,7 @@ export class UI {
 
   // Options > Controls (Kris): pick a scheme, or click an action and press the key you want.
   controls() {
-    const cur = schemeId(), rows = Object.entries(LABELS);
+    const cur = schemeId(), rows = Object.entries(labels());
     const list = Object.entries(SCHEMES).map(([id, s]) => `<button data-act="scheme" data-i="${id}" class="${id === cur ? 'on' : ''}"><span>${s.name}${id === cur ? ' ✓' : ''}<small>${s.note}</small></span></button>`).join('');
     const keys = rows.map(([a, label]) => `<tr><td>${label}</td><td><button data-act="bind" data-i="${a}" class="kb${a === this.binding ? ' on' : ''}">${a === this.binding ? 'Press a key' : esc(keyName(a))}</button></td></tr>`).join('');
     return `<div class="row tight"><button data-act="options">← Back</button></div>
@@ -564,16 +564,17 @@ export class UI {
     this.binding = null;
     grabKey(null);
     if (code === 'Escape') { this.bindNote = ''; return; }
-    const other = bind(a, code);
+    const was = split(), other = bind(a, code), L = labels(), also = other && L[other] ? ` ${L[other]} is now ${keyName(other)}.` : '';
     input.clear();
-    this.bindNote = `${LABELS[a]} is now ${keyName(a)}.${other && LABELS[other] ? ` ${LABELS[other]} is now ${keyName(other)}.` : ''}`;
+    this.bindNote = split() && !was ? `${keyName('leap')} now jumps and climbs. ${keyName('up')} still climbs, but doesn't jump.${also}`
+      : was && !split() ? `${keyName('up')} jumps and climbs again.${also}` : `${L[a]} is now ${keyName(a)}.${also}`;
     sfx('pickup');
   }
 
   settings() {
     const keys = [
-      ['Move · Jump', '{left} {right} · {up}'], ['Aim and shoot', 'Mouse or {aim}'], ['Use potion · switch gun', '{brews} · {guns} or wheel'], ['Brew', '{brew}'], ['Reload · Semi/burst', '{reload} · {mode}'],
-      ['Climb ladder', '{up} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', 'Right click (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
+      ['Move · Jump', '{left} {right} · {jump}'], ['Aim and shoot', 'Mouse or {aim}'], ['Use potion · switch gun', '{brews} · {guns} or wheel'], ['Brew', '{brew}'], ['Reload · Semi/burst', '{reload} · {mode}'],
+      ['Climb ladder', '{climb} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', 'Right click (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
     ];
     if (this.optView === 'times') {
       const b = best(), tm = (r) => (r ? `<b>${Math.floor(r.t / 60)}:${String(Math.floor(r.t % 60)).padStart(2, '0')}</b><br><span class="small muted">${esc(r.a)}</span>` : '<span class="muted">-</span>');
