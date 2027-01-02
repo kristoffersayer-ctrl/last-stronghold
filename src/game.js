@@ -14,7 +14,7 @@ import { UTILITY, UTIL_IDS, UTIL_MAX, UTIL_DROP, TICK, rollUtility, blastArea } 
 import { SETS, SLOTS, SET_IDS, SPARE_MAX, SET_EXTRA, pieceName, gearStats, randomPiece } from './armor.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
-  GUN_SLOTS, SLOT_CLASSES, SLOT_LABELS, slotOf, slotLabel, fixSlots, SCOPE_DAMAGE, FMJ_DAMAGE, GRIP_RATE, GRIP_SPREAD, BLUEPRINT_DROP,
+  GUN_SLOTS, SLOT_CLASSES, SLOT_LABELS, slotOf, slotLabel, fixSlots, SCOPE_DAMAGE, FMJ_DAMAGE, FMJ_BOSS, GRIP_RATE, GRIP_SPREAD, BLUEPRINT_DROP,
 } from './loot.js';
 import { INGREDIENT, INGREDIENTS, RECIPE, RECIPES, ROOT_FROM_DIRT, CHEST_INGREDIENT, MOONPETAL_CHEST, GATHER_XP, STACK, rollIngredient, stash, buffStats, canBrew, needsText } from './arcana.js';
 import {
@@ -537,7 +537,7 @@ export class Game {
     const opts = [
       { label: `A gun (${SHOP.gun} scrap)`, fn: buy(SHOP.gun, () => { const id = rollGun({ level: run.level + 1, luck: this.luck }); this.collect({ kind: 'gun', gun: id }, 0, 0); run.score--; return `One ${GUN[id].name}, as promised.`; }) },
       { label: `${pack} ${shortName(g.id)} rounds (${SHOP.ammo} scrap)`, fn: full ? () => this.shopMenu('You are full up on those. Keep your scrap.') : buy(SHOP.ammo, () => { this.collect({ kind: 'ammo', gun: g.id, amount: pack }, 0, 0); run.score--; return 'Counted them myself.'; }) },
-      { label: `FMJ round (${SHOP.fmj} scrap), you have ${run.fmj}`, fn: buy(SHOP.fmj, () => { run.fmj++; return 'Full metal jacket. Press {fmj} to load it: a full magazine of double damage.'; }) },
+      { label: `FMJ round (${SHOP.fmj} scrap), you have ${run.fmj}`, fn: buy(SHOP.fmj, () => { run.fmj++; return 'Full metal jacket. Press {fmj} to load it: a full magazine of double damage (1.5x on bosses).'; }) },
       { label: `Fill dirt pouch (${SHOP.dirt} scrap), ${run.dirt}/${this.dirtMax}`, fn: dirtFull ? () => this.shopMenu('That pouch is full to the brim. Keep your scrap.') : buy(SHOP.dirt, () => { run.dirt = this.dirtMax; return 'Good packing dirt. Right click to place it.'; }) },
       { label: `Armour piece (${SHOP.armor} scrap)`, fn: buy(SHOP.armor, () => { const a = randomPiece(), name = pieceName(a.set, a.slot); return { worn: `${name}. Fits you well.`, pack: `${name}. It's in your pack.`, have: `${name}. You have that already, so we stripped it for 3 scrap.`, full: `${name}. Your pack is full, so we stripped it for 3 scrap.` }[this.takeArmor(a.set, a.slot)]; }) },
       { label: `Extra life (${SHOP.life} scrap), you have ${run.lives}`, fn: buy(SHOP.life, () => { run.lives++; return 'A lucky charm. Do not waste it.'; }) },
@@ -2095,13 +2095,13 @@ export class Game {
     if (this.state === 'play' && Math.hypot(p.x + 5 - b.x, p.y + p.h / 2 - b.y) < b.blast + 6) this.hurt(b.dmg);
   }
 
-  explode(x, y, r, dmg, air = false, friendly = false) {
+  explode(x, y, r, dmg, air = false, friendly = false, fmj = false) {
     this.burst(x, y, '#ffb030', 22, 160);
     this.burst(x, y, '#ff5a2e', 12, 100);
     this.shake = 0.25;
     sfx('blast');
     for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
-      for (const e of [...list]) if (Math.hypot(e.x + e.w / 2 - x, e.y + e.h / 2 - y) < r + 8) this.damage(e, dmg, isGuard, 0, air);
+      for (const e of [...list]) if (Math.hypot(e.x + e.w / 2 - x, e.y + e.h / 2 - y) < r + 8) this.damage(e, fmj && e === this.boss ? (dmg * FMJ_BOSS) / FMJ_DAMAGE : dmg, isGuard, 0, air);
     // rockets blast dirt (not stone)
     const t0x = Math.floor((x - r) / TILE), t1x = Math.floor((x + r) / TILE);
     const t0y = Math.floor((y - r) / TILE), t1y = Math.floor((y + r) / TILE);
@@ -3106,7 +3106,7 @@ export class Game {
     } else if (item.kind === 'fmj') {
       run.fmj += item.amount || 1;
       this.popup('FMJ round!', x, y - 8, '#ffe08a');
-      this.log('You found an FMJ round. Press {fmj} to load it: a full magazine of double damage.', '#ffe08a');
+      this.log('You found an FMJ round. Press {fmj} to load it: a full magazine of double damage (1.5x on bosses).', '#ffe08a');
       sfx('rare');
     } else if (item.kind === 'ammo') {
       const g = GUN[item.gun], cap = maxAmmo(item.gun), have = run.ammo[item.gun] || 0;
@@ -3574,7 +3574,7 @@ export class Game {
               if (e.hp > 0 && !b.bot) this.addXp('defense', LANDED_DEF_XP); // landed shots train Defense too (Kris)
               if (b.splash) dead = true;
               else {
-                let dmg = b.dmg;
+                let dmg = b.fmj && e === this.boss ? (b.dmg * FMJ_BOSS) / FMJ_DAMAGE : b.dmg; // FMJ is weaker on bosses (Kris)
                 if (isGuard && !b.bot) {
                   // hit zones: head (top quarter) x2, body x1, legs (bottom 30%) x0.6
                   const top = e.y - 4, f = (b.y - top) / (e.y + e.h + 2 - top);
@@ -3596,7 +3596,7 @@ export class Game {
       if (dead) {
         if (b.ghost && b.splash) this.coop.ghostBlast(b);
         else if (b.blast) this.enemyBlast(b);
-        else if (b.splash) this.explode(b.x, b.y, b.splash, b.dmg, b.air, b.friendly);
+        else if (b.splash) this.explode(b.x, b.y, b.splash, b.dmg, b.air, b.friendly, b.fmj);
         else if (b.t > 0) this.burst(b.x, b.y, b.friendly ? b.color : '#ff5a4a', 3, 50);
         this.bullets.splice(i, 1);
       }
@@ -3756,7 +3756,7 @@ export class Game {
         run.scrap -= HOSTAGE_TRADE.fmj;
         run.fmj++;
         this.changed();
-        this.tradeMenu('Full metal jacket. Press {fmj} to load it: a full magazine of double damage.');
+        this.tradeMenu('Full metal jacket. Press {fmj} to load it: a full magazine of double damage (1.5x on bosses).');
       },
     });
     opts.push({
