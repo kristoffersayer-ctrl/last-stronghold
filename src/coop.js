@@ -2,15 +2,17 @@
 // copy of the level (same seed, so the same maze) and moves its own animal, so
 // your controls never lag. The host's browser also runs the humans and turrets
 // and keeps their health; the others tell it what they hit.
-//   Shared: the maze (digging, blocks, gates), humans, keys, the exit, the map
-//   and compass. Your own: chests, loot, ingredients, skills, lives.
+//   Shared: the maze (digging, blocks, gates), humans, keys, the exit, the map,
+//   the compass and golden-chest Items. Your own: other chests, loot,
+//   ingredients, skills, lives.
+// Between dungeons you share the open world: see src/coophub.js.
 // Messages are small lists or objects with a type in `t`; L is which level they
 // are about, so late ones from the last level are dropped.
 import { Net, CODE_LEN } from './net.js';
 import { ANIMALS } from './animals.js';
 import { GUN, STARTER } from './loot.js';
 import { T, TILE } from './levelgen.js';
-import { NODES, difficulty, PHASE_COUNT, nodeTitle } from './worldmap.js';
+import { NODES, difficulty, PHASE_COUNT } from './worldmap.js';
 import { phaseName } from './theme.js';
 import { SLOTS, SET_IDS } from './armor.js';
 import { UTILITY } from './utility.js';
@@ -19,23 +21,26 @@ import { makeRng } from './rng.js';
 import { drawText, drawCentered } from './font.js';
 import { input } from './input.js';
 import { sfx, shot, hush } from './sfx.js';
+import { Hub } from './coophub.js';
 
 export const MAX_PLAYERS = 4;
-export const PROTO = 2; // raise it when messages change, so old copies are told to refresh
+export const PROTO = 3; // raise it when messages change, so old copies are told to refresh
 export const COLORS = ['#ffd23f', '#ff5fae', '#ff8430', '#a066ff'];
 export const DOWN_TIME = 20; // seconds a teammate has to help you up
 export const HELP_TIME = 1.5; // seconds of holding E
 export const TOUGHER = 0.5; // extra human health per extra player
 export const STREAM = 0.85; // how strong the light between teammates is (1 = no longer faint)
 export const DOOR_WAIT = 30; // seconds the exit waits for stragglers once someone stands in it
-// The dungeons, in order. (Open worlds, puzzles and bosses come later.)
-const ROUTE = Array.from({ length: PHASE_COUNT }, (_, i) => ['d1', 'd2', 'd3'].map((id) => [i + 1, id])).flat();
+export const GATHER = 30; // seconds a dungeon's door in the open world waits for the others
+// Not in co-op yet: puzzle rooms (their door stays shut, and the second dungeon
+// opens the shop by itself) and the bosses (a Gate dungeon leads straight on).
 const SITE = 'https://kristoffersayer-ctrl.github.io/last-stronghold/';
 const WON = 'You cleared every dungeon together!';
+const HUB = ['ball', 'goal', 'keep', 'won']; // what happens in the open world (src/activities.js)
 const SEND = 1 / 20, FOES = 1 / 15;
-const num = (v, lo = -1e5, hi = 1e5) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
-const int = (v, lo, hi) => Math.round(num(v, lo, hi));
-const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
+export const num = (v, lo = -1e5, hi = 1e5) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
+export const int = (v, lo, hi) => Math.round(num(v, lo, hi));
+export const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 const WHY = {
   blocked: ['Could not reach the room service.', 'Co-op does not work inside Claude. Play it here:', SITE.replace('https://', '')],
@@ -48,17 +53,19 @@ const WHY = {
 
 export class Coop {
   constructor(g) {
-    Object.assign(this, { g, screen: 'menu', sel: 0, typed: '', code: '', why: null, me: 0, host: false, lobby: false, net: null, L: 0, stop: 0, note: '', near: null, helpT: 0, sendT: 0, foeT: 0, doorT: 0 });
+    Object.assign(this, { g, screen: 'menu', sel: 0, typed: '', code: '', why: null, me: 0, host: false, lobby: false, net: null, L: 0, note: '', near: null, helpT: 0, sendT: 0, foeT: 0, doorT: 0 });
     this.mates = new Map(); // player number -> their animal as we last heard
     this.tiles = new Map(); // host: every change to the maze, for late guests
     this.got = {};
     this.items = []; // the golden-chest Items this party has found
+    this.hub = new Hub(this); // the open worlds
+    this.late = []; // host: who joined while a level was ending
   }
 
   get typing() { return this.screen === 'join' && !this.net; }
   get count() { return this.mates.size + 1; }
   get tough() { return 1 + TOUGHER * (this.party - 1); }
-  get playing() { return this.g.state === 'play' || this.g.state === 'clear'; }
+  get playing() { return this.g.state === 'play' || this.g.state === 'clear' || this.hub.here; }
 
   // ------------------------------------------------------------ the room
 
@@ -169,15 +176,15 @@ export class Coop {
     if (this.host) {
       if (m.t === 'hello') return this.hello(id, m);
       const from = this.seats.get(id);
-      if (from === undefined || !['st', 'me', 'tile', 'shot', 'nade', 'hit', 'alert', 'hack', 'key', 'gate', 'door', 'find', 'item', 'route', 'help'].includes(m.t)) return;
+      if (from === undefined || !['st', 'me', 'tile', 'shot', 'nade', 'hit', 'alert', 'hack', 'key', 'gate', 'door', 'find', 'item', 'route', 'help', 'walk', ...HUB].includes(m.t)) return;
       m.f = from;
-      if (m.t !== 'hit' && m.t !== 'alert') this.net.all(m, m.t === 'st', id); // pass it on to the others
-    } else if (['welcome', 'lobby', 'begin', 'sync', 'no', 'bye', 'clear', 'over'].includes(m.t)) return this.fromHost(m);
+      if (m.t !== 'hit' && m.t !== 'alert') this.net.all(m, m.t === 'st' || m.t === 'walk', id); // pass it on to the others
+    } else if (['welcome', 'lobby', 'begin', 'sync', 'no', 'bye', 'clear', 'over', 'town', 'hub'].includes(m.t)) return this.fromHost(m);
     const q = this.mates.get(m.f);
     if (!q) return;
     if (m.t === 'me') return this.dress(q, m);
     if (m.L !== this.L || !this.playing) return;
-    this.world(m, q);
+    if (this.hub.here) this.hub.hear(m, q); else this.world(m, q);
   }
 
   hello(id, m) {
@@ -198,10 +205,21 @@ export class Coop {
       this.net.send(id, this.beginMsg());
       this.net.send(id, { t: 'sync', L: this.L, tiles: [...this.tiles], keys: k, gates: [...g.openedGates], door: !!g.door && !g.door.locked, left: [...g.guards, ...g.turrets].map((e) => e.nid), hacked: g.hacked.map((e) => e.nid), map: g.hasMap, compass: g.hasCompass, items: this.items, gold: !!this.chest('golden')?.open, routes: [[0, g.route], ...[...this.mates.values()].map((q) => [q.i, q.path])] });
       this.shareMe();
-      for (const q of this.mates.values()) if (q.i !== i) this.net.send(id, { t: 'me', f: q.i, a: q.animal, worn: q.worn });
-    }
+      this.dressAll(id, i);
+    } else if (this.g.run?.coop && this.hub.here) {
+      this.net.send(id, this.townMsg());
+      this.catchUp(id, i);
+    } else if (this.g.run?.coop) this.late.push([id, i]); // between levels: they come along to the open world
     this.g.changed();
   }
+
+  // What happened in the open world before they came.
+  catchUp(id, i) {
+    this.net.send(id, { t: 'hub', L: this.L, items: this.items, fun: this.hub.state() });
+    this.shareMe();
+    this.dressAll(id, i);
+  }
+  dressAll(id, i) { for (const q of this.mates.values()) if (q.i !== i) this.net.send(id, { t: 'me', f: q.i, a: q.animal, worn: q.worn }); }
 
   // Who is in the room, to everyone.
   share() { this.net.all({ t: 'lobby', who: [[0, this.g.sel], ...[...this.mates.values()].map((m) => [m.i, m.animal])] }); }
@@ -233,9 +251,11 @@ export class Coop {
       return;
     }
     if (m.t === 'begin') return this.begin(m);
+    if (m.t === 'town') return this.town(m);
     if (m.t === 'over') return this.over(m.won ? WON : undefined);
     if (m.L !== this.L || !this.playing) return;
     if (m.t === 'clear') return g.levelDone();
+    if (m.t === 'hub') { this.hadItems(m.items); this.hub.sb.fun.join?.(m.fun); return; }
     if (m.t === 'sync') {
       this.apply(() => { for (const [i, v] of m.tiles || []) this.setTile(i, v, true); });
       for (const id of m.keys || []) this.takeKey(id);
@@ -249,17 +269,62 @@ export class Coop {
       if (m.compass) this.find('compass');
       if (m.gold && this.chest('golden')) this.chest('golden').open = true;
       for (const [i, r] of m.routes || []) if (this.mates.has(i)) this.drawn(this.mates.get(i), r);
-      // the Items the others found before you came (the ones that work once are used up)
-      const had = (Array.isArray(m.items) ? m.items : []).filter((id) => Object.hasOwn(ITEM, id)).slice(0, 60);
-      if (had.length) {
-        this.items.push(...had);
-        g.run.items.push(...had.filter((id) => ITEM[id].mods));
-        g.refreshSkills();
-        g.player.hp = g.maxHp;
-        g.log(`Your friends share the Items they found: ${had.map((id) => ITEM[id].name).join(', ')}.`, '#ffd23f');
-        g.changed();
-      }
+      this.hadItems(m.items);
     }
+  }
+
+  // The Items the others found before you came (the ones that work once are used up).
+  hadItems(list) {
+    const g = this.g, had = (Array.isArray(list) ? list : []).filter((id) => Object.hasOwn(ITEM, id)).slice(0, 60);
+    if (!had.length) return;
+    this.items.push(...had);
+    g.run.items.push(...had.filter((id) => ITEM[id].mods));
+    g.refreshSkills();
+    if (g.state === 'play') g.player.hp = g.maxHp;
+    g.log(`Your friends share the Items they found: ${had.map((id) => ITEM[id].name).join(', ')}.`, '#ffd23f');
+    g.changed();
+  }
+
+  // ------------------------------------------------------------ the open world
+
+  townMsg() {
+    const r = this.g.run;
+    return { t: 'town', L: this.L, seed: r.seed, phase: r.phase, cleared: r.cleared, at: r.at };
+  }
+
+  // Host: everyone to the open world of a phase, outside the stop `at`.
+  goTown(phase, cleared, at) {
+    const seed = this.g.run?.seed ?? (Math.random() * 1e9) >>> 0;
+    this.town({ L: this.L + 1, seed, phase, cleared, at });
+    this.net.all(this.townMsg());
+    for (const [id, i] of this.late.splice(0)) if (this.seats.has(id)) this.catchUp(id, i);
+  }
+
+  town(m) {
+    const g = this.g, phase = int(m.phase, 1, PHASE_COUNT);
+    this.L = m.L;
+    this.lobby = false;
+    this.near = null;
+    const run = this.ownRun(), before = run.phase, fresh = !run.at;
+    if (before !== phase) run.companions = [];
+    // (going into the shop is each player's own business)
+    Object.assign(run, { seed: m.seed >>> 0, phase, inLevel: null, at: NODES[m.at] ? m.at : 'start', lives: Math.max(1, run.lives), cleared: (Array.isArray(m.cleared) ? m.cleared : []).filter((id) => NODES[id]) });
+    Object.assign(g, { mapView: false, paused: false, inBoss: false });
+    input.muted = false;
+    hush(false);
+    sfx('door');
+    g.openMap();
+    this.hub.arrive();
+    this.wornKey = '';
+    if (fresh || before !== phase) g.log(`Phase ${phase}: ${phaseName(phase)}.`, '#ffd23f');
+    if (fresh) g.log('Look around together. To start a dungeon, everyone goes to its door and presses E. Shops, scrap and activity prizes are your own. Puzzle rooms and bosses are not in co-op yet.', '#9cf0a0');
+  }
+
+  // Your own run in this room: made the first time you need it.
+  ownRun() {
+    const g = this.g;
+    if (!g.run?.coop) { g.newRun(g.sel, true); Object.assign(g.run, { coop: true, at: null }); this.items = []; }
+    return g.run;
   }
 
   // ------------------------------------------------------------ a dungeon
@@ -269,18 +334,19 @@ export class Coop {
     return { t: 'begin', L: this.L, seed: r.seed, phase: r.phase, id: r.inLevel, party: this.party };
   }
 
-  // Host: into the first dungeon, and on to each next one.
-  go() {
-    const [phase, id] = ROUTE[this.stop], g = this.g;
-    const seed = g.run?.seed ?? (Math.random() * 1e9) >>> 0;
-    this.begin({ L: this.L + 1, seed, phase, id, party: this.count });
+  // Host: everyone into a dungeon.
+  enter(id) {
+    const run = this.g.run;
+    this.begin({ L: this.L + 1, seed: run.seed, phase: run.phase, id, party: this.count });
     this.net.all(this.beginMsg());
   }
 
+  // Host: the dungeon is cleared, so back out to the open world (after a Gate, the next one).
   next() {
     if (!this.host) return;
-    this.stop++;
-    if (this.stop < ROUTE.length) return this.go();
+    const run = this.g.run, id = run.inLevel, cleared = [...run.cleared, id, ...(id === 'd2' ? ['pz'] : [])];
+    if (!NODES[id].gate) return this.goTown(run.phase, cleared, id);
+    if (run.phase < PHASE_COUNT) return this.goTown(run.phase + 1, [], 'start');
     this.over(WON);
     this.net.all({ t: 'over', won: true });
   }
@@ -292,10 +358,10 @@ export class Coop {
     this.lobby = false;
     this.tiles.clear();
     Object.assign(this, { near: null, helpT: 0, doorT: 0, sent: new WeakSet() });
-    if (!g.run?.coop) { g.newRun(g.sel, true); g.run.coop = true; this.items = []; }
-    const run = g.run;
+    if (this.hub.here) this.hub.close();
+    const run = this.ownRun();
     if (run.phase !== phase) run.companions = [];
-    Object.assign(run, { seed: m.seed >>> 0, phase, inLevel: id, lives: Math.max(1, run.lives) });
+    Object.assign(run, { seed: m.seed >>> 0, phase, inLevel: id, at: id, lives: Math.max(1, run.lives) });
     input.muted = false;
     sfx('door');
     g.startLevel(difficulty(phase, id), id);
@@ -309,7 +375,7 @@ export class Coop {
   over(text = 'Everyone is down. Game over!') {
     const g = this.g;
     this.note = text;
-    this.stop = 0;
+    if (this.hub.here) this.hub.close();
     Object.assign(g, { run: null, mapView: false, paused: false, state: 'coop' });
     input.muted = false;
     g.setDialog(null);
@@ -350,6 +416,7 @@ export class Coop {
   // Every step, whatever you're looking at: move the others, send your news.
   tick(dt) {
     if (!this.playing) return;
+    if (this.hub.here) return this.hub.tick(dt);
     const g = this.g, p = g.player;
     for (const q of this.mates.values()) {
       const k = Math.min(1, dt * 14);
@@ -365,7 +432,12 @@ export class Coop {
     this.sendT = SEND;
     const r = g.run, flags = (p.onGround ? 1 : 0) | (p.climb ? 2 : 0) | (p.cling || p.hang ? 4 : 0) | (p.duck ? 8 : 0) | (p.down ? 16 : 0) | (p.down?.out ? 32 : 0) | (p.atDoor ? 64 : 0);
     this.emit('st', { s: [r1(p.x), r1(p.y), Math.round(p.vx), Math.round(p.vy), p.face, r2(g.aim ?? 0), flags, p.slide || 0, r2(Math.max(0, p.dodgeT)), r2(p.dodgeLen || 0.3), p.dodgeDir || 1, r1(p.hp), g.maxHp, r.lives, r.gun, Math.round(g.fx.sight * g.items.sight)] }, true);
-    const key = JSON.stringify(r.worn) + r.animal;
+    this.shareLook();
+  }
+
+  // New clothes? Show the others.
+  shareLook() {
+    const r = this.g.run, key = JSON.stringify(r.worn) + r.animal;
     if (key !== this.wornKey) { this.wornKey = key; this.shareMe(); }
   }
 
@@ -716,12 +788,17 @@ export class Coop {
   // A faint stream of light from you to each teammate, with specks drifting toward them (world space).
   // Off the screen it runs to the arrow that drawHud puts at the edge.
   drawStreams(ctx, W, H) {
-    const g = this.g, p = g.player, t = g.t, x0 = p.x + 5, y0 = p.y + 9, a = 7, gap = 11;
-    const L = g.camX + 9, R = g.camX + W - 9, T = g.camY + 36, B = g.camY + H - 9;
+    const g = this.g, p = g.player;
+    this.streams(ctx, [p.x + 5, p.y + 9], (q) => [q.x + 5, q.y + 9], { l: g.camX + 9, r: g.camX + W - 9, t: g.camY + 36, b: g.camY + H - 9 });
+  }
+
+  // from: you; to(q): a teammate; box: what of the world is on screen.
+  streams(ctx, [x0, y0], to, box) {
+    const g = this.g, t = g.t, a = 7, gap = 11, { l: L, r: R, t: T, b: B } = box;
     ctx.save();
     ctx.lineJoin = 'round';
     for (const q of this.mates.values()) {
-      const dx = q.x + 5 - x0, dy = q.y + 9 - y0, D = Math.hypot(dx, dy);
+      const [x1, y1] = to(q), dx = x1 - x0, dy = y1 - y0, D = Math.hypot(dx, dy);
       if (D <= 16) continue;
       const ux = dx / D, uy = dy / D, edge = Math.min(ux > 0 ? (R - x0) / ux : ux < 0 ? (x0 - L) / -ux : 1e9, uy > 0 ? (B - y0) / uy : uy < 0 ? (y0 - T) / -uy : 1e9);
       const b = Math.min(D - 7, edge);
@@ -770,6 +847,20 @@ export class Coop {
     if (p.atDoor && this.count > 1 && g.state === 'play') drawCentered(ctx, 'WAITING FOR THE OTHERS', g.door.x + 8, g.door.y - 22, '#ffd23f');
   }
 
+  // Where the line from you (ox, oy) to someone off screen (sx, sy) leaves it: an arrow,
+  // who it is and how many tiles away they are.
+  edgeArrow(ctx, q, ox, oy, sx, sy, box) {
+    const a = Math.atan2(sy - oy, sx - ox), c = Math.cos(a), n = Math.sin(a);
+    const k = Math.min(c > 0 ? (box.r - ox) / c : c < 0 ? (ox - box.l) / -c : 1e9, n > 0 ? (box.b - oy) / n : n < 0 ? (oy - box.t) / -n : 1e9);
+    const ex = ox + c * k, ey = oy + n * k, label = `P${q.i + 1} ${Math.round(Math.hypot(sx - ox, sy - oy) / TILE)}`;
+    for (const [grow, col] of [[1, '#1a1220'], [0, q.color]]) for (let i = 0; i < 5; i++) for (let j = -i; j <= i; j++) { ctx.fillStyle = col; ctx.fillRect(Math.round(ex - c * i - n * j * 0.7) - grow, Math.round(ey - n * i + c * j * 0.7) - grow, 1 + grow * 2, 1 + grow * 2); }
+    // the label goes beside the line, on the side with room
+    const x0 = box.l + 9, x1 = box.r - 9, y0 = box.t - 4, y1 = box.b - 3;
+    const beside = [1, -1].map((d) => [ex - c * 4 - n * d * 15, ey - n * 4 + c * d * 10 - 3]), room = ([x, y]) => Math.min(x - x0, x1 - x, y - y0, y1 - y);
+    const [lx, ly] = room(beside[0]) >= room(beside[1]) ? beside[0] : beside[1];
+    drawCentered(ctx, label, Math.round(Math.max(x0, Math.min(x1, lx))), Math.round(Math.max(y0, Math.min(y1, ly))), q.color);
+  }
+
   drawHud(ctx, W, H) {
     const g = this.g, p = g.player;
     let y = 30;
@@ -784,15 +875,7 @@ export class Coop {
       // off the screen: a small arrow at the edge
       const sx = q.x + 5 - g.camX, sy = q.y + 9 - g.camY;
       if (g.mapView || (sx > 0 && sx < W && sy > 26 && sy < H)) continue;
-      // where the line from you to them leaves the screen, and how many tiles away they are
-      const ox = p.x + 5 - g.camX, oy = p.y + 9 - g.camY, a = Math.atan2(sy - oy, sx - ox), c = Math.cos(a), n = Math.sin(a);
-      const k = Math.min(c > 0 ? (W - 7 - ox) / c : c < 0 ? (ox - 7) / -c : 1e9, n > 0 ? (H - 7 - oy) / n : n < 0 ? (oy - 34) / -n : 1e9);
-      const ex = ox + c * k, ey = oy + n * k, label = `P${q.i + 1} ${Math.round(Math.hypot(sx - ox, sy - oy) / TILE)}`;
-      for (const [grow, col] of [[1, '#1a1220'], [0, q.color]]) for (let i = 0; i < 5; i++) for (let j = -i; j <= i; j++) { ctx.fillStyle = col; ctx.fillRect(Math.round(ex - c * i - n * j * 0.7) - grow, Math.round(ey - n * i + c * j * 0.7) - grow, 1 + grow * 2, 1 + grow * 2); }
-      // the label goes beside the line, on the side with room
-      const beside = [1, -1].map((d) => [ex - c * 4 - n * d * 15, ey - n * 4 + c * d * 10 - 3]), room = ([x, y]) => Math.min(x - 16, W - 16 - x, y - 30, H - 10 - y);
-      const [lx, ly] = room(beside[0]) >= room(beside[1]) ? beside[0] : beside[1];
-      drawCentered(ctx, label, Math.round(Math.max(16, Math.min(W - 16, lx))), Math.round(Math.max(30, Math.min(H - 10, ly))), q.color);
+      this.edgeArrow(ctx, q, p.x + 5 - g.camX, p.y + 9 - g.camY, sx, sy, { l: 7, r: W - 7, t: 34, b: H - 7 });
     }
     if (p.down && !g.paused && !g.mapView) {
       const d = p.down, lv = g.run.lives;
@@ -840,7 +923,7 @@ export class Coop {
       }
       if (input.hit('back')) return this.leave();
       if (this.host && input.hit('dig')) navigator.clipboard?.writeText(this.link).then(() => { this.note = 'Link copied. Paste it to your friends.'; }, () => { this.note = this.link; });
-      if (this.host && (input.hit('ok') || input.hit('dodge'))) { this.note = ''; this.go(); }
+      if (this.host && (input.hit('ok') || input.hit('dodge'))) { this.note = ''; this.goTown(1, [], 'start'); }
     }
   }
 
@@ -885,10 +968,9 @@ export class Coop {
       drawCentered(ctx, ANIMALS[a].name, cx, 132, '#ffffff');
     }
     if (this.note) drawCentered(ctx, this.note, mid, 150, '#ffd23f');
-    const [ph, id] = ROUTE[this.stop];
     drawCentered(ctx, 'A/D to change your animal', mid, 164, '#c9ced8');
     if (this.host) {
-      drawCentered(ctx, `Enter to start: ${nodeTitle(ph, id)}, ${phaseName(ph)}`, mid, 176, '#9cf0a0');
+      drawCentered(ctx, `Enter to start in ${phaseName(1)}`, mid, 176, '#9cf0a0');
       drawCentered(ctx, 'C to copy an invite link. Friends can also join later with the code.', mid, 188, '#c9ced8');
     } else drawCentered(ctx, 'Waiting for the host to start', mid, 176, '#9cf0a0');
     drawCentered(ctx, 'Esc to leave the room', mid, H - 10, '#9a93a8');
