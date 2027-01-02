@@ -1,6 +1,7 @@
 import { generateLevel, T, TILE, CW, CH, isSolid, SECRET_HITS } from './levelgen.js';
 import { themeFor, phaseName, PHASES } from './theme.js';
 import { buildPuzzle, buildBossRoom, buildPractice } from './rooms.js';
+import { lostSoil } from './puzzlegen.js';
 import { NODES, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
 import { Sandbox } from './sandbox.js';
 import { Intro } from './intro.js';
@@ -314,9 +315,10 @@ export class Game {
   }
 
   updateMap(dt) {
-    if (this.run?.dev && input.hit('devjump') && !this.dialog) return this.devJumpMenu();
-    if (input.hit('brew') && !this.dialog) this.brewMenu();
-    else if (this.dialog) this.updateDialog();
+    const busy = this.sandbox.fun.busy; // playing an activity: the keys are its own
+    if (this.run?.dev && input.hit('devjump') && !this.dialog && !busy) return this.devJumpMenu();
+    if (input.hit('brew') && !this.dialog && !busy) this.brewMenu();
+    else if (this.dialog) { this.updateDialog(); input.endFrame(); } // so the key that answered doesn't also talk or roll
     this.sandbox.update(dt);
   }
 
@@ -330,7 +332,48 @@ export class Game {
     if (run.cleared.includes(id)) return;
     sfx('door');
     run.inLevel = id;
+    if (n.kind === 'puzzle') this.rollPuzzle();
     this.startLevel(difficulty(run.phase, id), id);
+  }
+
+  // A new puzzle every time you walk in (Kris), and never the same mix of
+  // chambers twice in a row. Kept in the run so a page reload brings it back.
+  rollPuzzle() {
+    const run = this.run, n = difficulty(run.phase, 'pz');
+    for (let i = 0; i < 8; i++) {
+      run.puzzleSeed = (Math.random() * 4294967296) >>> 0;
+      const name = buildPuzzle(run.phase, n, run.puzzleSeed).puzzle.name;
+      if (name === this.lastPuzzle) continue;
+      this.lastPuzzle = name;
+      break;
+    }
+  }
+
+  // Puzzle rooms: if dirt was destroyed or left out of reach and there isn't
+  // enough to finish the chamber you're in, its soil grows back.
+  regrowSoil(dt) {
+    const p = this.player;
+    if (!this.lvl.stages || (this.soilT = (this.soilT ?? 2) - dt) > 0) return;
+    this.soilT = 2;
+    if (!p.onGround) return;
+    const tx = Math.floor((p.x + p.w / 2) / TILE), ty = Math.floor((p.y + p.h - 1) / TILE);
+    const blocked = (x, y) => {
+      const box = { x: x * TILE, y: y * TILE, w: TILE, h: TILE };
+      return overlap(box, p) || this.guards.some((e) => overlap(box, e));
+    };
+    const back = lostSoil(this.lvl, this.grid, tx, ty, this.run.dirt, this.openedGates, blocked);
+    for (const c of back) {
+      this.setTile(c.x, c.y, T.DIRT);
+      this.placed.set(c.y * this.lvl.width + c.x, 10); // counts as placed: no digging XP from it
+      this.burst(c.x * TILE + 8, c.y * TILE + 8, this.theme.dirt, 6, 40);
+    }
+    if (back.length) this.log('The ground shifts, and fresh dirt pushes up where the old soil was.', '#c9a070');
+  }
+
+  // Ground a human will walk on: solid or a ledge, but not lava.
+  footing(x, y) {
+    const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+    return (this.solid(tx, ty) && this.tile(tx, ty) !== T.LAVA) || this.oneWay(tx, ty);
   }
 
   // Called when you walk out of a level's exit.
@@ -473,7 +516,7 @@ export class Game {
     run.level = n;
     this.setTheme(run.phase, node.step || 2);
     const bossType = PHASE_BOSS[run.phase - 1];
-    const lvl = id === 'practice' ? buildPractice() : bossRoom ? buildBossRoom(n, run.phase) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : generateLevel((run.seed + n * 7919) >>> 0, n, { phase: run.phase });
+    const lvl = id === 'practice' ? buildPractice() : bossRoom ? buildBossRoom(n, run.phase) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n, run.puzzleSeed ?? run.seed) : generateLevel((run.seed + n * 7919) >>> 0, n, { phase: run.phase });
     if (bossRoom) this.theme.light = Math.min(this.theme.light, 0.45); // boss rooms are lit up for the fight
     this.levelLabel = id === 'practice' ? 'Practice' : bossRoom ? (run.phase === PHASE_COUNT ? 'The Deep Cell' : 'Boss room') : nodeTitle(run.phase, id);
     this.door = null;
@@ -874,7 +917,7 @@ export class Game {
     } else if (this.run.noclip) this.noclipMove(dt, dir, upHeld, downHeld);
     else this.movePlayer(dt, dir, upHeld, downHeld);
     this.heavySteps(dt, vy0, wasGround);
-    // lava (phase 3 puzzle): touching it burns for a heart and bounces you up
+    // lava (puzzle rooms): touching it burns for a heart and bounces you up
     if (!this.run.noclip && this.touchingLava()) {
       if (p.inv <= 0 && !this.run.god) {
         this.popup('Hot!', p.x + 5, p.y - 10, '#ff8a2a');
@@ -926,6 +969,7 @@ export class Game {
       this.ui && (this.ui.mapDirty = true);
     }
 
+    this.regrowSoil(dt);
     this.updateInteractions(dt);
     if (this.state !== 'play' || !this.run) return; // left the level (practice door, boss room...)
     for (const f of this.forage) if (!f.taken && overlap(p, f)) { f.taken = true; this.gather(f.id, f.x + 4, f.y); }
@@ -1266,7 +1310,7 @@ export class Game {
       if (!input.down(k)) p.dbl[k] = false;
     }
     // with diggable ground overhead, a double-tapped W digs instead of jumping again
-    const digUp = p.dbl.up && !!this.digTime(this.tile(ptx, Math.floor((p.y - 4) / TILE)));
+    const digUp = p.dbl.up && !!this.digTime(this.tile(ptx, Math.floor((p.y + p.h - PH - 4) / TILE)));
     const jumpHit = !digUp && (input.hit('jump') || (input.hit('up') && !onLadder && !p.climb));
     const jumpHeld = !digUp && (input.down('jump') || (input.down('up') && !p.climb));
     p.drop = p.onGround && p.dbl.down && this.oneWay(ptx, footTy) && !ladderBelow;
@@ -1663,7 +1707,7 @@ export class Game {
       // dirt at your feet, middle or just your head all count
       for (const y of [p.y + p.h / 2, p.y + p.h - 2, p.y + 1]) if (diggable(tx, Math.floor(y / TILE))) return dir > 0 ? 'right' : 'left';
     }
-    if (upHeld && (p.onGround || p.climb) && diggable(cx, Math.floor((p.y - 4) / TILE))) return 'up';
+    if (upHeld && (p.onGround || p.climb) && diggable(cx, Math.floor((p.y + p.h - PH - 4) / TILE))) return 'up';
     const below = Math.floor((p.y + p.h + 1) / TILE);
     // (not while crouch-walking with A/D held)
     if (downHeld && !dir && (p.onGround || p.climb) && diggable(cx, below) && this.tile(cx, below) !== T.LADDER) return 'down';
@@ -1690,7 +1734,7 @@ export class Game {
     const way = dbl || (downHeld ? 'down' : upHeld ? 'up' : p.face > 0 ? 'right' : 'left');
     let tx, ty;
     if (way === 'down') { tx = cx; ty = Math.floor((p.y + p.h + 1) / TILE); }
-    else if (way === 'up') { tx = cx; ty = Math.floor((p.y - 4) / TILE); }
+    else if (way === 'up') { tx = cx; ty = Math.floor((p.y + p.h - PH - 4) / TILE); }
     else {
       tx = Math.floor((way === 'right' ? p.x + p.w + 2 : p.x - 2) / TILE);
       // dig whatever is in the way: middle first, then feet, then head
@@ -2093,13 +2137,13 @@ export class Game {
         // turn at walls and ledges first, then walk the new way (setting the
         // speed first made them bump the same wall every other frame)
         const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-        if (e.hitWall === e.dir || (e.onGround && !this.solidAt(ax, e.y + e.h + 2) && !this.oneWay(Math.floor(ax / TILE), Math.floor((e.y + e.h + 2) / TILE))) || this.solidAt(ax, e.y + e.h / 2)) e.dir *= -1;
+        if (e.hitWall === e.dir || (e.onGround && !this.footing(ax, e.y + e.h + 2)) || this.solidAt(ax, e.y + e.h / 2)) e.dir *= -1;
         e.vx = e.dir * d.speed;
       }
       // don't walk off ledges while chasing either
       if (e.alerted && e.vx && e.onGround) {
         const ax = e.vx > 0 ? e.x + e.w + 1 : e.x - 1;
-        if (!this.solidAt(ax, e.y + e.h + 2) && !this.oneWay(Math.floor(ax / TILE), Math.floor((e.y + e.h + 2) / TILE))) e.vx = 0;
+        if (!this.footing(ax, e.y + e.h + 2)) e.vx = 0;
       }
       this.moveBody(e, dt);
       if (overlap(p, e)) {
@@ -4401,9 +4445,11 @@ export class Game {
       ctx.fillStyle = i < run.phase - 1 ? '#5ad24a' : i === run.phase - 1 ? '#ffd23f' : '#4a2f48';
       ctx.fillRect(W - 6 - (PHASE_COUNT - i) * 8, 13, 6, 5);
     }
-    drawText(ctx, "WASD to walk, Space to roll. E at a door to go in, or next to someone to talk", 6, HPX - 16, "#c9ced8");
+    const fun = this.sandbox.fun;
+    drawText(ctx, fun.hint || "WASD to walk, Space to roll. E at a door to go in, or next to someone to talk", 6, HPX - 16, fun.hint ? '#8ad0ff' : '#c9ced8');
     const goal = run.phase === PHASE_COUNT ? 'The king waits at the end' : `Beat the Gate dungeon and ${ENEMIES[PHASE_BOSS[run.phase - 1]].name}`;
     drawText(ctx, goal, 6, HPX - 8, '#9cf0a0');
+    if (textWidth(goal) + textWidth(fun.tally) + 24 < W) drawText(ctx, fun.tally, W - 6 - textWidth(fun.tally), HPX - 8, '#8ad0ff');
     if (this.state === 'shop') {
       ctx.fillStyle = 'rgba(20,12,28,0.7)';
       ctx.fillRect(W / 2 - 70, 40, 140, 100);

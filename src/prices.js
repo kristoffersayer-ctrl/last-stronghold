@@ -55,3 +55,11 @@ export const GUNSMITH = {
   grip: 100, // +15% fire rate and steadier aim with that gun
   // extended magazines cost the same as EXTENDED_MAG above
 };
+
+// Activities in the sandboxes (minigames, keepsakes). Paid once per run for
+// each one; playing again is only for fun.
+export const ACTIVITY = {
+  win: 6, // first win of an activity
+  all: 10, // on top, once all three in a phase are won (plus a Moonpetal)
+  keepsake: 2, // each hidden keepsake found
+};

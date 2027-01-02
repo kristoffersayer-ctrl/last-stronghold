@@ -18,6 +18,7 @@ import { input } from './input.js';
 import { sfx } from './sfx.js';
 import { gfx } from './gfx/core.js';
 import * as town from './gfx/town.js'; // enhanced graphics (levels 1-4)
+import { Fun, FUN_PROPS } from './activities.js';
 
 export const ST = 16; // sandbox tile size in pixels
 
@@ -89,6 +90,7 @@ function ellipse(x, cx, cy, rx, ry, c) {
 }
 
 const PROPS = {
+  ...FUN_PROPS, // the activities' stands, noticeboard and goal (src/activities.js)
   tree: { w: 1, h: 1, cw: 30, ch: 34, ox: -7, oy: -18, art(R, D, P, v) {
     const leaf = v % 7 === 3 ? ['#a8701a', '#d89a2a', '#f2c050'] : ['#2f7a2e', '#45a040', '#78c860'];
     R(13, 20, 4, 14, '#6a4a2a'); R(12, 31, 6, 2, '#5a3a20');
@@ -396,6 +398,10 @@ export class Sandbox {
     // the landmark in the middle of the plaza, and this phase's set pieces
     this.landmarks(px, py);
 
+    // things to do: activity spots, noticeboard, ball and goal
+    this.fun = new Fun(this);
+    this.fun.place();
+
     // scattered props
     const SCATTER = [
       [['tree', 8], ['bush', 3], ['rock', 2], ['hay', 1], ['log', 1], ['scarecrow', 0.4]],
@@ -417,6 +423,7 @@ export class Sandbox {
       const side = rng.int(0, 3), tx = side === 0 ? 2 : side === 1 ? cols - 3 : rng.int(2, cols - 3), ty = side >= 2 ? (side === 2 ? 3 : rows - 3) : rng.int(3, rows - 3);
       if (this.free(tx, ty, 1, 1)) this.addProp('tree', tx, ty);
     }
+    this.fun.hide(); // the keepsakes
     // wall dressing: banners in the castle, chains in the dungeon
     if (phase >= 4) for (let x = 4; x < cols - 4; x += phase === 4 ? 6 : 9) if (!this.solidRun(x, 3)) this.props.push({ type: phase === 4 ? 'banner' : 'chains', tx: x, ty: 1, w: 1, h: 1, v: x, wall: true });
 
@@ -525,6 +532,7 @@ export class Sandbox {
       this.light((px + 0.5) * ST, (py + 0.5) * ST, 40, 0.12);
       // cells for the human prisoners along the top wall
       for (const c of CAST[4].filter((c) => c.cell)) {
+        delete c._cell; // left over from another run's layout
         const [tx] = this.spot(c.at);
         if (this.free(tx - 1, 3, 3, 2)) { this.place('cell', tx - 1, 3); this.place('bars', tx - 1, 4, { solid: false }); c._cell = { tx: tx - 1, ty: 3 }; }
       }
@@ -550,6 +558,9 @@ export class Sandbox {
         addNpc(c, (c._cell.tx + 1.5) * ST, (c._cell.ty + 1) * ST + 10).caged = true;
         continue;
       }
+      // whoever runs an activity stands by it
+      const post = this.fun.hostSpot(c.id);
+      if (post) { addNpc({ ...c, do: 'stand' }, ...post.host); continue; }
       const [x, y] = this.freeNear(this.spot(c.at));
       addNpc(c, x, y);
     }
@@ -616,12 +627,15 @@ export class Sandbox {
     return [(tx + 0.5) * ST, (ty + 0.5) * ST];
   }
 
+  frames(species) { return framesFor(species); }
+
   // Put the player in front of a stop (where they just came out).
   placeAt(id) {
     const s = this.stops[id] || this.stops.start;
     Object.assign(this.player, { x: s.spawn.x, y: s.spawn.y, moving: false, roll: null });
     if (this.blocked(this.player.x, this.player.y, 5, 3)) { const [x, y] = this.freeNear([Math.floor(s.spawn.x / ST), Math.floor(s.spawn.y / ST)]); this.player.x = x; this.player.y = y; }
     this.notes = [];
+    this.fun.reset();
     const sarge = this.npcs.find((n) => n.id === SARGE.id);
     if (sarge && !sarge.talked && (id || 'start') === 'start') this.g.log(`${SARGE.name} is waving at you from right by the camp. Walk up and press E to talk.`, '#ffd23f');
   }
@@ -650,7 +664,7 @@ export class Sandbox {
     this.t += dt;
     // talking: everyone keeps going, except whoever is talking to you
     if (!g.dialog) for (const n of this.npcs) n.talking = false;
-    if (!g.dialog) {
+    if (!g.dialog && !this.fun.frozen) {
       const dx = (input.down('right') || input.down('aimRight') ? 1 : 0) - (input.down('left') || input.down('aimLeft') ? 1 : 0);
       const dy = (input.down('down') || input.down('aimDown') ? 1 : 0) - (input.down('up') || input.down('aimUp') ? 1 : 0);
       p.moving = !!(dx || dy);
@@ -677,10 +691,11 @@ export class Sandbox {
         if (dx) p.flip = dx < 0;
         p.anim += dt;
       }
-      if (input.hit('talk') || input.hit('ok')) this.interact();
+      if ((input.hit('talk') || input.hit('ok')) && !this.fun.busy) this.interact();
     } else p.moving = false;
 
     this.updateNpcs(dt);
+    this.fun.update(dt);
     this.updateCritters(dt);
     this.updateParts(dt);
     for (const n of this.notes) n.t -= dt;
@@ -717,6 +732,7 @@ export class Sandbox {
     if (s) return this.tryEnter(s.id);
     const st = this.nearStation();
     if (st) return st.kind === 'bench' ? this.g.benchMenu() : this.g.brewMenu();
+    if (this.fun.interact()) return;
     const n = this.nearNpc();
     if (n) this.talk(n);
   }
@@ -779,6 +795,7 @@ export class Sandbox {
   updateNpcs(dt) {
     const p = this.player, rng = this.rng;
     for (const n of this.npcs) {
+      if (n.busy) continue; // in the middle of an activity
       n.bub && (n.bub.t -= dt) <= 0 && (n.bub = null);
       // the sergeant calls out on her own clock: every 6-9 ticks
       if (n.id === SARGE.id && !n.talking && (n.barkT -= dt) <= 0) {
@@ -972,6 +989,7 @@ export class Sandbox {
     for (const n of this.npcs) if (n.x > cx - 20 && n.x < cx + W + 20 && n.y > cy - 10 && n.y < cy + H + 30) list.push({ y: n.y, f: () => this.drawChar(ctx, R, n, n.frames, ox, oy) });
     for (const c of this.critters) if (c.st !== 'gone' && c.x > cx - 10 && c.x < cx + W + 10 && c.y > cy - 10 && c.y < cy + H + 40) list.push({ y: c.y + (c.z > 20 ? 400 : 0), f: () => this.drawCritter(R, c) });
     list.push({ y: p.y, f: () => this.drawPlayer(ctx, R, ox, oy) });
+    list.push(...this.fun.drawList(ctx, R, ox, oy));
     list.sort((a, b) => a.y - b.y);
     for (const e of list) e.f();
 
@@ -995,15 +1013,16 @@ export class Sandbox {
       }
     }
     for (const nt of this.notes) this.bubble(ctx, nt.text, nt.x + ox, nt.y + oy, nt.color === '#9cf0a0' ? '#1a3a1a' : '#3a1a1a', nt.color);
-    if (!g.dialog) {
+    if (!g.dialog && !this.fun.busy) {
       const door = this.nearDoor(), st = door ? null : this.nearStation();
-      const n = door || st ? null : this.nearNpc();
+      const n = door || st || this.fun.near() ? null : this.nearNpc();
       if (st) this.bubble(ctx, st.kind === 'bench' ? 'E: GUNSMITHING' : 'E: BREW', st.x + ox, st.y + oy - 34 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
       if (door) {
         const ok = canVisit(door.id, run.cleared);
         if (ok) this.bubble(ctx, `E: GO IN`, door.door.x + ox, door.door.y + oy - 20 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
       } else if (n) this.bubble(ctx, 'E: TALK', n.x + ox, n.y + oy - 42 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
     }
+    this.fun.drawOver(ctx, W, H, ox, oy);
   }
 
   drawTile(ctx, R, tx, ty) {
@@ -1223,6 +1242,7 @@ export class Sandbox {
     };
     hole(this.player.x + ox, this.player.y - 10 + oy, 84);
     for (const l of this.lights) hole(l.x + ox, l.y + oy, l.r * (1 + Math.sin(t * 9 + l.ph) * l.flicker));
+    for (const l of this.fun.lights()) hole(l.x + ox, l.y + oy, l.r);
     for (const c of this.critters) if (c.type === 'firefly' && Math.sin(t * 3 + c.hx) > -0.3) hole(c.x + ox, c.y - c.z + oy, 12);
     ctx.drawImage(this.shade, 0, 0);
     // warm glow on top of the fires
