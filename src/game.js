@@ -3256,6 +3256,7 @@ export class Game {
       this.burst(p.x + 5, p.y + 6, r.color, 16, 90);
       this.popup(r.name, p.x + 5, p.y - 14, r.color);
       sfx('door');
+      meow(); // every brew gets a meow (Kris)
       this.changed();
       return;
     }
@@ -3269,6 +3270,7 @@ export class Game {
     this.popup(r.name, p.x + 5, p.y - 14, r.color);
     this.burst(p.x + 5, p.y + 6, r.color, 10, 60);
     sfx('pickup');
+    meow(); // every brew gets a meow (Kris)
     this.changed();
   }
 
@@ -3430,7 +3432,7 @@ export class Game {
     const a = this.animal;
     const opts = mine.map((id) => ({
       label: `${GUN[id].name} (${run.guns[id].mag} + ${run.ammo[id] || 0} rounds)${id === run.slots[i] ? ' · in the slot' : ''}`,
-      fn: () => { this.setDialog(null); run.slots[i] = id; this.switchGun(id); this.changed(); },
+      fn: () => { this.setDialog(null); if (id !== run.slots[i]) meow(); run.slots[i] = id; this.switchGun(id); this.changed(); }, // a meow for a new gun in the slot (Kris)
     }));
     opts.push({ label: 'Cancel', fn: () => this.setDialog(null) });
     this.setDialog({ who: { id: a.id, name: a.name }, title: `${SLOT_LABELS[cls]} slot`, text: `Which gun goes in your ${SLOT_LABELS[cls]} slot?`, options: opts, sel: Math.max(0, mine.indexOf(run.slots[i])) });
