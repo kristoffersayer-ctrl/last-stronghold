@@ -10,7 +10,7 @@ const LOOKS = {
   foe: { body: '#e8584a', tip: '#8a1e2a', line: '#ff5a4a' }, // incoming fire is always red
   fmj: { body: '#fff0b0', tip: '#58b8e8', line: '#a8ecff' },
 };
-const SIZES = [[1.6, 1.3, 5], [3.6, 1.6, 11], [4.9, 1.6, 16]]; // half length, half width, streak: pellet, round, rifle round
+const SIZES = [[1.6, 1.3, 7], [3.6, 1.6, 16], [4.9, 1.6, 22]]; // half length, half width, streak: pellet, round, rifle round
 const made = new Map();
 function art(who, size, step) {
   const key = `${who}${size},${step}`;

@@ -2,7 +2,7 @@
 
 A tiny pixel-art side-scrolling shooter. After forty years of war, the animals have breached humanity's final fortress. Pick a cat, dog, raccoon, kangaroo or fox and fight your way in, level by level. It starts on a bright morning outside the walls and grows darker the deeper you go.
 
-The whole game is about 90 KB: plain JavaScript and a canvas, no engine, no build step, and every sprite is drawn in code. It uses about 4 MB of memory while running.
+The whole game is about 160 KB minified and compressed: plain JavaScript and a canvas, no engine, no build step, and every sprite is drawn in code. It uses about 13 MB of memory while running (script and drawn art).
 
 ## Play
 
@@ -71,6 +71,8 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
 - **Blank rooms, exit and checkpoint.** About a fifth of the rooms are left out of the maze and filled solid in the dark background colour, so mazes get a real shape (corridors, dead ends) instead of using every room. Blank rooms are always single rooms and never touch each other. The exit gatehouse is always the dead end farthest from the start, and the checkpoint flag sits on the way there, about halfway along (`BLANK_SHARE` in `src/levelgen.js`).
 - **Secret rooms.** A blank room that touches two or more rooms may be a secret room instead: its doorway into one neighbour is sealed with two bricks that look slightly off (a bevelled edge and a hairline seam). Until one of its bricks is broken, a secret room looks exactly like a solid blank room. Shoot each brick four times to break through (a frag grenade or a rocket breaks every brick it touches in one go). With Engineering 10 or more you can also dig the bricks out like clay (12 Engineering XP each; `SECRET_DIG_ENG` in src/game.js); inside is a hidden-cache chest. A secret room between two side-by-side rooms is often a shortcut with a sealed doorway on both sides (fine, since the exit still needs its key). The map chest doesn't reveal them (`SECRET_CHANCE`, `SHORTCUT_CHANCE`, `SECRET_HITS`).
 - **Big rooms.** Some rooms are 2x1 halls or 2x2 two-storey halls with a platform deck in the middle, built from rooms the maze already joins (so there is still one route).
+- **Graphics.** Still drawn in code, no image files. Rock, walls and ground are textured and baked into small tiles of canvas that redraw only when something in them changes. Each phase has its own room backdrops, decorations, lamps, sunbeams and coloured light. Flicker is slow and slight on purpose; nothing flashes.
+- **Bullets and brass.** A bullet is a small brass round with a copper nose and a thin streak fading behind it. Enemy shots are always red. Every shot throws a spent case (a red shell from shotguns) that bounces and vanishes after about two seconds.
 - **Gun battles get harder.** The table at the bottom of `src/enemies.js` (`DIFFICULTY`) sets, per level, how often humans shoot, extra shots per burst, aim, sight range, and how likely they are to drop a dirt block and fight from behind it (duck, pop up, shoot, duck). Edit the numbers there to tune it.
 - **Crawl gaps and windows.** Some doorways are only one tile high (crouch with S and crawl under, or roll through), and some are windows halfway up the wall that you jump through.
 - **High doorways.** Some doorways between side-by-side rooms are high up the wall, too high to jump. The room you come from has a dirt pile: dig it, then stack three blocks against the wall (or hold right click aiming down and jump) and jump through. Cats (double jump) and raccoons (wall climb) can sometimes skip the building.
@@ -132,6 +134,7 @@ Press **D** on the title screen and type the password to open a dev menu. W/S pi
 | `src/game.js` | Game states, physics, enemies, loot, dialogue, drawing |
 | `src/ui.js` | Log box, dialogue box, side panel tabs and status box |
 | `src/art.js` | All sprites, tiles and backdrops, drawn in code |
+| `src/gfx/` | The look of the worlds: `side.js` (levels), `town.js` (sandboxes), `bullets.js` (bullets and spent brass), `core.js` (shared shading and light) |
 | `src/theme.js` | Per-level palette from bright to dark |
 | `src/animals.js` | Playable animals and hostages |
 | `src/prices.js` | **Every scrap price** (shop, hostage trades, extended mags, ransom). Edit the numbers here. |
