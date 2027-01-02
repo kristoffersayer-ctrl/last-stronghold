@@ -1,4 +1,4 @@
-# Final Dawn
+# Last Stronghold
 
 A tiny pixel-art side-scrolling shooter. After forty years of war, the animals have breached humanity's final fortress. Pick a cat, dog, raccoon, kangaroo or fox and fight your way in, level by level. It starts on a bright morning outside the walls and grows darker the deeper you go.
 
@@ -6,7 +6,7 @@ The whole game is about 160 KB minified and compressed: plain JavaScript and a c
 
 ## Play
 
-**Offline, no install:** double-click `FinalDawn-offline.html` (it's in the repo, so it's also in GitHub's Download ZIP). It is the whole game in one file and runs from disk in Chrome, Edge or Firefox. It's a snapshot: rebuild it with `npm run offline` after changes (needs Node; esbuild comes through npx). Saves in the offline file are kept apart from the online version.
+**Offline, no install:** double-click `LastStronghold-offline.html` (it's in the repo, so it's also in GitHub's Download ZIP). It is the whole game in one file and runs from disk in Chrome, Edge or Firefox. It's a snapshot: rebuild it with `npm run offline` after changes (needs Node; esbuild comes through npx). Saves in the offline file are kept apart from the online version.
 
 Or open `index.html` through any static web server:
 

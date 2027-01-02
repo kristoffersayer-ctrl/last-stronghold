@@ -1,4 +1,4 @@
-// Offline build: `npm run offline` writes FinalDawn-offline.html, the whole
+// Offline build: `npm run offline` writes LastStronghold-offline.html, the whole
 // game in one file (every module bundled into a plain script), so it opens
 // with a double-click from disk in Chrome, Firefox or Edge. No server needed.
 // Uses esbuild through npx (downloaded on first run). Not part of the normal
@@ -23,5 +23,5 @@ html = html.replace(/<!-- stamp:start[\s\S]*?<!-- stamp:end -->\n?/, '');
 const tag = '<script type="module">import "./src/main.js";</script>';
 if (!html.includes(tag)) throw new Error('module script tag not found in index.html');
 html = html.replace(tag, () => `<script>\n${js}</script>`);
-writeFileSync(join(root, 'FinalDawn-offline.html'), html);
-console.log(`FinalDawn-offline.html: ${(html.length / 1024).toFixed(0)} KB`);
+writeFileSync(join(root, 'LastStronghold-offline.html'), html);
+console.log(`LastStronghold-offline.html: ${(html.length / 1024).toFixed(0)} KB`);
