@@ -12,11 +12,11 @@ import { input } from './input.js';
 import { sfx } from './sfx.js';
 import { meow, readyCat } from './cat.js';
 
-// Kris's macaroni logo as 72 x 32 pixel art: run-length pairs of
-// (colour 0-3, count as a letter a=1 .. z=26). 0 is the background.
+// Kris's macaroni logo (after Jess's drawing) as 72 x 32 pixel art: run-length pairs of
+// (colour 0-4, count as a letter a=1 .. z=26). 0 is the background.
 const LOGO_W = 72, LOGO_H = 32;
-const LOGO_RLE = '0h1b3g1a2b0z0i1a3e1b0n1a3k1a2c1a0z0f1b3h1b0j1a3l2e1a0z0e1b3k1a0g1a3l2h1a0z0b1a2a1a3l1b0e3d1d3d1a2k1a0v1b2e3e1c3e1a0c1a3c1e3c1a2m1a0s1a2h3f1c3e1a0b3d1d3c1a2r1a0l2m1a3d1d3e0a1a3i1c2t1b0e1a2q1a3l0a3i1e2v1a2b1a2s1a3k1a3i1f2z2p1d3j1a3g1j2z2l1g3i0a3e1n2z2f1s0b1u2z2b1u0c1y2u1w0c1z1a2p1y0d1z1z1o0f1z1z1n0g1z1z1l0i1z1z1k0i1z1z1i0m1z1z1f0n1z1z1e0q1z1z1a0u1z1x0w1z1u0z0a1z1q0z0d1z1n0z0h1z1h0z0o1z1c0z0r1z0z0w1u0z0z0g1k0z0c';
-const LOGO_COLORS = [null, '#ffc90e', '#c6a839', '#fff200'];
+const LOGO_RLE = '0z0z0z0h3i0z3i0y3m0x3m0u3o0v3o0r3f1e3f0v3f1e3f0o3f1f3e2a0v2a3e1f3f0n3e1f3f2a0v2a3f1f3e0n3f1c3g2b0v2b3g1c3f0n3n4a2c0v2c4a3n0n2a3k4c2c0v2c4c3k2a0o2b3f1c4d2c0t2c4d1c3f2b0p2b4c1g4c2c0t2c4c1g4c2b0p2c4b1g4d2c0r2c4d1g4b2c0p2c4c1g4c2c0r2c4c1g4c2c0q2b4c1g4d2c0p2c4d1g4c2b0r2c4c1g4d2d0l2d4d1g4c2c0s2b4c1h4d2d0j2d4d1h4c2b0t2c4c1h4e2n4e1h4c2c0u2c4c1h4e2l4e1h4c2c0w2b4d1h4h2d4h1h4d2b0x2c4c1j4p1j4c2c0y2c4d1k4j1k4d2c0z0a2c4d1z1d4d2c0z0c2c4d1z1b4d2c0z0e2d4d1x4d2d0z0g2d4e1t4e2d0z0j2d4f1n4f2d0z0n2d4v2d0z0q2f4p2f0z0u2i4d2i0z0z0a2p0z0z0z0v';
+const LOGO_COLORS = [null, '#ffc90e', '#ce8410', '#fff200', '#eca810'];
 const LOGO_BG = '#300a24';
 const HEART = ['0110110', '1111111', '1111111', '0111110', '0011100', '0001000'];
 
