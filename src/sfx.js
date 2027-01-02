@@ -95,7 +95,7 @@ export function reloadPlan(id, time, n = 1) {
 // How loud each sound plays in the game. Shots stay well under full volume so
 // they don't drown out everything else.
 const YOURS = 0.35, THEIRS = 0.55;
-const LEVEL = { boom: 0.42, blast: 0.34, rev: 1.5, empty: 3, jumpB: 1.3, pump: 0.38, double: 0.42, rockets: 0.45, rollG: 0.7 };
+const LEVEL = { boom: 0.42, blast: 0.34, rev: 1.5, empty: 3, jumpB: 1.3, pump: 0.38, double: 0.42, rockets: 0.45, rollG: 0.47 };
 const QUIET = { rack: 0.75, out: 0.9, in: 0.9, case: 0.22, shell: 0.5, close: 0.5, cyl: 0.9, rocketI: 0.35 };
 export const levelOf = (name) => LEVEL[name] ?? QUIET[/^(rack|out|in|case|shell|close|cyl|rocketI)(?=[A-Z]|n$)/.exec(name)?.[1]] ?? (/^foe/.test(name) ? THEIRS : GUN_SOUNDS.includes(name) ? YOURS : 1);
 export const GUN_SOUNDS = ['revolver', 'nine', 'fortyfive', 'pump', 'double', 'tommy', 'mpk', 'hunting', 'arburst', 'arauto', 'rockets', 'mg'];
