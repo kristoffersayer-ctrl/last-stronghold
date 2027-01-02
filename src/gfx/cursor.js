@@ -13,7 +13,7 @@ export const CURSORS = {
 };
 export const HOT = { paw: 2 }; // cells the aiming point sits below the middle
 export function drawCursor(name, main = '#ffe14a', centre = '#ff3b30', s = 2) {
-  const at = CURSORS[name], pad = s / 2, [c, x] = makeCanvas(N * s + s, N * s + s);
+  const at = CURSORS[name], pad = s >> 1, [c, x] = makeCanvas(N * s + s, N * s + s);
   const put = (i, j, col) => { x.fillStyle = col; x.fillRect(pad + i * s, pad + j * s, s, s); };
   const on = (i, j) => at(i - M, j - M);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
