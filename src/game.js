@@ -906,7 +906,7 @@ export class Game {
         this.titleScroll += dt * 20;
         if (input.hit('right')) { this.state = 'devpass'; this.devTyped = ''; this.devMsg = ''; sfx('select'); }
         else if (input.hit('dig')) this.openCoop(); // C: play together
-        else if (input.confirm()) { this.state = 'select'; sfx('select'); }
+        else if (input.confirm()) { this.state = 'select'; sfx('select'); meow(); }
         break;
       case 'coop':
         this.titleScroll += dt * 20;
@@ -964,7 +964,7 @@ export class Game {
       case 'clear':
         this.timer += dt;
         this.updateFx(dt);
-        if (this.timer > 0.8 && input.confirm()) this.coop ? this.coop.next() : this.finishNode();
+        if (this.timer > 0.8 && input.confirm()) { if (!this.coop || this.coop.host) meow(); this.coop ? this.coop.next() : this.finishNode(); }
         break;
       case 'map':
         this.updateMap(dt);
@@ -976,7 +976,7 @@ export class Game {
         break;
       case 'won':
         this.timer += dt;
-        if (this.timer > WON_TIME || (this.timer > 1.5 && input.confirm())) this.rollCredits();
+        if (this.timer > 1.5 && input.confirm()) { meow(); this.rollCredits(); } else if (this.timer > WON_TIME) this.rollCredits();
         break;
       case 'credits':
         if (this.credits.update(dt, input.confirm() || input.hit('back'))) { this.credits = null; if (this.coop) this.coop.backToRoom(); else this.state = 'title'; this.changed(); }
@@ -994,7 +994,7 @@ export class Game {
         break;
       case 'over':
         this.timer += dt;
-        if (this.timer > 0.8 && input.confirm()) this.state = 'title';
+        if (this.timer > 0.8 && input.confirm()) { meow(); this.state = 'title'; }
         break;
     }
   }
