@@ -15,12 +15,16 @@ const SOUNDS = {
   select: ['square', 600, 600, 0.04, 0.03],
 };
 
-export function sfx(name) {
+export const note = (hz) => play(['triangle', hz, hz * 0.98, 0.45, 0.07]); // a bell
+
+export const sfx = (name) => play(SOUNDS[name]);
+
+function play(sound) {
   if (muted) return;
   try {
     ac ||= new (window.AudioContext || window.webkitAudioContext)();
     if (ac.state === 'suspended') ac.resume();
-    const [type, f0, f1, dur, vol] = SOUNDS[name];
+    const [type, f0, f1, dur, vol] = sound;
     const o = ac.createOscillator();
     const g = ac.createGain();
     const t = ac.currentTime;
