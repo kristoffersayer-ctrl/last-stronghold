@@ -26,7 +26,7 @@ export const ANIMALS = [
       weak: ['Average speed and jump', 'Easy for guards to notice (low Stealth)'],
       tip: 'When the way is blocked, dig a new one.',
     },
-    look: { fur: '#7a5434', dark: '#241a14', belly: '#8e6642', ear: 'rose', snout: 'mastiff', tail: 'taper', brindle: '#3a2618', wrinkles: '#4a3220', eye: '#8e4e1c', maskColor: '#17110e' },
+    look: { fur: '#7a5434', dark: '#241a14', belly: '#8e6642', tail: 'taper', build: 'mastiff', brindle: '#3a2618', wrinkles: '#4a3220', eye: '#4a2a14', maskColor: '#1c1511' },
   },
   {
     id: 'raccoon', name: 'Raccoon', speed: 100, jump: 330, luck: 2, skills: { attack: 5, defense: 5, agility: 6, engineering: 8, stealth: 6, arcana: 5 },

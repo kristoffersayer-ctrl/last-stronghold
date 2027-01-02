@@ -42,6 +42,27 @@ export function outline(c, x, color = OUTLINE) {
 
 // ---------------------------------------------------------------- critters
 
+// Maz the brindle bullmastiff (Kris): a big square head on a thick neck, a short,
+// deep black muzzle with heavy jowls hanging past the jaw, small folded ears, a
+// furrowed brow, dark brown eyes. Facing right in 24x24 critter space.
+function drawMastiffHead(R, look) {
+  const { fur, dark } = look, m = look.maskColor || '#17110e', b = look.brindle || dark, w = look.wrinkles || dark;
+  R(10, 11, 6, 3, fur); // thick neck
+  R(10, 3, 8, 1, fur); R(9, 4, 10, 7, fur); R(10, 11, 7, 1, fur); // square skull
+  R(8, 5, 1, 5, fur); // broad cheeks
+  R(9, 3, 2, 2, dark); R(8, 4, 2, 3, dark); // far ear, folded
+  R(15, 2, 3, 2, dark); R(18, 3, 1, 2, dark); // near ear, folded (rose)
+  R(13, 4, 4, 1, w); R(12, 5, 1, 1, w); R(14, 5, 2, 1, w); // furrowed brow
+  R(11, 6, 1, 3, b); R(10, 9, 1, 2, b); R(13, 9, 1, 2, b); // brindle streaks
+  R(15, 6, 3, 3, m); // dark mask around the eye
+  R(17, 6, 5, 6, m); // short, deep muzzle
+  R(16, 10, 6, 3, m); R(18, 13, 4, 1, m); // heavy jowls hanging past the jaw
+  R(17, 6, 3, 1, '#2e2320'); // light catching the top of the muzzle
+  R(20, 6, 2, 2, '#050406'); R(21, 6, 1, 1, '#4a4246'); // nose
+  R(18, 11, 3, 1, '#34251f'); // mouth line
+  R(15, 7, 2, 2, look.eye || '#4a2a14'); R(15, 7, 1, 1, '#ffffff'); // eye with a glint
+}
+
 // frame: 0 idle, 1 run A, 2 run B, 3 jump. Facing right, 24x24, feet at y 23.
 // gear: worn armour, { head, body, legs, feet } set ids plus full (the set id when all four match).
 export function drawCritter(look, frame, gun = true, gear = null) {
@@ -64,57 +85,55 @@ export function drawCritter(look, frame, gun = true, gear = null) {
   // legs
   // frames: 0 stand, 1-2 walk, 3 jump, 4 wall slide (facing the wall, knees tucked, paws braced on it)
   const legs = [[[9, 20, 3], [13, 20, 3]], [[7, 20, 3], [14, 19, 3]], [[10, 20, 3], [12, 20, 3]], [[8, 19, 2], [14, 18, 2]], [[9, 19, 3]]][frame];
+  const mastiff = look.build === 'mastiff'; // Maz: big square head, heavy jowls, barrel chest, thick legs
   for (const [lx, ly, lh] of legs) {
-    R(lx, ly, 2, lh, dark);
-    R(lx, ly + lh - 1, look.bigFeet ? 4 : 3, 1, dark);
+    R(lx, ly, mastiff ? 3 : 2, lh, dark);
+    R(lx, ly + lh - 1, look.bigFeet || mastiff ? 4 : 3, 1, dark);
   }
 
   if (frame === 4) { R(13, 18, 6, 2, dark); R(19, 15, 2, 5, dark); } // back leg kicked out, foot flat on the wall
   if (gear) drawGearLower(R, gear, legs, look);
 
   // body
-  R(9, 13 + by, 6, 1, fur);
-  R(8, 14 + by, 8, 5 - by, fur);
-  R(9, 19, 6, 1, fur);
-  R(12, 15 + by, 3, 4, belly);
+  if (mastiff) {
+    R(8, 13, 9, 1, fur); R(7, 14, 11, 5, fur); R(8, 19, 9, 1, fur); // barrel chest
+    R(13, 15, 4, 4, belly);
+  } else {
+    R(9, 13 + by, 6, 1, fur);
+    R(8, 14 + by, 8, 5 - by, fur);
+    R(9, 19, 6, 1, fur);
+    R(12, 15 + by, 3, 4, belly);
+  }
   if (look.stripes) { R(9, 15, 1, 3, dark); R(11, 14, 1, 2, dark); }
-  if (look.brindle) { const b = look.brindle; R(9, 14 + by, 1, 3, b); R(10, 16, 1, 2, b); R(11, 14 + by, 1, 2, b); R(13, 17, 1, 2, b); R(14, 15 + by, 1, 2, b); R(15, 17, 1, 1, b); } // brindle streaks
+  if (look.brindle) { const b = look.brindle; R(8, 15, 1, 3, b); R(10, 14, 1, 3, b); R(11, 17, 1, 2, b); R(12, 14, 1, 2, b); R(14, 15, 1, 2, b); R(16, 16, 1, 2, b); } // brindle streaks
 
   if (gear?.body) KIT[gear.body].body(R);
 
   // head
-  D(13, 8 + by, 5, fur);
-  R(10, 6 + by, 2, 1, look.big ? fur : fur);
-  switch (look.ear) {
-    case 'pointy': R(9, 3, 3, 2, fur); R(10, 1, 1, 2, fur); R(14, 2, 3, 2, fur); R(15, 1, 1, 1, fur); R(15, 3, 1, 1, belly); break;
-    case 'bigpointy': R(9, 2, 3, 3, fur); R(9, 0, 2, 2, fur); R(14, 1, 3, 3, fur); R(15, 0, 1, 1, dark); R(15, 2, 1, 2, belly); break;
-    case 'floppy': R(8, 4, 3, 7, dark); R(9, 10, 2, 1, dark); break;
-    case 'round': D(10, 3 + by, 2, dark); D(15, 3 + by, 2, dark); R(15, 3 + by, 1, 1, belly); break;
-    case 'tall': R(10, 0, 2, 5, fur); R(13, 0, 2, 5, fur); R(13, 1, 1, 3, belly); break;
-    case 'long': R(11, 0, 2, 5, fur); R(14, 0, 2, 4, fur); R(14, 1, 1, 2, '#f2b8c8'); break;
-    case 'rose': R(9, 3 + by, 3, 3, dark); R(8, 5 + by, 2, 2, dark); R(15, 3 + by, 3, 2, dark); R(17, 4 + by, 1, 2, dark); break; // small folded mastiff ears
-  }
-  if (look.stripe) R(12, 3 + by, 2, 7, '#f4f4f4');
-  if (look.mask) R(12, 6 + by, 6, 3, dark);
-  if (look.stripes) { R(12, 4, 1, 2, dark); R(14, 4, 1, 2, dark); }
-  switch (look.snout) {
-    case 'short': R(17, 8 + by, 2, 3, belly); R(19, 8 + by, 1, 1, dark); break;
-    case 'long': R(17, 9 + by, 4, 2, belly); R(20, 8 + by, 2, 2, fur); R(21, 8 + by, 1, 1, OUTLINE); break;
-    case 'muzzle': R(17, 8 + by, 3, 4, belly); R(19, 8 + by, 2, 2, OUTLINE); break;
-    case 'mastiff': { // broad black muzzle with heavy jowls (Maz)
-      const m = look.maskColor || '#17110e';
-      R(16, 7 + by, 3, 3, m); // dark mask around the eye
-      R(17, 8 + by, 4, 4, m); R(16, 11 + by, 4, 2, m); R(15, 12 + by, 2, 1, m);
-      R(19, 8 + by, 2, 2, '#050406'); R(20, 8 + by, 1, 1, '#3a3236'); // nose
-      R(18, 11 + by, 2, 1, '#2a1e1a');
-      break;
+  if (mastiff) drawMastiffHead(R, look);
+  else D(13, 8 + by, 5, fur);
+  if (!mastiff) {
+    R(10, 6 + by, 2, 1, look.big ? fur : fur);
+    switch (look.ear) {
+      case 'pointy': R(9, 3, 3, 2, fur); R(10, 1, 1, 2, fur); R(14, 2, 3, 2, fur); R(15, 1, 1, 1, fur); R(15, 3, 1, 1, belly); break;
+      case 'bigpointy': R(9, 2, 3, 3, fur); R(9, 0, 2, 2, fur); R(14, 1, 3, 3, fur); R(15, 0, 1, 1, dark); R(15, 2, 1, 2, belly); break;
+      case 'floppy': R(8, 4, 3, 7, dark); R(9, 10, 2, 1, dark); break;
+      case 'round': D(10, 3 + by, 2, dark); D(15, 3 + by, 2, dark); R(15, 3 + by, 1, 1, belly); break;
+      case 'tall': R(10, 0, 2, 5, fur); R(13, 0, 2, 5, fur); R(13, 1, 1, 3, belly); break;
+      case 'long': R(11, 0, 2, 5, fur); R(14, 0, 2, 4, fur); R(14, 1, 1, 2, '#f2b8c8'); break;
     }
+    if (look.stripe) R(12, 3 + by, 2, 7, '#f4f4f4');
+    if (look.mask) R(12, 6 + by, 6, 3, dark);
+    if (look.stripes) { R(12, 4, 1, 2, dark); R(14, 4, 1, 2, dark); }
+    switch (look.snout) {
+      case 'short': R(17, 8 + by, 2, 3, belly); R(19, 8 + by, 1, 1, dark); break;
+      case 'long': R(17, 9 + by, 4, 2, belly); R(20, 8 + by, 2, 2, fur); R(21, 8 + by, 1, 1, OUTLINE); break;
+      case 'muzzle': R(17, 8 + by, 3, 4, belly); R(19, 8 + by, 2, 2, OUTLINE); break;
+    }
+    R(10, 10 + by, 3, 1, belly);
+    R(15, 7 + by, 2, 2, '#18121e');
+    R(15, 7 + by, 1, 1, '#ffffff');
   }
-  R(10, 10 + by, 3, 1, belly);
-  if (look.wrinkles) { R(13, 4 + by, 3, 1, look.wrinkles); R(14, 5 + by, 2, 1, look.wrinkles); } // furrowed brow
-  if (look.brindle) { R(11, 6 + by, 1, 2, look.brindle); R(12, 10 + by, 1, 2, look.brindle); }
-  R(15, 7 + by, 2, 2, look.eye || '#18121e');
-  R(15, 7 + by, 1, 1, '#ffffff');
 
   if (gear?.head) KIT[gear.head].head(R, by, gear.full === gear.head);
   if (gear?.full) KIT[gear.full].extra?.(R);
