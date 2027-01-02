@@ -48,7 +48,7 @@ export function eject(list, x, y, face, cls) {
   if (list.length >= MAX_CASES) list.shift();
   list.push({ x, y, vx: -face * (35 + Math.random() * 45), vy: -130 - Math.random() * 50, t: CASE_LIFE, spin: Math.random() * 4, shell: cls === 'shotgun', long: cls === 'rifle' || cls === 'heavy' });
 }
-export function updateCases(list, dt, floorAt) {
+export function updateCases(list, dt, floorAt, landed) {
   for (let i = list.length - 1; i >= 0; i--) {
     const c = list[i];
     if ((c.t -= dt) <= 0) { list.splice(i, 1); continue; }
@@ -57,6 +57,7 @@ export function updateCases(list, dt, floorAt) {
     const nx = c.x + c.vx * dt, ny = c.y + c.vy * dt;
     if (floorAt(nx, c.y, c.y)) c.vx *= -0.4; else c.x = nx;
     if (floorAt(c.x, ny + (c.vy > 0 ? 1 : 0), c.y)) {
+      if (c.vy > 70) landed?.(c.shell, Math.min(1, c.vy / 260));
       if (c.vy > 0) { c.y = Math.floor((ny + 1) / 16) * 16 - 1; if (c.vy < 60) { c.rest = true; c.spin = 0; } }
       c.vy *= -0.38; c.vx *= 0.55;
     } else c.y = ny;
@@ -75,6 +76,49 @@ export function drawCases(ctx, list) {
       else ctx.fillRect(x + o, y + (f === 1 ? o : -o), 1, 2);
     };
     for (let i = 0; i < n; i++) put(i, i ? a : b);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------- rocket smoke
+// Soft round puffs that start as flame, cool to grey and fade (Kris: show the
+// discharge out of the back). Small, and nothing flashes.
+const HOT = ['#fff0b0', '#ffc04a', '#f08a30', '#c85a30'], SMOKE = ['#a59cae', '#8a8294', '#6f687a'], MAX_PUFFS = 90;
+function puff(list, x, y, vx, vy, life, r0, r1, hot) {
+  if (list.length >= MAX_PUFFS) list.shift();
+  list.push({ x, y, vx, vy, t: 0, life, r0, r1, hot, tone: Math.floor(Math.random() * 3) });
+}
+// The blast out of the back of the tube: (x, y) is its open back end, a the way it is aimed.
+export function backBlast(list, x, y, a) {
+  for (let i = 0; i < 16; i++) {
+    const far = i / 15, b = a + Math.PI + (Math.random() - 0.5) * (0.35 + far * 0.35), v = 30 + far * 130 + Math.random() * 20;
+    puff(list, x - Math.cos(a) * far * 5, y - Math.sin(a) * far * 5, Math.cos(b) * v, Math.sin(b) * v, 0.35 + Math.random() * 0.4, 1, 2 + Math.random() * 2, 0.22 + far * 0.12);
+  }
+}
+// One step of the trail behind a flying rocket.
+export function exhaust(list, b) {
+  const v = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / v, uy = b.vy / v;
+  puff(list, b.x - ux * 6, b.y - uy * 6, -ux * 22 + (Math.random() - 0.5) * 14, -uy * 22 + (Math.random() - 0.5) * 14, 0.3 + Math.random() * 0.25, 1, 2.2, 0.25);
+}
+export function updatePuffs(list, dt, solid) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const p = list[i];
+    if ((p.t += dt) >= p.life) { list.splice(i, 1); continue; }
+    const nx = p.x + p.vx * dt, ny = p.y + p.vy * dt, drag = 1 - Math.min(1, dt * 5);
+    if (solid(nx, p.y)) p.vx *= -0.2; else p.x = nx;
+    if (solid(p.x, ny)) p.vy *= -0.2; else p.y = ny;
+    p.vx *= drag; p.vy = p.vy * drag - 14 * dt; // smoke slows down and drifts up
+  }
+}
+export function drawPuffs(ctx, list) {
+  for (const p of list) {
+    const k = p.t / p.life, r = p.r0 + (p.r1 - p.r0) * Math.min(1, k * 1.8), x = Math.round(p.x), y = Math.round(p.y), R = Math.ceil(r);
+    ctx.fillStyle = k < p.hot ? HOT[Math.min(3, Math.floor((k / p.hot) * 4))] : SMOKE[p.tone];
+    ctx.globalAlpha = k < p.hot ? 0.95 : 0.6 * (1 - (k - p.hot) / (1 - p.hot));
+    for (let j = -R; j <= R; j++) {
+      const w = Math.round(Math.sqrt(Math.max(0, r * r - j * j)) * 0.85 + 0.2);
+      if (Math.abs(j) <= r) ctx.fillRect(x - w, y + j, w * 2 + 1, 1);
+    }
   }
   ctx.globalAlpha = 1;
 }

@@ -22,11 +22,15 @@ import {
 import { drawText, drawCentered, textWidth } from './font.js';
 import { polish, silhouette } from './gfx/core.js';
 import { drawBack, drawFront, drawLight } from './gfx/side.js';
-import { drawBullet, eject, updateCases, drawCases } from './gfx/bullets.js';
+import { drawBullet, eject, updateCases, drawCases, backBlast, exhaust, updatePuffs, drawPuffs } from './gfx/bullets.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
-import { sfx, toggleMute } from './sfx.js';
-import { SKILLS, levelFor, startingXp, effects, XP_RATE, SKILL_XP, CONCRETE_ENG, HACK_ENG, XP_TABLE, MAX_LEVEL } from './skills.js';
+import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
+import { music } from './music.js';
+import { HELP, callFriend, updateHelper } from './helpers.js';
+import { best, record, daily, dayName, today } from './records.js';
+import { makeRng } from './rng.js';
+import { SKILLS, levelFor, startingXp, effects, XP_RATE, SKILL_XP, CONCRETE_ENG, HACK_ENG, PERK, XP_TABLE, MAX_LEVEL } from './skills.js';
 
 // The view is 216 game pixels tall (zoomed in so the animals read big);
 // its width follows the shape of the box it is shown in.
@@ -37,6 +41,9 @@ export function setViewWidth(w) {
 }
 // Locked chests (Kris): a combo of 3/4/5 numbers (1-5, was 1-3) for tiers 1/2/3,
 // 5 tries before the lock scrambles, and Engineering XP for opening one.
+const PHASE_TUNES = ['meadow', 'market', 'courtyard', 'castle', 'dungeon'];
+// Freeing every prisoner in a phase (Kris): a golden-chest Item and this much score.
+export const ALL_FREED_SCORE = 10;
 export const HACK_XP = 30; // Engineering XP for hacking a turret
 export const EXIT_UNLOCK_XP = 100; // Engineering XP for unlocking a dungeon's exit door (Kris)
 export const LOCK_CHANCE = 0.25; // share of plain chests that are locked
@@ -57,6 +64,10 @@ export const WARDEN_FOOT = { walk: 62, reach: 150, pelletLife: 0.5, dmg: [3, 2, 
 export const MARSHAL = { down: 1, hang: 3.5, up: 1, sneak: 3, gap: [1, 1.7], sneakChance: 1 / 3, drop: [5, 6], sniperDmg: 1.5, sniperSpeed: 720, sneakTaken: 2 };
 // The Captain of the Guard (phase 3 boss, Kris: highly agile and quick).
 export const CAPTAIN = { run: 115, leap: 340, dash: 280, dodge: 0.55, helpEvery: [18, 24], helpMax: 2 };
+// The Human King (phase 5 boss, Kris: borrow from the other bosses). Health
+// shares where he changes style, lobbed shells per volley on the war throne,
+// rope attacks before he drops in, and seconds he then fights on the floor.
+export const KING = { at: [0.68, 0.36], shield: 0.5, lobs: 3, lobEvery: [3.4, 4.4], ropes: 2, foot: 8 };
 export const LOCK_MAX = 5; // each number is 1 to LOCK_MAX (Kris)
 // Dialogue portrait for a combination lock: the chest with a big padlock.
 function lockPortrait(chest) {
@@ -215,6 +226,7 @@ export class Game {
     const before = this.lv[id];
     this.run.xp[id] += raw ? amount : amount * XP_RATE * (SKILL_XP[id] || 1);
     const after = levelFor(this.run.xp[id]);
+    if (before < PERK && after >= PERK) this.log(`${SKILLS.find((k) => k.id === id).name} ${PERK}! New perk: ${SKILLS.find((k) => k.id === id).perk}.`, '#ffd23f');
     if (after === before) {
       if (this.ui && this.ui.tab === 'skills') this.ui.dirty = true;
       return;
@@ -382,6 +394,7 @@ export class Game {
   // Called when you walk out of a level's exit.
   finishNode() {
     const run = this.run, id = run.inLevel;
+    if (run.daily) return this.endPractice();
     run.inLevel = null;
     if (id && !run.cleared.includes(id)) run.cleared.push(id);
     if (id && NODES[id].gate) {
@@ -389,6 +402,7 @@ export class Game {
         this.state = 'won';
         this.timer = 0;
         this.log(`The last king of men has fallen. Final score: ${run.score}.`, '#ffd23f');
+        if (!run.dev && run.clears >= PHASE_COUNT * 3) this.runRecord = record('run', 'full', run.time, run.animal);
         this.changed();
         return;
       }
@@ -400,6 +414,16 @@ export class Game {
       this.log(`Phase ${run.phase}: ${phaseName(run.phase)}. ${PHASES[run.phase - 1].sub}.`, '#ffd23f');
     }
     this.openMap();
+  }
+
+  // The daily dungeon: one level, the same for everyone that day, against the clock.
+  startDaily() {
+    const d = daily();
+    this.newRun(this.sel, true);
+    Object.assign(this.run, { daily: d.date, seed: d.seed, phase: d.phase, inLevel: 'daily', tipShown: true });
+    sfx('door');
+    this.startLevel(d.level, 'daily');
+    this.log(`The daily dungeon for ${dayName(d.date)}. Everyone gets this same maze today. Find the key, reach the exit, beat the clock.`, '#9cf0a0');
   }
 
   // Practice: a throwaway run in a tiny fixed level, then back to the picker.
@@ -459,6 +483,7 @@ export class Game {
 
   exitLevel() {
     this.setDialog(null);
+    if (this.run.daily) { sfx('door'); this.log('You leave the daily dungeon. Try again any time today.', '#9a8a99'); return this.endPractice(); }
     this.run = this.levelEntry;
     this.levelEntry = null;
     this.refreshSkills();
@@ -521,7 +546,7 @@ export class Game {
     const bossType = PHASE_BOSS[run.phase - 1];
     const lvl = id === 'practice' ? buildPractice() : bossRoom ? buildBossRoom(n, run.phase) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n, run.puzzleSeed ?? run.seed) : generateLevel((run.seed + n * 7919) >>> 0, n, { phase: run.phase });
     if (bossRoom) this.theme.light = Math.min(this.theme.light, 0.45); // boss rooms are lit up for the fight
-    this.levelLabel = id === 'practice' ? 'Practice' : bossRoom ? (run.phase === PHASE_COUNT ? 'The Deep Cell' : 'Boss room') : nodeTitle(run.phase, id);
+    this.levelLabel = id === 'practice' ? 'Practice' : id === 'daily' ? 'Daily dungeon' : bossRoom ? (run.phase === PHASE_COUNT ? 'The Deep Cell' : 'Boss room') : nodeTitle(run.phase, id);
     this.door = null;
     this.doorT = 0;
     this.doorHint = false;
@@ -544,6 +569,10 @@ export class Game {
     this.turrets = [];
     this.hacked = []; // turrets you hacked: they shoot humans, and nothing you fire hurts them
     this.nearTurret = null;
+    this.nearSneak = null;
+    this.helper = null; // a freed prisoner lending a paw
+    this.helpUsed = false; // one call per level
+    this.windUsed = false; // Defense 20: second wind, once per level
     this.chests = [];
     this.keys = [];
     this.flags = [];
@@ -552,6 +581,7 @@ export class Game {
     this.popups = [];
     this.particles = [];
     this.cases = []; // spent brass
+    this.puffs = []; // rocket smoke
     this.grenades = [];
     this.clouds = []; // blast areas being shown, and mustard gas while it lingers
     this.keysHeld = new Set();
@@ -561,19 +591,20 @@ export class Game {
     this.found = 0;
     this.hostage = null;
     this.warned = {};
+    const roll = run.daily ? makeRng(run.seed ^ 0x5bd1e995).next : Math.random; // the daily's humans and locks are the same for everyone
     for (const e of lvl.entities) {
       const px = e.x * TILE, foot = (e.y + 1) * TILE;
       switch (e.type) {
         case 'start': this.spawn = { x: px + 3, y: foot - PH }; break;
         case 'guard': {
-          const type = pickEnemy(n), d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (n - 1));
+          const type = pickEnemy(n, roll), d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (n - 1));
           this.guards.push({ type, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: Math.random() < 0.5 ? -1 : 1, hp, maxHp: hp, cd: 0.6 + Math.random(), flash: 0, aim: 0, shots: 0, hop: 0 });
           break;
         }
         case 'boss': {
           const d = ENEMIES[bossType];
           this.boss = { type: bossType, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp: d.hp, maxHp: d.hp, cd: 2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true, pattern: 0 };
-          if (d.truck) Object.assign(this.boss, { mode: 'truck', w: TRUCK.w, h: TRUCK.h, x: px + 8 - TRUCK.w / 2, y: foot - TRUCK.h, act: 'drive', actT: 1.5 });
+          if (d.truck || d.king) Object.assign(this.boss, { mode: 'truck', w: TRUCK.w, h: TRUCK.h, x: px + 8 - TRUCK.w / 2, y: foot - TRUCK.h, act: 'drive', actT: 1.5 });
           this.guards.push(this.boss);
           break;
         }
@@ -581,7 +612,7 @@ export class Game {
         case 'chest': {
           // some plain chests are locked with a combo lock (tier 1-3: 3, 4 or 5 numbers)
           const lockable = !e.special && !e.gun && !lvl.puzzle && !lvl.practice && !bossRoom;
-          const lock = lockable && Math.random() < LOCK_CHANCE ? (e.cache ? 3 : (e.tier || 1) >= 2 ? 2 : 1) : 0;
+          const lock = lockable && roll() < LOCK_CHANCE ? (e.cache ? 3 : (e.tier || 1) >= 2 ? 2 : 1) : 0;
           this.chests.push({ x: px + 1, y: foot - 14, w: 14, h: 14, open: false, cache: !!e.cache, special: e.special, gun: !!e.gun, lock });
           break;
         }
@@ -635,7 +666,7 @@ export class Game {
   }
 
   snapshot() {
-    return this.run && !this.run.practice && ['play', 'clear', 'dead', 'map', 'shop'].includes(this.state) ? { run: this.run } : {};
+    return this.run && !this.run.practice && !this.run.daily && ['play', 'clear', 'dead', 'map', 'shop'].includes(this.state) ? { run: this.run } : {};
   }
 
   restore(data) {
@@ -699,6 +730,17 @@ export class Game {
     ctx.restore();
     if (e.flash > 0) ctx.globalAlpha = 0.5;
     const R = (rx, ry, rw, rh, c) => { ctx.fillStyle = c; ctx.fillRect(fwd ? x + rx : x + w - rx - rw, y + ry, rw, rh); };
+    if (e.d.king) {
+      // the war throne: a gilded seat bolted to a cart with a ram on the front
+      R(0, 10, w - 4, 9, '#6a1626'); R(0, 10, w - 4, 2, '#ffd23f'); R(0, 17, w - 4, 2, '#3a0a16');
+      for (let i = 4; i < w - 8; i += 8) { R(i, 13, 3, 3, '#ffd23f'); R(i + 1, 14, 1, 1, '#fff1b0'); }
+      R(3, -14, 4, 24, '#c8922a'); R(3, -14, 1, 24, '#ffd23f'); R(2, -17, 6, 3, '#ffd23f'); // seat back
+      R(7, 5, 15, 5, '#8a2034'); R(7, 5, 15, 1, '#b83a50'); // cushion
+      R(w - 4, 9, 3, 9, '#8d96a8'); R(w - 1, 11, 3, 5, '#c9ced8'); // the ram
+      for (const wx of [5, w - 17]) { R(wx, 16, 11, 10, '#20121c'); R(wx + 2, 18, 7, 6, '#c8922a'); R(wx + 4, 20, 3, 2, '#20121c'); }
+      ctx.globalAlpha = 1;
+      return;
+    }
     R(0, 8, w, 11, '#b8402a'); // body
     R(0, 8, w, 2, '#d8603a');
     R(26, -2, 16, 11, '#b8402a'); // cab
@@ -807,8 +849,19 @@ export class Game {
 
   // ------------------------------------------------------------ update
 
+  // The tune for wherever you are: the phase's own (softer and without drums
+  // in the open world, the shop and puzzle rooms), or the boss's.
+  tune() {
+    const st = this.state, run = this.run;
+    if (st === 'intro' || st === 'over') return music(null);
+    if (!run || ['title', 'select', 'devpass', 'dev', 'won'].includes(st)) return music(PHASE_TUNES[0], true);
+    if (this.inBoss && this.boss) return music(run.phase === PHASE_COUNT ? 'king' : 'boss');
+    music(PHASE_TUNES[run.phase - 1], this.inBoss || st === 'map' || st === 'shop' || !!this.lvl?.puzzle);
+  }
+
   update(dt) {
     this.t += dt;
+    this.tune();
     if (input.hit('mute')) toggleMute();
     switch (this.state) {
       case 'intro':
@@ -836,6 +889,7 @@ export class Game {
         if (input.navRight()) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); this.changed(); }
         if (input.confirm()) { sfx('door'); this.newRun(this.sel); }
         if (input.hit('back')) this.state = 'title';
+        if (input.hit('up')) { this.startDaily(); break; } // W: today's dungeon
         // double-tap S: drop into a small practice level with this animal
         if (input.hit('down')) {
           if (this.t - (this.selTapAt ?? -1) < 0.35) { this.selTapAt = -1; this.startPractice(); }
@@ -951,8 +1005,9 @@ export class Game {
       if (input.hit('place')) { this.placeDirt(); p.placeCd = TICK; }
       else if (input.down('place') && mouse.right && p.placeCd <= 0) { this.placeDirt(true); p.placeCd = TICK; }
       if (input.hit('fmj')) this.armFmj();
+      if (input.hit('help')) this.askForHelp();
       // E throws (but talks next to a hostage, and hacks next to a turret); G throws too
-      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage && !this.nearLock && !this.nearTurret)) this.throwGrenade();
+      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage && !this.nearLock && !this.nearTurret && !this.nearSneak)) this.throwGrenade();
     }
     if (input.hit('utilNext')) this.nextUtility();
 
@@ -980,6 +1035,7 @@ export class Game {
     if (this.state !== 'play' || !this.run) return; // left the level (practice door, boss room...)
     for (const f of this.forage) if (!f.taken && overlap(p, f)) { f.taken = true; this.gather(f.id, f.x + 4, f.y); }
     this.updateBuffs(dt);
+    updateHelper(this, dt);
     this.updateEnemies(dt);
     this.updateFx(dt);
 
@@ -1033,6 +1089,21 @@ export class Game {
     this.changed();
   }
 
+  // H: call in a prisoner you freed this phase, once per level.
+  askForHelp() {
+    const freed = this.run.companions.filter((id) => HELP[id]);
+    if (!freed.length) return this.warnOnce('nohelp', 'Nobody to call yet. Free a prisoner and they will help you out for the rest of the phase.');
+    if (this.lvl.puzzle) return this.warnOnce('pzhelp', 'Puzzle rooms are for you alone. Your friends wait outside.');
+    if (this.helpUsed) return this.warnOnce('helped', 'You already called a friend in this level. They need a breather.');
+    if (freed.length === 1) return callFriend(this, freed[0]);
+    const a = this.animal, who = (id) => HOSTAGES.find((h) => h.id === id);
+    const options = freed.map((id) => ({ label: `${who(id).name} the ${who(id).kind}: ${HELP[id].does}`, fn: () => { this.setDialog(null); callFriend(this, id); } }));
+    options.push({ label: 'Nobody', fn: () => this.setDialog(null) });
+    this.setDialog({ who: { id: a.id, name: a.name }, title: 'Call a friend', text: 'One call per level. Who do you want?', options, sel: 0, compact: true });
+  }
+
+  maxAmmoOf(id) { return maxAmmo(id); }
+
   nextUtility() {
     const run = this.run, have = UTIL_IDS.filter((id) => run.utility[id] > 0);
     if (!have.length) return this.warnOnce('noutil', 'No grenades yet. Enemies and chests sometimes drop them.');
@@ -1052,7 +1123,7 @@ export class Game {
     this.grenades.push({ type: id, x: p.x + 5, y: p.y + 4, vx: Math.cos(a) * 230 + p.vx * 0.3, vy: Math.sin(a) * 230 - 90, fuse: 1.2, spin: 0 });
     if (!run.utility[id]) run.util = UTIL_IDS.find((u) => run.utility[u] > 0) || id;
     this.addXp('attack', 2);
-    sfx('jump');
+    sfx('toss');
     this.changed();
   }
 
@@ -1110,7 +1181,7 @@ export class Game {
       this.burst(g.x, g.y, '#ffb030', 22, 160);
       this.burst(g.x, g.y, '#ff5a2e', 12, 100);
       this.shake = 0.3;
-      sfx('hurt');
+      sfx('boom');
       // the blast cracks player-placed dirt around it
       for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.solid(x + dx, y + dy)) this.damageBlock(x + dx, y + dy, 10);
       // and blows open secret-room bricks, dirt and clay it touches, and cracks concrete (Kris)
@@ -1332,7 +1403,10 @@ export class Game {
         p.ladderCd = 0.35;
         p.vy = upHeld && !downHeld ? -jump : 0;
       }
-      p.dodgeLen = a.id === 'fox' ? 0.36 : 0.28;
+      // Agility 20: in the air it's a dash instead, straight ahead without falling (once per jump)
+      p.dash = this.lv.agility >= PERK && !p.onGround && !p.dashed && !(p.ladderCd > 0.3); // (leaving a ladder is a roll)
+      if (p.dash) p.dashed = true;
+      p.dodgeLen = p.dash ? 0.24 : a.id === 'fox' ? 0.36 : 0.28;
       p.dodgeT = p.dodgeLen;
       p.dodgeCd = 0.7;
       p.dodgeDir = dir || p.face;
@@ -1345,7 +1419,7 @@ export class Game {
         p.h = DUCK_H;
       }
       this.addXp('agility', 2);
-      sfx('jump');
+      sfx('roll');
     }
     // S ducks: a smaller target that bullets fly over
     const wantDuck = downHeld && p.onGround && !p.climb && !ladderBelow && p.dodgeT <= 0 && !input.down('dig');
@@ -1453,7 +1527,8 @@ export class Game {
       }
       if (p.dodgeT > 0) {
         p.dodgeT -= dt;
-        p.vx = p.dodgeDir * (a.id === 'fox' ? 320 : 260);
+        p.vx = p.dodgeDir * (p.dash ? 430 : a.id === 'fox' ? 320 : 260);
+        if (p.dash) { p.vy = 0; this.particles.push({ x: p.x + 5 - p.dodgeDir * 6, y: p.y + rnd(1, p.h), vx: -p.dodgeDir * 30, vy: 0, t: 0.22, color: '#d8f0ff' }); }
         if (Math.random() < 0.5) this.particles.push({ x: p.x + 5, y: p.y + p.h - 2, vx: 0, vy: -10, t: 0.25, color: this.theme.backDk });
       } else if (p.wallKick > 0) {
         p.wallKick -= dt; // pushing off a wall: a moment before you can steer back into it
@@ -1465,7 +1540,7 @@ export class Game {
       p.jumpBuf = jumpHit && !p.drop ? 0.12 : p.jumpBuf - dt;
       p.coyote = p.onGround ? 0.09 : p.coyote - dt;
       const maxAirJumps = (a.id === 'cat' ? 1 : 0) + it.airJumps;
-      if (p.onGround) p.airJumps = maxAirJumps;
+      if (p.onGround) { p.airJumps = maxAirJumps; p.dashed = false; }
 
       // raccoon: cling to and climb walls
       const wallSide = dir && this.solidAt(dir > 0 ? p.x + p.w + 1 : p.x - 1, p.y + p.h / 2);
@@ -1486,6 +1561,7 @@ export class Game {
       if (p.slide) {
         if (p.vy > WALL_SLIDE) p.vy = WALL_SLIDE;
         p.airJumps = maxAirJumps;
+        p.dashed = false;
         p.face = dir;
         if (Math.random() < dt * 20) this.particles.push({ x: dir > 0 ? p.x + p.w : p.x, y: p.y + p.h - 4, vx: -dir * 10, vy: -20, t: 0.25, color: this.theme.backDk });
       }
@@ -1500,6 +1576,7 @@ export class Game {
           this.addXp('agility', 2);
         } else if ((p.cling || p.slide) && jumpHit) {
           p.vy = -jump * 0.85;
+          p.dash = false;
           this.addXp('agility', 3);
           p.vx = -dir * 160;
           if (p.slide) { p.wallKick = WALL_KICK; p.face = -dir; p.slide = 0; }
@@ -1507,17 +1584,18 @@ export class Game {
           sfx('jump');
         } else if (p.airJumps > 0 && jumpHit) {
           p.vy = -jump * 0.9;
+          p.dash = false;
           p.airJumps--;
           this.addXp('agility', 3);
           p.jumpBuf = 0;
-          sfx('jump');
+          sfx('jump', 1.2);
           this.burst(p.x + 5, p.y + 14, '#ffffff', 5, 40);
         }
       }
       // (re-check W here: a ladder exit this frame turns climbing off after jumpHeld was read)
       const held = jumpHeld || (!digUp && upHeld);
       if (!held && p.vy < -140 && !p.cling) p.vy = -140;
-      if (!(p.cling && (upHeld || (stick && p.vy >= 0)))) p.vy = Math.min(p.slide ? WALL_SLIDE : MAXFALL, p.vy + GRAV * dt);
+      if (!(p.cling && (upHeld || (stick && p.vy >= 0)))) p.vy = p.dash && p.dodgeT > 0 ? 0 : Math.min(p.slide ? WALL_SLIDE : MAXFALL, p.vy + GRAV * dt);
       if (p.drop) p.y += 2;
       const x0 = p.x;
       this.moveBody(p, dt);
@@ -1802,12 +1880,12 @@ export class Game {
     p.shootCd -= dt;
     if (p.reload) {
       p.reload.t += dt;
+      while (p.reload.plan[0]?.[0] <= p.reload.t) sfx(p.reload.plan.shift()[1]);
       if (p.reload.t >= p.reload.time) {
         const want = magSize(run, run.gun) - state.mag, have = run.ammo[run.gun] || 0, n = Math.min(want, have);
         state.mag += n;
         run.ammo[run.gun] = have - n;
         p.reload = null;
-        sfx('door');
         this.changed();
       }
       return;
@@ -1861,15 +1939,15 @@ export class Game {
     const p = this.player, run = this.run, g = this.gun;
     if (p.reload || run.guns[run.gun].mag >= magSize(run, run.gun)) return;
     if (!(run.ammo[run.gun] > 0)) return this.outOfAmmo();
-    p.reload = { t: 0, time: g.reload * this.animal.rate };
+    const time = g.reload * this.animal.rate, n = Math.min(magSize(run, run.gun) - run.guns[run.gun].mag, run.ammo[run.gun]);
+    p.reload = { t: 0, time, plan: reloadPlan(run.gun, time, n) };
     p.burst = 0;
-    sfx('select');
   }
 
   outOfAmmo() {
     const run = this.run, p = this.player;
     p.shootCd = 0.35;
-    sfx('select');
+    sfx('empty');
     this.popup('Empty', p.x + 5, p.y - 12, '#ff6b81');
     this.warnOnce('ammo-' + run.gun, `Your ${this.gun.name} is out of ammo. Guards and chests drop ammo boxes, and hostages sell them.`);
     // swap to a slotted gun that still has rounds
@@ -1920,9 +1998,12 @@ export class Game {
       p.fmjArmed = false;
       this.changed();
     }
-    if (w.splash) p.vx -= Math.cos(this.aim) * 60;
+    if (w.splash) {
+      p.vx -= Math.cos(this.aim) * 60;
+      backBlast(this.puffs, p.x + p.w / 2 - Math.cos(this.aim) * 9, p.y + (p.duck ? 2 : 6) - Math.sin(this.aim) * 9, this.aim);
+    }
     if (w.id === 'mg') p.vx -= Math.cos(this.aim) * 8;
-    sfx(w.splash ? 'enemyShoot' : 'shoot');
+    shot(w.id);
     this.ammoDirty = true;
   }
 
@@ -1930,7 +2011,7 @@ export class Game {
   enemyBlast(b) {
     const p = this.player, shell = b.kind === 'shell';
     this.burst(b.x, b.y, shell ? '#ffb030' : '#5a6a3a', shell ? 18 : 12, shell ? 140 : 90);
-    if (shell) { this.burst(b.x, b.y, '#ff5a2e', 10, 90); this.shake = 0.2; sfx('hurt'); this.blastBlocks(b.x, b.y); } else sfx('hit');
+    if (shell) { this.burst(b.x, b.y, '#ff5a2e', 10, 90); this.shake = 0.2; sfx('boom'); this.blastBlocks(b.x, b.y); } else sfx('hit');
     if (this.state === 'play' && Math.hypot(p.x + 5 - b.x, p.y + p.h / 2 - b.y) < b.blast + 6) this.hurt(b.dmg);
   }
 
@@ -1938,7 +2019,7 @@ export class Game {
     this.burst(x, y, '#ffb030', 22, 160);
     this.burst(x, y, '#ff5a2e', 12, 100);
     this.shake = 0.25;
-    sfx('hurt');
+    sfx('blast');
     for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
       for (const e of [...list]) if (Math.hypot(e.x + e.w / 2 - x, e.y + e.h / 2 - y) < r + 8) this.damage(e, dmg, isGuard, 0, air);
     // rockets blast dirt (not stone)
@@ -1971,6 +2052,14 @@ export class Game {
     }
     p.hp -= amount;
     p.inv = amount < 1 ? 0.45 : 1; // chip hits come quicker
+    if (p.hp <= 0 && this.lv.defense >= PERK && !this.windUsed) {
+      // Defense 20: once per level, a knockout leaves you standing on one heart
+      this.windUsed = true;
+      p.hp = 1;
+      p.inv = 2;
+      this.popup('Second wind!', p.x + 5, p.y - 14, '#6fb6ff');
+      this.log('Second wind! You stay on your feet with one heart. It works once per level.', '#6fb6ff');
+    }
     this.shake = 0.2;
     sfx('hurt');
     p.vy = -160;
@@ -2049,6 +2138,20 @@ export class Game {
         if (input.hit('talk') && !this.nearHostage && !this.nearLock) this.hackTurret(tur);
       } else this.warnOnce('hack', `You could hack this turret with Engineering ${HACK_ENG} (yours is ${this.lv.engineering}).`);
     }
+    // Stealth 20: E next to a human who hasn't noticed you takes them out quietly
+    this.nearSneak = null;
+    if (this.lv.stealth >= PERK && !this.nearHostage && !this.nearLock && !this.nearTurret) {
+      const e = this.guards.find((o) => !o.alerted && !o.d.boss && Math.abs(p.x + 5 - (o.x + o.w / 2)) < 26 && Math.abs(p.y + p.h - (o.y + o.h)) < 14 && this.los(o, p));
+      if (e) {
+        this.nearSneak = e;
+        if (input.hit('talk')) {
+          this.nearSneak = null;
+          p.face = Math.sign(e.x + e.w / 2 - p.x - 5) || p.face;
+          this.popup('Takedown!', e.x + e.w / 2, e.y - 20, '#c46bff');
+          this.damage(e, e.hp + 1, true);
+        }
+      }
+    }
     // standing in the exit makes it grow; once it's full size you go through
     // (step out and it shrinks back)
     if (this.door?.locked && overlap(p, this.door)) {
@@ -2093,6 +2196,11 @@ export class Game {
       this.state = 'clear';
       this.timer = 0;
       this.clearTime = this.levelTime || 0;
+      const run = this.run;
+      run.time = (run.time || 0) + this.clearTime;
+      this.clearBest = null;
+      if (run.daily) this.clearBest = record('daily', run.daily, this.clearTime, run.animal);
+      else if (!run.dev && NODES[run.inLevel]?.kind === 'dungeon') { run.clears = (run.clears || 0) + 1; this.clearBest = record('levels', `${run.phase}-${run.inLevel}`, this.clearTime, run.animal); }
       sfx('door');
       this.log(`${this.levelLabel} cleared in ${clock(this.clearTime, true)}. Enemies defeated: ${this.kills}. Score: ${this.run.score}.`, '#ffd23f');
     }
@@ -2107,6 +2215,7 @@ export class Game {
       if (d.truck) { this.updateWarden(e, dt); continue; }
       if (d.agile) { this.updateCaptain(e, dt); continue; }
       if (d.rope) { this.updateMarshal(e, dt); continue; }
+      if (d.king) { this.updateKing(e, dt); continue; }
       if (e.stun > 0) {
         // stunned by a grenade: frozen in place for a moment
         e.stun -= dt;
@@ -2129,6 +2238,25 @@ export class Game {
         continue;
       }
       const sees = d.boss || Math.abs(dx) < sight && Math.abs(dy) < (d.shot === 'bag' || d.shot === 'shell' ? 90 : 48) && (facing || e.alerted) && this.los(e, p);
+      if (d.rush || d.flank) {
+        // rushers and flankers fight their own way while they can see you, and a moment after
+        if (sees) {
+          if (!e.alerted) this.popup(d.rush ? 'RAAH!' : '!', ex, e.y - 10, '#ff5a4a');
+          e.alerted = true;
+          e.hunt = 2.5;
+        }
+        if (e.hunt > 0) {
+          e.hunt -= dt;
+          if (d.rush) this.updateRusher(e, dt, dx, dy);
+          else this.updateFlanker(e, dt, dx, dy, sees, diff);
+          this.moveBody(e, dt);
+          if (overlap(p, e)) {
+            if (this.items.thorns && p.inv <= 0) this.damage(e, this.items.thorns, true, 0);
+            this.hurt(e.lunge > 0 ? d.dmg : 0.5);
+          }
+          continue;
+        }
+      }
       if (sees) {
         if (!e.alerted) this.popup('!', ex, e.y - 10, '#ff5a4a');
         e.alerted = true;
@@ -2179,7 +2307,7 @@ export class Game {
         if (e.cd <= 0) {
           e.cd = Math.max(0.8, 2.2 / diff.fireRate);
           this.bullets.push({ x: e.x + 7 + Math.cos(e.ang) * 9, y: e.y + 3 + Math.sin(e.ang) * 9, vx: Math.cos(e.ang) * 120, vy: Math.sin(e.ang) * 120, friendly: false, t: 3 });
-          sfx('enemyShoot');
+          shot('foeRifle');
         }
       }
     }
@@ -2202,7 +2330,7 @@ export class Game {
       const c = Math.cos(e.ang), sn = Math.sin(e.ang);
       // bot: your turret's shot, not yours, so it trains no skills and breaks no secret bricks
       this.bullets.push({ x: e.x + 7 + c * 9, y: e.y + 3 + sn * 9, vx: c * 260, vy: sn * 260, dmg: 1.5 * (1 + 0.1 * (this.run.level - 1)), friendly: true, bot: true, t: 1.2, small: true, hit: new Set(), color: '#9cf0a0' });
-      sfx('enemyShoot');
+      shot('foeRifle');
     }
   }
 
@@ -2220,6 +2348,62 @@ export class Game {
     sfx('open');
   }
 
+  // The Bruiser: sprints straight at you, hops what's in the way, winds up for
+  // a moment and lunges. He's winded right after, and that's your chance.
+  updateRusher(e, dt, dx, dy) {
+    const d = e.d;
+    if (e.lunge > 0) {
+      e.lunge -= dt;
+      e.vx = e.dir * d.lungeSpeed;
+      if (e.lunge <= 0 || e.hitWall) { e.lunge = 0; e.rest = 1; }
+      return;
+    }
+    if (e.wind > 0) {
+      e.wind -= dt;
+      e.vx = 0;
+      if (e.wind <= 0) { e.lunge = 0.34; e.vy = -140; e.aim = 0.34; sfx('toss'); }
+      return;
+    }
+    e.rest = (e.rest || 0) - dt;
+    if (e.rest > 0) { e.vx = 0; return; }
+    e.dir = Math.sign(dx) || e.dir;
+    e.vx = Math.abs(dx) > 10 ? e.dir * d.chase : 0;
+    if (!e.onGround) return;
+    if (Math.abs(dx) < 62 && Math.abs(dy) < 26) { e.wind = 0.38; e.vx = 0; this.popup('!', e.x + e.w / 2, e.y - 12, '#ff6b81'); return; }
+    if (e.hitWall && e.hop <= 0) { e.vy = -330; e.hop = 0.7; }
+    // drops off a ledge only when you're below
+    else if (dy < 24 && !this.footing(e.dir > 0 ? e.x + e.w + 1 : e.x - 1, e.y + e.h + 2)) e.vx = 0;
+  }
+
+  // The Skirmisher: when you face her she leaps over you to get behind, then shoots.
+  updateFlanker(e, dt, dx, dy, sees, diff) {
+    const d = e.d, p = this.player;
+    e.flip = (e.flip ?? 0.5) - dt;
+    if (!e.onGround) return; // mid-leap: keep flying
+    e.dir = Math.sign(dx) || e.dir;
+    const dist = Math.abs(dx), behind = Math.sign(-dx || 1) === -p.face;
+    if (!behind && e.flip <= 0 && Math.abs(dy) < 50) {
+      if (dist < 100) {
+        e.vy = -350;
+        e.vx = Math.max(-280, Math.min(280, (dx + e.dir * 62) / (700 / GRAV)));
+        e.flip = 2.4;
+        e.cd = Math.max(e.cd, 0.75);
+        return;
+      }
+      e.vx = e.dir * d.chase; // closing in for the leap
+    } else {
+      e.vx = dist > d.range ? e.dir * d.chase : dist < 45 ? -e.dir * d.chase * 0.7 : 0;
+      e.cd -= dt;
+      if (sees && e.cd <= 0) {
+        this.enemyAttack(e, dx, dy);
+        e.shots++;
+        if (e.shots < d.burst + diff.burst) e.cd = 0.14;
+        else { e.shots = 0; e.cd = (d.cd / diff.fireRate) * rnd(0.85, 1.2); }
+      }
+    }
+    if (e.vx && !this.footing(e.vx > 0 ? e.x + e.w + 1 : e.x - 1, e.y + e.h + 2)) e.vx = 0;
+  }
+
   // The Market Warden (phase 2 boss, Kris). Phase 1: on his truck he idles
   // along shooting at you, revs (a clear warning), then rams across the room
   // until he hits a wall. At half health the truck is wrecked: on foot he
@@ -2230,7 +2414,7 @@ export class Game {
     e.flash -= dt; e.aim -= dt;
     e.vy = Math.min(MAXFALL, e.vy + GRAV * dt);
     const ex = e.x + e.w / 2, dx = p.x + 5 - ex, dy = p.y + p.h - (e.y + e.h);
-    if (e.mode === 'truck' && e.hp <= e.maxHp / 2) {
+    if (e.mode === 'truck' && !e.d.king && e.hp <= e.maxHp / 2) {
       // the truck is wrecked: he climbs out
       const foot = e.y + e.h;
       this.burst(ex, e.y + 10, '#8a8f99', 30, 160);
@@ -2252,10 +2436,10 @@ export class Game {
           const gx = ex, gy = e.y + 2, a = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
           for (let i = -1; i <= 1; i++) this.bullets.push({ x: gx, y: gy, vx: Math.cos(a + i * 0.12) * 180, vy: Math.sin(a + i * 0.12) * 180, friendly: false, t: 2.2, dmg: 0.5 });
           e.aim = 0.25;
-          sfx('enemyShoot');
+          shot('foeRifle');
           e.cd = 1.3;
         }
-        if (e.actT <= 0) { e.act = 'rev'; e.actT = TRUCK.rev; e.vx = 0; e.dir = Math.sign(dx) || e.dir; this.popup('VROOM!', ex, e.y - 12, '#ff6b81'); sfx('enemyShoot'); }
+        if (e.actT <= 0) { e.act = 'rev'; e.actT = TRUCK.rev; e.vx = 0; e.dir = Math.sign(dx) || e.dir; this.popup('VROOM!', ex, e.y - 12, '#ff6b81'); sfx('rev'); }
       } else if (e.act === 'rev') {
         // the warning: the truck shakes and smokes before it charges
         e.vx = 0;
@@ -2301,7 +2485,7 @@ export class Game {
       this.burst(gx, gy, '#ffd23f', 5, 60);
       e.aim = 0.3;
       this.shake = 0.12;
-      sfx('enemyShoot');
+      shot('foeShotgun');
       e.shots = (e.shots || 0) + 1;
       e.cd = WARDEN_FOOT.cd[e.shots % 2 ? 0 : 1]; // two blasts, then a pump-and-reload pause
     } else if (e.cd <= 0) e.cd = 0.2;
@@ -2377,13 +2561,14 @@ export class Game {
       const dist = Math.hypot(dx, dy), gx = ex + e.dir * 10, gy = e.y + 12, a = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
       if (dist < 120) {
         for (let i = 0; i < 6; i++) { const sa = a + (i - 2.5) * 0.1, sp = rnd(230, 270); this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: 0.45, dmg: dist < 60 ? 1.5 : 1, small: true }); }
+        shot('foeShotgun');
         e.cd = 1.0;
       } else {
         for (let i = -1; i <= 1; i++) this.bullets.push({ x: gx, y: gy, vx: Math.cos(a + i * 0.1) * 200, vy: Math.sin(a + i * 0.1) * 200, friendly: false, t: 2, dmg: 0.5 });
+        shot('foeRifle');
         e.cd = 0.9;
       }
       e.aim = 0.25;
-      sfx('enemyShoot');
     }
     // help: rarer than the other bosses (Kris), one at a time
     if (e.helpT <= 0) {
@@ -2461,7 +2646,7 @@ export class Game {
     } else if (e.act === 'hang') {
       e.y = e.hangY + Math.sin(this.t * 3) * 1.5; // swaying on the rope
       const b = e.burst;
-      if (b && b.n > 0 && (b.t -= dt) <= 0) { shoot(aimAt(rnd(-b.spread, b.spread)), b.speed, 0.5); b.n--; b.t = b.gap; }
+      if (b && b.n > 0 && (b.t -= dt) <= 0) { shoot(aimAt(rnd(-b.spread, b.spread)), b.speed, 0.5); shot(b.n > 0 && b.speed > 250 ? 'foeRifle' : 'foePistol'); b.n--; b.t = b.gap; }
       e.cd -= dt;
       if (e.cd <= 0 && e.actT > 0.3) {
         if (e.attack === 'grenade' && !e.shots) {
@@ -2470,7 +2655,7 @@ export class Game {
           const dx = p.x + 5 - ex, dy = p.y - e.y, t = 1.0;
           this.grenades.push({ type, enemy: true, x: gx, y: gy, vx: dx / t, vy: dy / t - 300 * t, fuse: 1.6, spin: 0 });
           this.popup(UTILITY[type].name + '!', ex, e.y - 12, '#ff6b81');
-          sfx('jump');
+          sfx('toss');
           e.cd = 1.1;
         } else if (e.attack === 'smg' || e.attack === 'grenade') {
           // SMG: a fast spray of 6
@@ -2483,7 +2668,6 @@ export class Game {
         }
         e.shots++;
         e.aim = 0.3;
-        sfx('enemyShoot');
       }
       if (e.actT <= 0) { e.act = 'up'; e.actT = M.up * TICK; }
     } else if (e.act === 'up') {
@@ -2494,11 +2678,89 @@ export class Game {
       const T0 = M.sneak * TICK, el = T0 - e.actT;
       if (el > 0.25 && !e.fired) {
         if (el < 0.95) e.laser = aimAt(); // tracking, then holds still for a moment before the shot
-        if (el >= 1.3) { shoot(e.laser, M.sniperSpeed, M.sniperDmg, 1.2); e.fired = true; e.aim = 0.4; e.laser = null; sfx('enemyShoot'); this.shake = 0.15; }
+        if (el >= 1.3) { shoot(e.laser, M.sniperSpeed, M.sniperDmg, 1.2); e.fired = true; e.aim = 0.4; e.laser = null; shot('foeRifle'); this.shake = 0.15; }
       }
       if (e.actT <= 0) { e.next = 'rope'; hide(rnd(M.gap[0], M.gap[1])); }
     }
     if (overlap(p, e)) this.hurt(1);
+  }
+
+  // The Human King (the last boss, Kris: elements of the other bosses).
+  // 1: on a war throne on wheels: shoots, lobs shells like the Groundskeeper
+  //    and rams like the Warden's truck.
+  // 2: on foot behind a gold shield, with the Captain's sprints, dodges and leaps.
+  // 3: the Marshal's rope ambushes and sniper sneaks; every couple of those he
+  //    drops in and fights on the floor with the Warden's shotgun and charge.
+  // He calls in two guards each time he changes style, and only then.
+  updateKing(e, dt) {
+    const K = KING, left = e.hp / e.maxHp, p = this.player, ex = e.x + e.w / 2;
+    if (!e.stage) Object.assign(e, { stage: 1, helpT: Infinity, lobT: 2.5 });
+    if (e.stage === 1 && left <= K.at[0]) {
+      const foot = e.y + e.h;
+      this.burst(ex, e.y + 10, '#ffd23f', 30, 160);
+      this.burst(ex, e.y + 10, '#7a1a2a', 18, 120);
+      this.shake = 0.5;
+      sfx('hit');
+      Object.assign(e, { stage: 2, mode: 'foot', w: e.d.w, h: e.d.h, x: Math.max(TILE, Math.min(this.worldW - TILE - e.d.w, ex - e.d.w / 2)), y: foot - e.d.h, vx: 0, vy: -200, act: 'run', actT: 2.5, cd: 1.3, dodgeCd: 0, shield: K.shield, open: false });
+      this.kingHelp(e);
+      this.popup('The throne is wrecked!', ex, e.y - 14, '#ffd23f');
+      this.log('The war throne falls apart. The King raises a gold shield: hit him from behind, or while he leaps.', '#ff6b81');
+    } else if (e.stage === 2 && left <= K.at[1] && e.onGround) {
+      this.burst(ex, e.y + 12, '#ffd23f', 20, 130);
+      this.shake = 0.3;
+      sfx('hit');
+      Object.assign(e, { stage: 3, shield: 0, open: false, laser: null });
+      this.kingHelp(e);
+      this.popup('The shield breaks!', ex, e.y - 14, '#ffd23f');
+      this.log('The shield shatters. The King grabs a rope: watch the ceiling!', '#ff6b81');
+      this.kingClimb(e);
+    }
+    if (e.stage === 1) {
+      e.lobT -= dt;
+      if (e.lobT <= 0 && e.act === 'drive') {
+        e.lobT = rnd(K.lobEvery[0], K.lobEvery[1]);
+        const dx = p.x + 5 - ex, dy = p.y + p.h - (e.y + e.h);
+        for (let i = 0; i < K.lobs; i++) {
+          const t = 1.1, g = 600, tx = dx + (i - (K.lobs - 1) / 2) * 44;
+          this.bullets.push({ x: ex, y: e.y - 6, vx: tx / t, vy: Math.max(-460, (dy - 8) / t - 0.5 * g * t), grav: g, friendly: false, t: 3, dmg: 1, kind: 'shell', blast: 22 });
+        }
+        e.aim = 0.3;
+        sfx('foeLauncher');
+      }
+      return this.updateWarden(e, dt);
+    }
+    if (e.stage === 2) return this.updateCaptain(e, dt);
+    if (e.form === 'foot') {
+      e.footT -= dt;
+      this.updateWarden(e, dt);
+      if (e.footT <= 0 && e.onGround) this.kingClimb(e);
+      return;
+    }
+    if (e.act === 'hidden' && e.ropes >= K.ropes && e.actT <= dt) {
+      // drops in to settle it on the floor, a fair way from you
+      const side = p.x + 5 > this.worldW / 2 ? -1 : 1;
+      Object.assign(e, { form: 'foot', act: 'walk', footT: K.foot, x: Math.max(TILE, Math.min(this.worldW - TILE - e.w, p.x + side * 120)), y: TILE, vx: 0, vy: 0, cd: 1, chargeT: 2.5, charging: 0, laser: null, burst: null });
+      this.popup('Face me!', e.x + e.w / 2, e.y + 20, '#ff6b81');
+      return;
+    }
+    const was = e.act;
+    this.updateMarshal(e, dt);
+    if (e.act === 'hidden' && was !== 'hidden') e.ropes++; // (the climb out of a floor fight brings it to 0)
+  }
+
+  // Up the rope from wherever he stands, then a fresh round of ambushes.
+  kingClimb(e) {
+    Object.assign(e, { form: 'rope', act: 'up', actT: MARSHAL.up * TICK, hangY: e.y, ropes: -1, vx: 0, vy: 0, charging: 0, burst: null, laser: null });
+  }
+
+  kingHelp(e) {
+    const ex = e.x + e.w / 2, lv = this.run.level;
+    e.d.fight.minions.forEach((type, i) => {
+      if (this.guards.filter((m) => m.minion).length >= 2) return;
+      const d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (lv - 1));
+      const mx = Math.max(TILE * 2, Math.min(this.worldW - TILE * 3, ex + (i ? 90 : -90)));
+      this.guards.push({ type, d, minion: true, x: mx, y: e.y - 10, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp, maxHp: hp, cd: 1.5, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true });
+    });
   }
 
   // Drop a dirt block on the floor tile in front (toward the player) to hide behind.
@@ -2574,7 +2836,7 @@ export class Game {
       const vx = Math.max(-220, Math.min(220, dx / t));
       const vy = Math.max(-420, (dy - 8) / t - 0.5 * g * t);
       this.bullets.push({ x: ex, y: e.y - 2, vx, vy, grav: g, friendly: false, t: 3, dmg: d.dmg, kind: d.shot, blast: d.shot === 'shell' ? 26 : 14 });
-      sfx(d.shot === 'shell' ? 'enemyShoot' : 'jump');
+      sfx(d.shot === 'shell' ? 'foeLauncher' : 'toss');
       return;
     }
     const p = this.player, ty = p.y + p.h / 2 - gy;
@@ -2585,7 +2847,7 @@ export class Game {
       const a = ang + s;
       this.bullets.push({ x: ex + e.dir * 11, y: gy, vx: e.dir * Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, friendly: false, t: d.shot === 'pellets' ? 0.7 : 2.2, dmg: d.dmg, small: d.shot === 'pellets' });
     }
-    sfx('enemyShoot');
+    shot(d.shot === 'pellets' ? 'foeShotgun' : d.look.gun === 'pistol' ? 'foePistol' : 'foeRifle');
   }
 
   // A boss cycles: a fan of bullets, a lobbed volley, another fan, then calls
@@ -2601,14 +2863,14 @@ export class Game {
         const a = base + (i - (n - 1) / 2) * 0.13;
         this.bullets.push({ x: gx, y: gy, vx: Math.cos(a) * 170, vy: Math.sin(a) * 170, friendly: false, t: 2.5, dmg: 0.5 });
       }
-      sfx('enemyShoot');
+      shot('foeRifle');
     } else if (e.pattern === 2) {
       const n = f.lobs[angry ? 1 : 0], shell = f.lob === 'shell';
       for (let i = 0; i < n; i++) {
         const t = 1.1, g = 600, tx = dx + (i - (n - 1) / 2) * 40;
         this.bullets.push({ x: e.x + e.w / 2, y: e.y, vx: tx / t, vy: Math.max(-460, (dy - 8) / t - 0.5 * g * t), grav: g, friendly: false, t: 3, dmg: shell ? 1.5 : 1, kind: f.lob, blast: shell ? 24 : 16 });
       }
-      sfx(shell ? 'enemyShoot' : 'jump');
+      sfx(shell ? 'foeLauncher' : 'toss');
     } else {
       const minions = this.guards.filter((m) => m.minion).length;
       for (let i = 0; i < 2 && minions + i < 4; i++) {
@@ -2627,8 +2889,9 @@ export class Game {
     if (e.mode === 'truck') dmg *= TRUCK.armor; // the Warden's truck soaks some of every hit
     if (e.act === 'sneak') dmg *= MARSHAL.sneakTaken; // caught the Marshal sneaking in: double damage (Kris)
     // riot shields soak most of a shot from the front (not while the Captain is leaping or dashing)
-    if (isGuard && e.d.shield && from && from === -e.dir && e.alerted && !e.open) {
-      dmg *= e.d.shield;
+    const shield = isGuard && (e.shield ?? e.d.shield);
+    if (shield && from && from === -e.dir && e.alerted && !e.open) {
+      dmg *= shield;
       this.burst(e.x + (e.dir > 0 ? e.w : 0), e.y + 8, '#b8d0e8', 3, 40);
     }
     if (isGuard && !e.alerted && !bot) {
@@ -2646,6 +2909,12 @@ export class Game {
     list.splice(list.indexOf(e), 1);
     this.burst(e.x + e.w / 2, e.y + e.h / 2, isGuard ? e.d.look.shirt : '#ffb030', 14, 120);
     this.kills++;
+    if (!bot && this.lv.attack >= PERK && this.run.guns[this.run.gun]) {
+      // Attack 20: every kill loads a fifth of a magazine, free
+      const st = this.run.guns[this.run.gun], full = magSize(this.run, this.run.gun);
+      st.mag = Math.min(full, st.mag + Math.ceil(full / 5));
+      this.ammoDirty = true;
+    }
     const pts = (e.d?.boss ? 3 : 1) * (air ? 2 : 1);
     this.addScore(pts, e.x + e.w / 2, e.y);
     if (air) this.popup('Air kill x2!', e.x + e.w / 2, e.y - 20, '#7fd8ff');
@@ -2817,10 +3086,12 @@ export class Game {
     const slot = stash(run, r.id);
     if (slot < 0) return this.brewMenu(`Your Arcana slots are full. Use something first (keys 1-4).`);
     for (const [id, n] of Object.entries(r.needs)) run.ingr[id] -= n;
+    // Arcana 20: one brew in three makes two (if there's room for it)
+    const two = this.lv.arcana >= PERK && Math.random() < 1 / 3 && stash(run, r.id) >= 0;
     this.addXp('arcana', r.xp);
     sfx('rare');
     this.changed();
-    this.brewMenu(`You made a ${r.name} (${r.text.toLowerCase()}). It's in slot ${slot + 5}.`);
+    this.brewMenu(`You made ${two ? 'two of ' : ''}${two ? '' : 'a '}${r.name} (${r.text.toLowerCase()}). ${two ? 'The pot had plenty.' : `It's in slot ${slot + 1}.`}`);
   }
 
   // Pack tab (Kris): drag a brew onto another slot to swap them (or move it
@@ -3122,7 +3393,7 @@ export class Game {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.t -= dt;
-      if (b.splash && Math.random() < 0.5) this.particles.push({ x: b.x - Math.sign(b.vx) * 4, y: b.y, vx: 0, vy: -10, t: 0.3, color: '#9a93a8' });
+      if (b.splash && (b.puff = (b.puff || 0) - dt) <= 0) { b.puff = 0.022; exhaust(this.puffs, b); }
       let dead = b.t <= 0;
       if (!dead) {
         const tx = Math.floor(b.x / TILE), ty = Math.floor(b.y / TILE), c = this.tile(tx, ty);
@@ -3197,7 +3468,8 @@ export class Game {
         this.collect(k.item, k.x + 4, k.y);
       }
     }
-    updateCases(this.cases, dt, (x, y, from) => this.solidAt(x, y) || (this.tile(Math.floor(x / TILE), Math.floor(y / TILE)) === T.PLAT && Math.floor(y / TILE) > Math.floor(from / TILE)));
+    updateCases(this.cases, dt, (x, y, from) => this.solidAt(x, y) || (this.tile(Math.floor(x / TILE), Math.floor(y / TILE)) === T.PLAT && Math.floor(y / TILE) > Math.floor(from / TILE)), caseSound);
+    updatePuffs(this.puffs, dt, (x, y) => this.solidAt(x, y));
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const q = this.particles[i];
       q.x += q.vx * dt;
@@ -3295,7 +3567,15 @@ export class Game {
     this.spawnPickup({ kind: 'gun', gun: rollGun({ level: run.level + 2, luck: this.luck, minClass: 'smg' }) }, h.x + 12, h.y);
     this.burst(h.x + 12, h.y + 10, '#ffd23f', 20, 120);
     sfx('rare');
-    this.say(`${d.name} joins your band! +3 score, your luck improves and your hearts are restored.`);
+    let extra = '';
+    if (HOSTAGES.every((x) => run.companions.includes(x.id))) {
+      // everyone in this phase is free (Kris): an Item and a score bonus
+      this.spawnPickup({ kind: 'item', id: rollItem(run.items) }, h.x + 12, h.y - 6);
+      this.addScore(ALL_FREED_SCORE, h.x + 12, h.y - 14);
+      this.log(`Every prisoner in ${phaseName(run.phase)} is free! They leave you a gift: a golden Item and +${ALL_FREED_SCORE} score.`, '#ffd23f');
+      extra = ' That is all of us here. Take this gift!';
+    }
+    this.say(`${d.name} joins your band! +3 score, your luck improves and your hearts are restored. Press H once per level to call a friend: ${d.name} ${HELP[d.id].does}.${extra}`);
   }
 
   // What a hostage will trade for scrap: a gun, ammo for the gun in hand, or an extended magazine.
@@ -3900,7 +4180,7 @@ export class Game {
       if (!vis(e)) continue;
       if (e.mode === 'truck') { this.drawTruck(e); continue; }
       if (e.act === 'hidden') continue;
-      if (e.d.rope && (e.act === 'down' || e.act === 'hang' || e.act === 'up')) {
+      if ((e.d.rope || e.form === 'rope') && (e.act === 'down' || e.act === 'hang' || e.act === 'up')) {
         // the Marshal's rope from the ceiling to his hands
         ctx.fillStyle = '#8a6a3a';
         ctx.fillRect(Math.round(e.x + e.w / 2), TILE, 2, Math.max(0, Math.round(e.y + 6 - TILE)));
@@ -3916,7 +4196,8 @@ export class Game {
         while (len < 600 && !this.solidAt(lx + Math.cos(e.laser) * len, ly + Math.sin(e.laser) * len)) len += 4; // stops at walls
         ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + Math.cos(e.laser) * len, ly + Math.sin(e.laser) * len); ctx.stroke();
       }
-      const fr = e.aim > 0 ? 2 : Math.abs(e.vx) > 1 ? Math.floor(t * 6) % 2 : 0;
+      if (this.nearSneak === e && !this.dialog) drawText(ctx, 'E: TAKE DOWN', e.x + e.w / 2 - 24, e.y - 18, '#ffffff');
+      const fr = e.aim > 0 ? 2 : Math.abs(e.vx) > 1 ? Math.floor(t * (e.d.rush ? 11 : 6)) % 2 : 0;
       const img = S.humans[e.type][fr], sc = e.d.scale || 1;
       if (e.flash > 0) ctx.globalAlpha = 0.5;
       if (e.duck) {
@@ -3928,6 +4209,11 @@ export class Game {
         ctx.restore();
       } else this.sprite(img, e.x + e.w / 2 - (img.width * sc) / 2, e.y + e.h + 1 - img.height * sc, e.dir < 0, sc);
       ctx.globalAlpha = 1;
+      if (e.shield && !e.open) {
+        // the King's gold shield, held out in front
+        const sx = Math.round(e.x + e.w / 2 + e.dir * 13) - 3, sy = Math.round(e.y + 10), G = (a, b, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(sx + a, sy + b, w, h); };
+        G(0, 0, 6, 20, '#5a3a10'); G(1, 1, 4, 18, '#c8922a'); G(1, 1, 1, 18, '#ffd23f'); G(2, 8, 2, 4, '#a02a3a');
+      }
       if (e.hp < e.maxHp && !e.d.boss) {
         ctx.fillStyle = '#20121c';
         ctx.fillRect(Math.round(e.x + e.w / 2 - 7), Math.round(e.y - 9), 14, 2);
@@ -3968,6 +4254,10 @@ export class Game {
       }
       else this.sprite(it.kind === 'scrap' ? S.items.scrap : S.items.heart, k.x - 1, k.y - 1 + bob);
     }
+    if (this.helper) {
+      const h = this.helper, fr = h.id === 'rabbit' && !h.onGround ? 3 : 1 + (Math.floor(t * 12) % 2), img = S.hostages[h.id][fr];
+      this.sprite(img, h.x + h.w / 2 - img.width / 2, h.y + h.h - img.height + 1, h.dir < 0);
+    }
     this.followers.forEach((f, i) => {
       const fr = Math.abs(f.vx) > 10 ? 1 + (Math.floor(t * 8 + i) % 2) : 0;
       this.sprite(S.hostages[f.id][fr], f.x + 5 - 12, f.y + Math.sin(t * 3 + i) * 2, f.face < 0);
@@ -4002,6 +4292,7 @@ export class Game {
       ctx.restore();
     }
     drawCases(ctx, this.cases);
+    drawPuffs(ctx, this.puffs);
     for (const q of this.particles) {
       ctx.fillStyle = q.color;
       ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
@@ -4145,8 +4436,11 @@ export class Game {
       const q = slot(i);
       ctx.fillStyle = 'rgba(20,12,28,0.55)';
       ctx.fillRect(q.x - 1, q.y - 1, 14, 14);
+      if (this.helpUsed) ctx.globalAlpha = 0.45;
       this.sprite(S.hostages[id][0], q.x, q.y, false, 0.5);
+      ctx.globalAlpha = 1;
     });
+    if (run.companions.length && !this.helpUsed && this.lvl && !this.lvl.puzzle) drawText(ctx, 'H', 6 + run.companions.length * 14, 32, '#ffffff');
     for (const c of this.crawlers) {
       const k = Math.min(1, (now - c.t0) / 1500), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
       const q = slot(run.companions.indexOf(c.id));
@@ -4227,6 +4521,8 @@ export class Game {
       ctx.fillRect(bx - 1, HPX - 14, bw + 2, 6);
       ctx.fillStyle = '#ff4057';
       ctx.fillRect(bx, HPX - 13, Math.ceil((bw * this.boss.hp) / this.boss.maxHp), 4);
+      // the King changes style at these marks
+      if (this.boss.d.king) for (const k of KING.at) { ctx.fillStyle = '#20121c'; ctx.fillRect(bx + Math.round(bw * k), HPX - 13, 1, 4); }
       drawCentered(ctx, this.boss.d.name.toUpperCase(), W / 2, HPX - 22, '#ffd23f');
     }
     drawText(ctx, pos, W - 4 - textWidth(pos), 16, '#ffffff');
@@ -4277,9 +4573,9 @@ export class Game {
     const run = this.run;
     const seen = this.visited.reduce((s, v) => s + v, 0);
     this.panel(`${this.levelLabel} cleared!`, [
-      `Clear time: ${clock(this.clearTime, true)}`,
+      `Clear time: ${clock(this.clearTime, true)}${!this.clearBest ? '' : this.clearBest.beat ? (this.clearBest.first ? '  (first time on the board)' : `  NEW BEST! (was ${clock(this.clearBest.old, true)})`) : `  (best ${clock(this.clearBest.old, true)})`}`,
       `Enemies: ${this.kills}   Loot: ${this.found}   Rooms: ${seen}/${this.visited.length}`,
-      `Score: ${run.score}. Back to the map to pick your next stop.`,
+      run.daily ? `Score: ${run.score}. Come back tomorrow for a new one.` : `Score: ${run.score}. Back to the map to pick your next stop.`,
       this.timer > 0.8 ? 'Press Enter or click' : '',
     ]);
   }
@@ -4306,7 +4602,7 @@ export class Game {
     this.drawTitleBackdrop();
     ctx.fillStyle = 'rgba(20,12,28,0.55)';
     ctx.fillRect(0, 18, W, 82);
-    drawCentered(ctx, 'Final Dawn', W / 2, 26, '#ffd23f', 4, '#5a2a10');
+    drawCentered(ctx, 'Last Stronghold', W / 2, 26, '#ffd23f', 4, '#5a2a10');
     drawCentered(ctx, 'After fifty years of war, the animals have', W / 2, 54, '#ffffff');
     drawCentered(ctx, "breached humanity's final fortress.", W / 2, 64, '#ffffff');
     if (Math.floor(this.t * 2) % 2) drawCentered(ctx, 'Press Enter or click', W / 2, 80, '#ffd23f', 2);
@@ -4407,9 +4703,10 @@ export class Game {
       ctx.fillStyle = s.color;
       ctx.fillRect(bx, y, 14 * v, 5);
     });
-    drawCentered(ctx, 'A/D or arrows to choose (more about it in the side panel)', W / 2, 184, '#ffffff');
-    drawCentered(ctx, 'Enter, Space or click to start', W / 2, 196, '#ffffff');
-    drawCentered(ctx, 'Double-tap S to try it out in a practice room', W / 2, 208, '#9cf0a0');
+    drawCentered(ctx, 'A/D or arrows to choose (more about it in the side panel)', W / 2, 189, '#ffffff');
+    drawCentered(ctx, 'Enter, Space or click to start', W / 2, 199, '#ffffff');
+    const b = best().daily[today()];
+    drawCentered(ctx, `W: daily dungeon, ${dayName(today())}${b ? ` (your best ${clock(b.t, true)})` : ''}     Double-tap S: practice room`, W / 2, 209, '#9cf0a0');
   }
 
   drawWon() {
@@ -4419,7 +4716,8 @@ export class Game {
     drawCentered(ctx, 'The stronghold has fallen', W / 2, 50, '#ffd23f', 3);
     drawCentered(ctx, 'After forty years, the animals rule the world.', W / 2, 86, '#ffffff');
     drawCentered(ctx, `Final score: ${this.run.score}`, W / 2, 108, '#ffd23f', 2);
-    this.critter(this.playerFrames(), Math.floor(this.t * 4) % 2 ? 0 : 3, W / 2 - 24, 128, false, this.run.gun, 2);
+    if (this.run.time && this.runRecord) drawCentered(ctx, `Time in dungeons: ${clock(this.run.time)}${this.runRecord.beat ? '  A NEW BEST!' : `  (best ${clock(this.runRecord.old)})`}`, W / 2, 122, '#9cf0a0');
+    this.critter(this.playerFrames(), Math.floor(this.t * 4) % 2 ? 0 : 3, W / 2 - 24, 132, false, this.run.gun, 2);
     if (this.timer > 1.5) drawCentered(ctx, 'Press Enter or click', W / 2, HPX - 16, '#c9ced8');
   }
 

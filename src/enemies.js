@@ -38,6 +38,19 @@ export const ENEMIES = {
     cd: 2.6, burst: 1, dmg: 2, shot: 'shell', w: 14, h: 20,
     look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#4f5a32', shirtHi: '#66733f', pants: '#3e4728', hat: 'peaked', hatColor: '#4f5a32', extra: 'medals', gun: 'launcher' },
   },
+  // Two troublemakers (special: picked by their own odds in pickEnemy). The
+  // Bruiser has no gun: he runs you down and lunges. The Skirmisher leaps over
+  // you to shoot you in the back. AI in updateRusher / updateFlanker (game.js).
+  bruiser: {
+    name: 'Bruiser', tier: 2, role: 'fast', hp: 7, speed: 34, chase: 128, range: 20, sight: 1.1, special: true, rush: true, lungeSpeed: 235,
+    cd: 1, burst: 1, dmg: 1.5, shot: 'none', w: 14, h: 20,
+    look: { big: true, skin: '#d8a070', skinDk: '#b88050', shirt: '#a83a30', shirtHi: '#d8a070', pants: '#3a3440', hat: 'band', hatColor: '#f2e6c8', extra: 'bat' },
+  },
+  skirmisher: {
+    name: 'Skirmisher', tier: 2, role: 'fast', hp: 4.5, speed: 50, chase: 105, range: 95, sight: 1.2, special: true, flank: true,
+    cd: 0.85, burst: 2, dmg: 0.5, shot: 'bullet', shotSpeed: 200, w: 10, h: 16,
+    look: { skin: '#c89070', skinDk: '#a87050', shirt: '#3f6a52', shirtHi: '#56886a', pants: '#2a3a34', hat: 'hood', hatColor: '#2f5240', extra: 'scarf', gun: 'pistol' },
+  },
   // Phase bosses, one in the boss room at the end of each phase's last level.
   // fight: fan = bullets per fan (calm, angry), lobs = lobbed shots per volley,
   // lob = what they lob, minions = who they call in, cd = seconds between moves.
@@ -81,9 +94,13 @@ export const ENEMIES = {
     look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#3a2a4a', shirtHi: '#54406a', pants: '#24182e', hat: 'peaked', hatColor: '#3a2a4a', extra: 'medals', gun: 'rifle' },
   },
   king: {
-    name: 'The Human King', tier: 4, role: 'heavy', hp: 220, speed: 14, chase: 14, range: 400, sight: 4,
+    name: 'The Human King', tier: 4, role: 'heavy', hp: 180, speed: 14, chase: 14, range: 400, sight: 4,
     cd: 1.3, burst: 1, dmg: 1, shot: 'boss', w: 20, h: 34, boss: true, scale: 1.6,
-    fight: { fan: [7, 9], lobs: [3, 4], lob: 'shell', minions: ['cop', 'agent'], cd: [1.4, 0.9] },
+    fight: { minions: ['cop', 'agent'] },
+    // Three styles taken from the other bosses (Kris): a war throne that rams,
+    // then a shield and leaps, then rope ambushes. Numbers in KING / updateKing
+    // (game.js).
+    king: true,
     look: { big: true, skin: '#f0c8a0', skinDk: '#d0a880', shirt: '#7a1a2a', shirtHi: '#a02a3a', pants: '#3a1020', hat: 'crown', hatColor: '#ffd23f', extra: 'cape', gun: 'launcher' },
   },
 };
@@ -91,11 +108,14 @@ export const ENEMIES = {
 // The boss waiting at the end of each phase (1-5).
 export const PHASE_BOSS = ['groundskeeper', 'warden', 'captain', 'marshal', 'king'];
 
-export const ENEMY_IDS = Object.keys(ENEMIES).filter((id) => !ENEMIES[id].boss);
+export const ENEMY_IDS = Object.keys(ENEMIES).filter((id) => !ENEMIES[id].boss && !ENEMIES[id].special);
 
 // Which enemy stands in a guard spot. Level 1-2: low tier only. Mid tier
 // joins from level 3, high tier from level 6, and both grow more common.
+// Bruisers turn up from level 3 and Skirmishers from level 5: 12% of spots at
+// first, up to 24%.
 export function pickEnemy(level, r = Math.random) {
+  if (level >= 3 && r() < Math.min(0.24, 0.06 + 0.02 * level)) return level >= 5 && r() < 0.5 ? 'skirmisher' : 'bruiser';
   const mid = Math.min(0.45, Math.max(0, (level - 2) * 0.12));
   const high = Math.min(0.4, Math.max(0, (level - 5) * 0.1));
   const x = r();

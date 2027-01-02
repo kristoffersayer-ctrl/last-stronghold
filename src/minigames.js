@@ -81,7 +81,7 @@ class Fishing extends Mini {
     const s = this.st;
     if (s === 'idle') {
       if (this.bait <= 0) return this.lose(`Out of bait with ${this.got} of 3 landed. The fish send their regards.`);
-      if (input.hit('talk') || input.hit('ok')) { this.st = 'wait'; this.bait--; this.wait = rnd(1.4, 4); sfx('jump'); }
+      if (input.hit('talk') || input.hit('ok')) { this.st = 'wait'; this.bait--; this.wait = rnd(1.4, 4); sfx('toss'); }
     } else if (s === 'wait') {
       this.wait -= dt;
       if (input.hit('talk')) { this.st = 'idle'; this.pop('TOO SOON', this.water[0], this.water[1] - 16, DIM); return; }
@@ -303,7 +303,7 @@ class Toss extends Panel {
     }
     for (const q of this.list) if (!q.down) q.x += q.v * dt; else q.down += dt;
     this.list = this.list.filter((q) => q.x > -20 && q.x < 244 && !(q.down > 0.5));
-    if ((act() || input.hit('click')) && this.cd <= 0) { this.cd = 0.25; this.shots.push({ x: this.cx, y: this.cy, t: 0 }); sfx('jump'); }
+    if ((act() || input.hit('click')) && this.cd <= 0) { this.cd = 0.25; this.shots.push({ x: this.cx, y: this.cy, t: 0 }); sfx('toss'); }
     for (const s of this.shots) if ((s.t += dt) >= 0.2) {
       s.done = true;
       const q = this.list.find((o) => !o.down && Math.abs(o.x - s.x) < 12 && Math.abs(o.y - 8 - s.y) < 13);
@@ -578,7 +578,7 @@ class Drill extends Panel {
     this.tickPops(dt);
     const b0 = Math.floor(this.clock / 0.6);
     this.clock += dt; this.flash += dt;
-    if (Math.floor(this.clock / 0.6) !== b0) sfx('enemyShoot'); // the drum
+    if (Math.floor(this.clock / 0.6) !== b0) sfx('drum'); // the drum
     LANES.forEach(([a, b], k) => {
       if (!(input.hit(a) || input.hit(b))) return;
       const n = this.notes.find((q) => q.k === k && !q.st && Math.abs(q.t - this.clock) < 0.16);
