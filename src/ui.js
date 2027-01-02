@@ -14,7 +14,7 @@ import { toggleMute, isMuted, sfx, volume, setVolume } from './sfx.js';
 import { meow } from './cat.js';
 import { hue } from './rainbow.js';
 import { toggleMusic, musicOn } from './music.js';
-import { SCHEMES, labels, split, schemeId, setScheme, bind, keyName, keyText, usable } from './keys.js';
+import { SCHEMES, labels, split, schemeId, setScheme, bind, keyName, keyText, usable, mouseCode } from './keys.js';
 import { grabKey, input } from './input.js';
 import { toggleStreams, streamsOn } from './coop.js';
 import { drawTabIcons } from './tabicons.js';
@@ -116,7 +116,12 @@ export class UI {
         b.blur();
       });
     this.bodyEl.addEventListener('click', (e) => this.onPanelClick(e));
-    document.addEventListener('pointerdown', (e) => { if (this.binding && !this.bodyEl.contains(e.target)) this.letGo(); });
+    // while waiting for a key, the wheel click or a mouse side button can be the answer too
+    document.addEventListener('pointerdown', (e) => {
+      if (this.binding && mouseCode(e.button)) { e.preventDefault(); e.stopPropagation(); this.justBound = true; setTimeout(() => { this.justBound = false; }, 400); this.bindTo(mouseCode(e.button)); return; }
+      if (this.binding && !this.bodyEl.contains(e.target)) this.letGo();
+    }, true);
+    for (const ev of ['mousedown', 'mouseup', 'auxclick']) document.addEventListener(ev, (e) => { if ((this.binding || this.justBound) && mouseCode(e.button)) e.preventDefault(); }, true);
     // volume sliders: the panel isn't redrawn while one is held, and letting go
     // gives the arrow keys back to the game
     const slider = (e) => e.target.closest?.('[data-vol]');
@@ -395,7 +400,7 @@ export class UI {
       { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press {fmj} to load one: a full magazine of shots from the gun in your hand do double damage.', dim: !run.fmj },
       ...UTIL_IDS.map((id) => ({ img: this.utilUrls[id], n: run.utility?.[id] || 0, act: 'util', i: id, on: id === run.util && run.utility?.[id] > 0, dim: !run.utility?.[id], c: UTILITY[id].color,
         t: UTILITY[id].name, d: `{talk} throws, {utilNext} switches.${id === run.util ? ' Ready to throw.' : run.utility?.[id] ? ' Click to get it ready.' : ' None left.'}` })),
-      ...(run.hookshot ? [{ img: this.supplyUrls.hookshot, t: HOOK_NAME, d: 'Click the mouse wheel: it grabs walls, dirt, ledges, ladders and enemies (a little damage) and pulls you there. Keep the wheel pressed to hang on, jump or click again to let go. Not in puzzle rooms.' }] : []),
+      ...(run.hookshot ? [{ img: this.supplyUrls.hookshot, t: HOOK_NAME, d: 'Fire it with {hook}: it grabs walls, dirt, ledges, ladders and enemies (a little damage) and pulls you there. Keep {hook} held to hang on, jump or press it again to let go. Change the button under Options > Controls. Not in puzzle rooms.' }] : []),
       ...(run.blueprints || []).map((id) => ({ img: this.supplyUrls.blueprint, t: `${GUN[id]?.name || HOOK_NAME} blueprint`, d: `Build it at the workbench in the sandbox camp (Engineering${GUN[id] ? '' : ` ${HOOK.level}`}).` })),
       ...(run.spareArmor || []).map((a, k) => ({ img: this.armorUrls[a.set + a.slot], act: 'wear', i: k, c: SETS[a.set].color, t: pieceName(a.set, a.slot), d: `Spare ${SETS[a.set].name} armour. Click to wear it.` })),
       ...INGREDIENTS.filter((ig) => run.ingr?.[ig.id]).map((ig) => {
@@ -553,10 +558,10 @@ export class UI {
     return `<div class="row tight"><button data-act="options">← Back</button></div>
       <p class="label">Controls</p><div class="looks">${list}</div>
       <p class="label">${cur === 'custom' ? 'Your own keys' : 'Change a key'}</p>
-      <p class="muted small" aria-live="polite">${esc(this.bindNote || 'Click a key, then press the new one. Esc cancels. If it is taken, the two trade places.')}</p>
+      <p class="muted small" aria-live="polite">${esc(this.bindNote || 'Click a control, then press the new key (the wheel click and mouse side buttons work too). Esc cancels. If it is taken, the two trade places.')}</p>
       ${cur === 'custom' ? '<div class="row tight"><button data-act="scheme" data-i="classic">Reset to Classic</button></div>' : ''}
       <table class="keys binds">${keys}</table>
-      <p class="muted small">Always the same: mouse to aim and shoot, right click to place dirt, wheel to switch guns, wheel click for the hookshot. In menus Enter picks, Esc goes back and the arrows move.</p>`;
+      <p class="muted small">Always the same: mouse to aim and shoot, right click to place dirt, wheel to switch guns. The hookshot can be a key or the wheel click or a mouse side button: click it, then press the key or mouse button. In menus Enter picks, Esc goes back and the arrows move.</p>`;
   }
 
   // The key that came after a click on an action.
@@ -577,7 +582,7 @@ export class UI {
   settings() {
     const keys = [
       ['Move · Jump', '{left} {right} · {jump}'], ['Aim and shoot', 'Mouse or {aim}'], ['Use potion · switch gun', '{brews} · {guns} or wheel'], ['Brew', '{brew}'], ['Reload · Semi/burst', '{reload} · {mode}'],
-      ['Climb ladder', '{climb} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', 'Right click (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Hookshot', 'Click the mouse wheel'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
+      ['Climb ladder', '{climb} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', 'Right click (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Hookshot', '{hook}'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
     ];
     if (this.optView === 'times') {
       const b = best(), tm = (r) => (r ? `<b>${Math.floor(r.t / 60)}:${String(Math.floor(r.t % 60)).padStart(2, '0')}</b><br><span class="small muted">${esc(r.a)}</span>` : '<span class="muted">-</span>');

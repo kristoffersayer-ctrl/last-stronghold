@@ -22,7 +22,7 @@ export const ANIMALS = [
     ability: 'Tough, best digger, breaks hard clay. Starts with a hookshot.',
     guide: {
       style: 'Brindle bullmastiff. Sturdy all-rounder that tunnels through anything.',
-      good: ['Starts with a hookshot (click the mouse wheel)', 'Best digger: fastest through dirt', 'Breaks hard clay from the start', 'Tough: good Attack and Defense'],
+      good: ['Starts with a hookshot ({hook})', 'Best digger: fastest through dirt', 'Breaks hard clay from the start', 'Tough: good Attack and Defense'],
       weak: ['Average speed and jump', 'Easy for guards to notice (low Stealth)'],
       tip: 'When the way is blocked, dig a new one.',
     },

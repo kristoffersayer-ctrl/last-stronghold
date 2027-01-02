@@ -10,7 +10,7 @@ const ACTIONS = {
   up: ['KeyW', 'Jump, climb up'], left: ['KeyA', 'Left'], right: ['KeyD', 'Right'], down: ['KeyS', 'Duck, climb down'],
   dodge: ['Space', 'Roll'],
   aimUp: ['ArrowUp', 'Shoot up'], aimLeft: ['ArrowLeft', 'Shoot left'], aimRight: ['ArrowRight', 'Shoot right'], aimDown: ['ArrowDown', 'Shoot down'],
-  talk: ['KeyE', 'Use, talk, throw'], dig: ['KeyC', 'Dig'], reload: ['KeyR', 'Reload'], mode: ['KeyV', 'Semi or burst'], fmj: ['KeyX', 'Load FMJ round'],
+  talk: ['KeyE', 'Use, talk, throw'], dig: ['KeyC', 'Dig'], reload: ['KeyR', 'Reload'], mode: ['KeyV', 'Semi or burst'], fmj: ['KeyX', 'Load FMJ round'], hook: ['MouseMiddle', 'Hookshot'],
   throw: ['KeyG', 'Throw grenade'], utilNext: ['KeyT', 'Switch grenade'], place: ['KeyB', 'Place dirt ahead'], far: ['KeyF', 'Place far (with right click)'],
   help: ['KeyH', 'Call a freed prisoner'], brew: ['KeyZ', 'Brew'],
   gun1: ['Digit1', 'Brew slot 1'], gun2: ['Digit2', 'Brew slot 2'], gun3: ['Digit3', 'Brew slot 3'], gun4: ['Digit4', 'Brew slot 4'],
@@ -43,8 +43,11 @@ export const SCHEMES = {
 };
 
 // Keys you can choose: no Enter, Esc, Tab, Ctrl, Alt or F-keys (menus and the browser need those).
-const WORDS = { Space: 'Space', ArrowUp: 'Up', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowDown: 'Down', ShiftLeft: 'Shift', ShiftRight: 'Right shift', Comma: 'Comma', Period: 'Period', Slash: 'Slash', Backslash: 'Backslash', Semicolon: 'Semicolon', Quote: 'Quote', BracketLeft: 'Left bracket', BracketRight: 'Right bracket', Minus: 'Minus', Equal: 'Equals', Backquote: 'Backquote', IntlBackslash: 'Key by shift', NumpadAdd: 'Num plus', NumpadSubtract: 'Num minus', NumpadMultiply: 'Num times', NumpadDivide: 'Num divide', NumpadDecimal: 'Num point', Backspace: 'Backspace' };
+// mouse buttons a control can use too (Kris: the hookshot can be changed): the wheel click and the two side buttons
+const WORDS = { MouseMiddle: 'Wheel click', MouseBack: 'Mouse back button', MouseForward: 'Mouse forward button', Space: 'Space', ArrowUp: 'Up', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowDown: 'Down', ShiftLeft: 'Shift', ShiftRight: 'Right shift', Comma: 'Comma', Period: 'Period', Slash: 'Slash', Backslash: 'Backslash', Semicolon: 'Semicolon', Quote: 'Quote', BracketLeft: 'Left bracket', BracketRight: 'Right bracket', Minus: 'Minus', Equal: 'Equals', Backquote: 'Backquote', IntlBackslash: 'Key by shift', NumpadAdd: 'Num plus', NumpadSubtract: 'Num minus', NumpadMultiply: 'Num times', NumpadDivide: 'Num divide', NumpadDecimal: 'Num point', Backspace: 'Backspace' };
 export const usable = (code) => /^(Key[A-Z]|Digit\d|Numpad\d)$/.test(code) || Object.hasOwn(WORDS, code);
+// the name a mouse button goes by in a key map (left and right click stay shoot and place)
+export const mouseCode = (button) => ({ 1: 'MouseMiddle', 3: 'MouseBack', 4: 'MouseForward' })[button];
 
 let scheme = 'classic', keys = classic, lookup = {};
 const letters = {}; // what this keyboard prints on a key, where it isn't what the code says (AZERTY, QWERTZ)
@@ -73,9 +76,11 @@ function load() {
   use('classic', classic);
   try {
     const s = JSON.parse(localStorage.getItem('ls-keys'));
+    // controls added since these keys were saved (the hookshot) get their usual key
+    const saved = s?.scheme === 'custom' && s.keys && typeof s.keys === 'object' && { ...Object.fromEntries(ACTION_IDS.filter((a) => !(a in s.keys)).map((a) => [a, classic[a]])), ...s.keys };
     if (s && Object.hasOwn(SCHEMES, s.scheme)) use(s.scheme, SCHEMES[s.scheme].keys);
-    else if (s?.scheme === 'custom' && valid(s.keys)) {
-      let map = Object.fromEntries(idsOf(s.keys).map((a) => [a, s.keys[a]]));
+    else if (saved && valid(saved)) {
+      let map = Object.fromEntries(idsOf(saved).map((a) => [a, saved[a]]));
       // Space was chosen for jumping before it could have W climb as well, so W became the roll
       if (!map.leap && map.up === 'Space' && map.dodge === 'KeyW') [map] = splitOff({ ...map, up: 'KeyW', dodge: 'Space' });
       use('custom', map);

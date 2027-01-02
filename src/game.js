@@ -686,7 +686,7 @@ export class Game {
     this.state = 'play';
     this.banner = { text: this.levelLabel, sub: lvl.practice ? `Try out the ${this.animal.name}` : bossRoom ? ENEMIES[bossType].name : phaseName(run.phase), t: 2.6 };
     const size = `${lvl.width} by ${lvl.height}`;
-    if (lvl.practice) this.log(`Practice room for the ${this.animal.name}: jump up to the key, dig through the dirt, get past the guard and open the gate to the door. Click the mouse wheel to try the hookshot. Esc leaves.`, '#9cf0a0');
+    if (lvl.practice) this.log(`Practice room for the ${this.animal.name}: jump up to the key, dig through the dirt, get past the guard and open the gate to the door. Try the hookshot with {hook}. Esc leaves.`, '#9cf0a0');
     else if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
     else if (lvl.boss) this.log(run.phase === PHASE_COUNT ? 'The deepest cell. The Human King has fled down here to make his last stand. Bring him down!' : `Boss fight: ${ENEMIES[bossType].name} blocks the way to the next phase. Bring them down!`, '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
@@ -3326,7 +3326,7 @@ export class Game {
             run.blueprints = run.blueprints.filter((b) => b !== 'hookshot');
             run.hookshot = true;
             this.addXp('engineering', 60 + GUNSMITH.hookshot / 2);
-            return 'You built a hookshot! In a dungeon, click the mouse wheel: it grabs walls, ladders, even humans, and pulls you there.';
+            return 'You built a hookshot! In a dungeon, use {hook}: it grabs walls, ladders, even humans, and pulls you there.';
           });
         },
       };
