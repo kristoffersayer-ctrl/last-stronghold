@@ -40,13 +40,13 @@ export const GUNS = [
   { id: 'hunting', name: 'Hunting Rifle', cls: 'rifle', mag: 6, ext: 10, dmg: 4.5, rate: 0.85, reload: 2.0, speed: 500, spread: 0, fire: 'semi', pierce: true, color: '#d49a5a', weight: 14 },
   { id: 'arburst', name: 'Assault Rifle (semi/burst)', short: 'AR semi/burst', cls: 'rifle', mag: 15, ext: 25, dmg: 1.5, rate: 0.3, burstGap: 0.07, reload: 1.7, speed: 400, spread: 0.04, fire: 'burst', color: '#6fdc6f', weight: 12 },
   { id: 'arauto', name: 'Assault Rifle (full-auto)', short: 'AR full-auto', cls: 'rifle', mag: 20, ext: 30, dmg: 0.95, rate: 0.1, reload: 1.8, speed: 400, spread: 0.08, fire: 'auto', color: '#b6f07a', weight: 4 },
-  { id: 'rockets', name: 'Rocket Lawnchair', short: 'Lawnchair', cls: 'heavy', mag: 3, ext: 5, dmg: 6, rate: 0.8, reload: 2.4, speed: 210, spread: 0, fire: 'semi', splash: 30, color: '#ffb030', weight: 4 },
+  { id: 'rockets', name: 'Rocket Lawnchair', short: 'Lawnchair', cls: 'heavy', mag: 3, ext: 5, dmg: 6, rate: 0.8, reload: 2.4, speed: 210, spread: 0, fire: 'semi', splash: 30, max: 15, color: '#ffb030', weight: 4 },
   { id: 'mg', name: 'Machine Gun', cls: 'heavy', mag: 100, ext: 150, dmg: 0.85, rate: 0.075, reload: 3.4, speed: 380, spread: 0.12, fire: 'auto', color: '#ff7a5a', weight: 2 },
 ];
 export const GUN = Object.fromEntries(GUNS.map((g) => [g.id, g]));
 export const STARTER = 'nine';
 
-export const maxAmmo = (id) => CLASSES[GUN[id].cls].maxAmmo;
+export const maxAmmo = (id) => GUN[id].max ?? CLASSES[GUN[id].cls].maxAmmo;
 // Standard Issue full set: magazines hold 50% more.
 export const magSize = (run, id) => {
   const base = run.guns[id]?.ext ? GUN[id].ext : GUN[id].mag;

@@ -1,5 +1,7 @@
 // A 3x5 pixel font. Each glyph is 5 rows; each row is a digit whose bits are
 // the three columns (4 = left, 2 = middle, 1 = right).
+import { keyText } from './keys.js';
+
 const G = {
   A: '75755', B: '65656', C: '74447', D: '65556', E: '74647', F: '74644', G: '74557', H: '55755',
   I: '72227', J: '11157', K: '55655', L: '44447', M: '57755', N: '65555', O: '75557', P: '75744',
@@ -10,10 +12,10 @@ const G = {
   ')': '42224', '>': '42124', '<': '12421', '%': '51245', '*': '05250', '=': '07070', '|': '22222',
 };
 
-export const textWidth = (s, scale = 1) => s.length * 4 * scale - scale;
+export const textWidth = (s, scale = 1) => keyText(s).length * 4 * scale - scale;
 
 export function drawText(ctx, str, x, y, color = '#fff', scale = 1, shadow = '#140c1c') {
-  const s = String(str).toUpperCase();
+  const s = keyText(str).toUpperCase();
   if (shadow) drawRaw(ctx, s, x + scale, y + scale, shadow, scale);
   drawRaw(ctx, s, x, y, color, scale);
 }
@@ -43,7 +45,7 @@ export function wrap(str, width, scale = 1) {
   const max = Math.floor((width + scale) / (4 * scale));
   const out = [];
   let line = '';
-  for (const w of str.split(' ')) {
+  for (const w of keyText(str).split(' ')) {
     if ((line + ' ' + w).trim().length > max) {
       out.push(line);
       line = w;

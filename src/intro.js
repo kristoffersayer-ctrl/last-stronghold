@@ -133,7 +133,7 @@ export class Intro {
     // scrolling banner across the top: hold Space to skip
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(0, 0, W, 11);
-    const msg = 'HOLD SPACE TO SKIP TO MENU   *   SPACE: NEXT LINE   *   ';
+    const msg = 'HOLD {dodge} TO SKIP TO MENU   *   {dodge}: NEXT LINE   *   ';
     const mw = textWidth(msg), off = ((this.scroll || 0) * 30) % mw;
     for (let x = -off; x < W; x += mw) drawText(ctx, msg, Math.round(x), 2, 'rgba(255,244,216,0.8)', 1, null);
     if (this.hold > 0) R(0, 10, W * Math.min(1, this.hold / HOLD_SKIP), 1, '#ffd23f');
@@ -283,9 +283,9 @@ export class Intro {
     crowd.forEach((s, k) => { if (this.beasts[s]) S(this.beasts[s][0], tx - 18 + k * 10, gy - 44 - (k % 2) * 8, k % 2 === 1); });
     if (t > 4.4) drawText(ctx, '?!', tx + 4, gy - 60, '#ffffff', 1, '#3a2a1a');
     const label = 'Timelapse x10,000';
-    R(6, 6, textWidth(label) + 18, 12, 'rgba(0,0,0,0.5)');
-    R(10, 10, 4, 4, '#ff3030');
-    drawText(ctx, label, 18, 10, '#ffffff', 1, null);
+    R(6, 16, textWidth(label) + 18, 12, 'rgba(0,0,0,0.5)'); // (under the scrolling skip text)
+    R(10, 20, 4, 4, '#ff3030');
+    drawText(ctx, label, 18, 20, '#ffffff', 1, null);
   }
 
   // The Nugget-O-Matic: in go chickens, out come nuggets.

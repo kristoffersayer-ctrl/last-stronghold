@@ -10,7 +10,7 @@ export const ANIMALS = [
     guide: {
       style: 'Nimble scout. Hard to pin down, but fragile.',
       good: ['Double jump in mid-air: reach ledges others need to build to', 'Quick on its feet (high Agility)', 'Sneaky: guards spot it late, sneak attacks hit harder'],
-      weak: ['Low Defense: gets hurt more easily', 'Slow digger, cannot break clay'],
+      weak: ['Low Defense: gets hurt more easily', 'Slow digger, cannot break clay until Engineering 10'],
       tip: 'Jump over trouble and pick fights on your terms.',
     },
     look: { fur: '#f29a3a', dark: '#b8611c', belly: '#ffe0b8', ear: 'pointy', snout: 'short', tail: 'thin', stripes: true },
@@ -33,7 +33,7 @@ export const ANIMALS = [
     ability: 'Climbs walls. Scavenger: better loot, more scrap.',
     guide: {
       style: 'Clever scavenger that goes where others cannot.',
-      good: ['Climbs walls: hold toward a wall and W to climb', 'Lucky: better loot drops and more scrap', 'Best Engineering: digs and opens chests well'],
+      good: ['Climbs walls: hold toward a wall and {up} to climb', 'Lucky: better loot drops and more scrap', 'Best Engineering: digs and opens chests well'],
       weak: ['Middle-of-the-road in a fight', 'Cannot break clay until Engineering 10'],
       tip: 'Climb, loot everything, and buy your way out of trouble.',
     },
@@ -46,7 +46,7 @@ export const ANIMALS = [
     guide: {
       style: 'Big-jumping bruiser.',
       good: ['Huge jump: clears ledges and gaps others cannot', 'Strong in a fight: good Attack and Defense', 'High Agility'],
-      weak: ['Slowest runner', 'Loud: guards spot it early (lowest Stealth)', 'Slow digger, cannot break clay'],
+      weak: ['Slowest runner', 'Loud: guards spot it early (lowest Stealth)', 'Slow digger, cannot break clay until Engineering 10'],
       tip: 'Go over the maze instead of through it.',
     },
     look: { fur: '#c47a45', dark: '#7d4524', belly: '#efc9a0', ear: 'tall', snout: 'long', tail: 'thick', bigFeet: true },
@@ -71,9 +71,9 @@ export const HOSTAGES = [
     id: 'badger', name: 'Old Brum', kind: 'Badger',
     look: { fur: '#6f7078', dark: '#26262c', belly: '#c9c9cf', ear: 'round', snout: 'long', tail: 'none', stripe: true },
     lines: [
-      'They caught me in the first winter of the war. Forty years I have heard their boots in these halls.',
+      'They caught me in the first winter of the war. Fifty years I have heard their boots in these halls.',
       'The humans built this place to keep us out. Now it only keeps them in.',
-      'Mind the gates. Every one has a key, and the humans never hide a key where it is easy.',
+      'Mind the exit door. It has a key, and the humans never hide a key where it is easy.',
     ],
   },
   {
