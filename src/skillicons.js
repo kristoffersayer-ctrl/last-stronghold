@@ -43,7 +43,7 @@ export function drawSkillIcons() {
   return out;
 }
 
-// Pack-grid icons for supplies with no sprite of their own: scrap cog, dirt clod, FMJ round, blueprint.
+// Pack-grid icons for supplies with no sprite of their own: scrap cog, dirt clod, FMJ round, blueprint, hookshot.
 const SUPPLY = {
   scrap(R) {
     R(3, 1, 4, 8, '#c9ced8'); R(1, 3, 8, 4, '#c9ced8'); R(2, 2, 6, 6, '#c9ced8'); // cog body
@@ -57,6 +57,11 @@ const SUPPLY = {
   fmj(R) {
     R(4, 0, 2, 1, '#d8dce6'); R(3, 1, 4, 2, '#d8dce6'); R(3, 1, 1, 2, '#ffffff'); // steel jacket tip
     R(3, 3, 4, 5, '#ffd23f'); R(3, 3, 1, 5, '#fff2a0'); R(3, 8, 4, 2, '#b08020');
+  },
+  hookshot(R) {
+    R(5, 1, 3, 1, '#f2f4f8'); R(8, 2, 1, 3, '#f2f4f8'); R(5, 2, 1, 1, '#c9ced8'); R(7, 5, 1, 1, '#c9ced8'); // claw
+    R(6, 3, 1, 1, '#c9ced8'); R(5, 4, 1, 1, '#8d96a8'); R(4, 5, 1, 1, '#c9ced8'); // chain
+    R(1, 6, 4, 2, '#8a5a30'); R(1, 6, 4, 1, '#b07a48'); R(1, 8, 2, 2, '#6a4020'); // grip
   },
   blueprint(R) {
     R(0, 1, 9, 8, '#3a8ae0'); R(0, 1, 9, 1, '#7fc0ff'); R(9, 2, 1, 7, '#2a58c0');

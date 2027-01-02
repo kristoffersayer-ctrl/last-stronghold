@@ -76,11 +76,8 @@ export function bindMouse(canvas) {
     mouse.y = ((e.clientY - r.top) / r.height) * canvas.height;
     mouse.active = true;
   };
-  canvas.addEventListener('pointermove', at);
-  canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch') return;
-    e.preventDefault();
-    at(e);
+  const down = (e) => {
+    if (e.button === 1) return input.press('hook'); // the wheel, clicked: the hookshot
     if (e.button === 2) {
       // right click (held) places dirt next to you, toward the pointer
       mouse.right = true;
@@ -92,8 +89,9 @@ export function bindMouse(canvas) {
     canvas.setPointerCapture?.(e.pointerId);
     mouse.down = true;
     input.press('click');
-  });
+  };
   const up = (e) => {
+    if (e.button === 1) return input.release('hook');
     if (e.button === 2) {
       mouse.right = false;
       input.release('place');
@@ -103,8 +101,21 @@ export function bindMouse(canvas) {
     mouse.down = false;
     input.release('click');
   };
+  canvas.addEventListener('pointermove', (e) => {
+    at(e);
+    // a second button, pressed or let go while another is held (shooting and hooking), only shows up as a move
+    if (e.pointerType !== 'touch' && e.button >= 0) (e.buttons & [1, 4, 2][e.button] ? down : up)(e);
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return;
+    if (e.button !== 1) e.preventDefault(); // (the wheel's own click is stopped below)
+    at(e);
+    down(e);
+  });
   canvas.addEventListener('pointerup', up);
-  canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointercancel', (e) => { up(e); input.release('hook'); });
+  // no autoscroll (Windows) or paste (Linux) from a wheel click
+  for (const ev of ['mousedown', 'mouseup', 'auxclick']) canvas.addEventListener(ev, (e) => { if (e.button === 1) e.preventDefault(); });
   canvas.addEventListener('pointerleave', () => { if (!mouse.down) mouse.active = false; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   let wheelAt = 0;

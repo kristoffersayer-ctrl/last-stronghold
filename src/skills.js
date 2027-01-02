@@ -9,7 +9,7 @@ export const SKILLS = [
   { id: 'agility', name: 'Agility', color: '#9cf0a0', does: 'Faster running, higher jumps.',
     perk: '{dodge} in the air is a dash, straight ahead without falling',
     train: ['Run and climb', 'Jump, double-jump, wall-jump', 'Roll and pull up onto ledges'] },
-  { id: 'engineering', name: 'Engineering', color: '#ffb030', does: 'Faster digging. Breaks clay and secret-room bricks from level 10, concrete (Castle and Dungeon) from 20. Gunsmithing at the sandbox workbench: guns from blueprints (pistols 5, shotguns 8, SMGs 10, rifles 15, heavy 25), scope 10, grip 8.',
+  { id: 'engineering', name: 'Engineering', color: '#ffb030', does: 'Faster digging. Breaks clay and secret-room bricks from level 10, concrete (Castle and Dungeon) from 20. Gunsmithing at the sandbox workbench: guns from blueprints (pistols 5, shotguns 8, SMGs 10, rifles 15, heavy 25), hookshot 15, scope 10, grip 8.',
     perk: 'press {talk} next to a turret to hack it, and it fights for you',
     train: ['Dig dirt, clay, concrete and secret bricks', 'Open chests and pick locks', 'Unlock the exit door', 'Gunsmith at the workbench', 'Hack turrets (level 20)'] },
   { id: 'stealth', name: 'Stealth', color: '#c46bff', does: 'Guards spot you from closer. Bonus damage on unaware guards.',

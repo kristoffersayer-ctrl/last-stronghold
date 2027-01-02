@@ -9,6 +9,7 @@
 // Between dungeons you share the open world: see src/coophub.js.
 // Messages are small lists or objects with a type in `t`; L is which level they
 // are about, so late ones from the last level are dropped.
+import { drawHook } from './hookshot.js';
 import { Net, CODE_LEN } from './net.js';
 import { ANIMALS } from './animals.js';
 import { GUN, STARTER } from './loot.js';
@@ -570,7 +571,7 @@ export class Coop {
     if ((this.sendT -= dt) > 0) return;
     this.sendT = SEND;
     const r = g.run, flags = (p.onGround ? 1 : 0) | (p.climb ? 2 : 0) | (p.cling || p.hang ? 4 : 0) | (p.duck ? 8 : 0) | (p.down ? 16 : 0) | (p.down?.out ? 32 : 0) | (p.atDoor ? 64 : 0);
-    this.emit('st', { s: [r1(p.x), r1(p.y), Math.round(p.vx), Math.round(p.vy), p.face, r2(g.aim ?? 0), flags, p.slide || 0, r2(Math.max(0, p.dodgeT)), r2(p.dodgeLen || 0.3), p.dodgeDir || 1, r1(p.hp), g.maxHp, r.lives, r.gun, Math.round(g.fx.sight * g.items.sight), r.dirt] }, true);
+    this.emit('st', { s: [r1(p.x), r1(p.y), Math.round(p.vx), Math.round(p.vy), p.face, r2(g.aim ?? 0), flags, p.slide || 0, r2(Math.max(0, p.dodgeT)), r2(p.dodgeLen || 0.3), p.dodgeDir || 1, r1(p.hp), g.maxHp, r.lives, r.gun, Math.round(g.fx.sight * g.items.sight), r.dirt, ...(p.hook && !p.down ? [r1(p.hook.x), r1(p.hook.y)] : [])] }, true);
     this.shareLook();
   }
 
@@ -588,7 +589,7 @@ export class Coop {
     if (m.t === 'st') {
       const s = m.s || [], fl = int(s[6], 0, 127);
       const far = Math.hypot(num(s[0]) - q.x, num(s[1]) - q.y) > 90;
-      Object.assign(q, { tx: num(s[0]), ty: num(s[1]), vx: num(s[2], -900, 900), vy: num(s[3], -900, 900), face: s[4] < 0 ? -1 : 1, aim: num(s[5], -7, 7), slide: num(s[7], -1, 1), dodgeT: num(s[8], 0, 1), dodgeLen: num(s[9], 0.1, 1), dodgeDir: s[10] < 0 ? -1 : 1, hp: num(s[11], 0, 99), maxHp: num(s[12], 1, 99), lives: int(s[13], 0, 99), gun: GUN[s[14]] ? s[14] : STARTER, sight: num(s[15], 0, 400), dirt: int(s[16], 0, 99), onGround: !!(fl & 1), climb: !!(fl & 2), cling: !!(fl & 4), duck: !!(fl & 8), out: !!(fl & 32), atDoor: !!(fl & 64), quiet: 0 });
+      Object.assign(q, { tx: num(s[0]), ty: num(s[1]), vx: num(s[2], -900, 900), vy: num(s[3], -900, 900), face: s[4] < 0 ? -1 : 1, aim: num(s[5], -7, 7), slide: num(s[7], -1, 1), dodgeT: num(s[8], 0, 1), dodgeLen: num(s[9], 0.1, 1), dodgeDir: s[10] < 0 ? -1 : 1, hp: num(s[11], 0, 99), maxHp: num(s[12], 1, 99), lives: int(s[13], 0, 99), gun: GUN[s[14]] ? s[14] : STARTER, sight: num(s[15], 0, 400), dirt: int(s[16], 0, 99), hook: s.length > 18 ? { x: num(s[17]), y: num(s[18]) } : null, onGround: !!(fl & 1), climb: !!(fl & 2), cling: !!(fl & 4), duck: !!(fl & 8), out: !!(fl & 32), atDoor: !!(fl & 64), quiet: 0 });
       q.h = q.duck ? 9 : 18;
       if (far) { q.x = q.tx; q.y = q.ty; } // respawned
       const down = !!(fl & 16) && !(q.helped > 0); // (they may not know yet that you helped them)
@@ -934,6 +935,7 @@ export class Coop {
     const g = this.g, p = g.player;
     p.hp = 0;
     p.down = { t: DOWN_TIME, out: false };
+    p.hook = null;
     Object.assign(p, { climb: false, dig: null, hang: null, reload: null, burst: 0, dodgeT: 0, atDoor: false });
     g.burst(p.x + 5, p.y + 7, g.animal.look.fur, 14, 110);
     if (g.dialog) g.setDialog(null);
@@ -1001,6 +1003,7 @@ export class Coop {
   // Off the screen it runs to the arrow that drawHud puts at the edge.
   drawStreams(ctx, W, H) {
     const g = this.g, p = g.player;
+    for (const q of this.mates.values()) if (q.hook && !q.down) drawHook(ctx, q.x + 5, q.y + q.h / 2, q.hook);
     this.streams(ctx, [p.x + 5, p.y + 9], (q) => [q.x + 5, q.y + 9], { l: g.camX + 9, r: g.camX + W - 9, t: g.camY + 36, b: g.camY + H - 9 });
   }
 

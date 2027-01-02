@@ -13,7 +13,7 @@ import { UTILITY, UTIL_IDS, UTIL_MAX, UTIL_DROP, TICK, rollUtility, blastArea } 
 import { SETS, SLOTS, SET_IDS, SPARE_MAX, SET_EXTRA, pieceName, gearStats, randomPiece } from './armor.js';
 import {
   GUNS, GUN, STARTER, CLASSES, maxAmmo, magSize, shortName, ammoPack, newArsenal, rollGun, guardDrops, turretDrops, chestDrops, extCost,
-  GUN_SLOTS, SLOT_CLASSES, SLOT_LABELS, slotOf, slotLabel, fixSlots, SCOPE_DAMAGE, GRIP_RATE, GRIP_SPREAD, BLUEPRINT_DROP,
+  GUN_SLOTS, SLOT_CLASSES, SLOT_LABELS, slotOf, slotLabel, fixSlots, SCOPE_DAMAGE, FMJ_DAMAGE, GRIP_RATE, GRIP_SPREAD, BLUEPRINT_DROP,
 } from './loot.js';
 import { INGREDIENT, INGREDIENTS, RECIPE, RECIPES, ROOT_FROM_DIRT, CHEST_INGREDIENT, MOONPETAL_CHEST, GATHER_XP, STACK, rollIngredient, stash, buffStats, canBrew, needsText } from './arcana.js';
 import {
@@ -25,6 +25,7 @@ import { drawBack, drawFront, drawLight } from './gfx/side.js';
 import { drawBullet, eject, updateCases, drawCases, backBlast, exhaust, updatePuffs, drawPuffs } from './gfx/bullets.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
+import { HOOK, HOOK_NAME, HOOK_DROP, wantsHook, updateHook, dropHook, drawHook } from './hookshot.js';
 import { split } from './keys.js';
 import { drawRainbow, trail } from './rainbow.js';
 import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
@@ -449,7 +450,7 @@ export class Game {
   // Practice: a throwaway run in a tiny fixed level, then back to the picker.
   startPractice() {
     this.newRun(this.sel, true);
-    Object.assign(this.run, { practice: true, lives: 99 });
+    Object.assign(this.run, { practice: true, lives: 99, hookshot: true }); // (a hookshot to try out)
     sfx('door');
     this.startLevel(1, 'practice');
   }
@@ -535,7 +536,7 @@ export class Game {
     const opts = [
       { label: `A gun (${SHOP.gun} scrap)`, fn: buy(SHOP.gun, () => { const id = rollGun({ level: run.level + 1, luck: this.luck }); this.collect({ kind: 'gun', gun: id }, 0, 0); run.score--; return `One ${GUN[id].name}, as promised.`; }) },
       { label: `${pack} ${shortName(g.id)} rounds (${SHOP.ammo} scrap)`, fn: full ? () => this.shopMenu('You are full up on those. Keep your scrap.') : buy(SHOP.ammo, () => { this.collect({ kind: 'ammo', gun: g.id, amount: pack }, 0, 0); run.score--; return 'Counted them myself.'; }) },
-      { label: `FMJ round (${SHOP.fmj} scrap), you have ${run.fmj}`, fn: buy(SHOP.fmj, () => { run.fmj++; return 'Full metal jacket. Goes through dirt and clay. Press {fmj} to load it.'; }) },
+      { label: `FMJ round (${SHOP.fmj} scrap), you have ${run.fmj}`, fn: buy(SHOP.fmj, () => { run.fmj++; return 'Full metal jacket. Press {fmj} to load it: a full magazine of double damage.'; }) },
       { label: `Fill dirt pouch (${SHOP.dirt} scrap), ${run.dirt}/${this.dirtMax}`, fn: dirtFull ? () => this.shopMenu('That pouch is full to the brim. Keep your scrap.') : buy(SHOP.dirt, () => { run.dirt = this.dirtMax; return 'Good packing dirt. Right click to place it.'; }) },
       { label: `Armour piece (${SHOP.armor} scrap)`, fn: buy(SHOP.armor, () => { const a = randomPiece(), name = pieceName(a.set, a.slot); return { worn: `${name}. Fits you well.`, pack: `${name}. It's in your pack.`, have: `${name}. You have that already, so we stripped it for 3 scrap.`, full: `${name}. Your pack is full, so we stripped it for 3 scrap.` }[this.takeArmor(a.set, a.slot)]; }) },
       { label: `Extra life (${SHOP.life} scrap), you have ${run.lives}`, fn: buy(SHOP.life, () => { run.lives++; return 'A lucky charm. Do not waste it.'; }) },
@@ -685,7 +686,7 @@ export class Game {
     this.state = 'play';
     this.banner = { text: this.levelLabel, sub: lvl.practice ? `Try out the ${this.animal.name}` : bossRoom ? ENEMIES[bossType].name : phaseName(run.phase), t: 2.6 };
     const size = `${lvl.width} by ${lvl.height}`;
-    if (lvl.practice) this.log(`Practice room for the ${this.animal.name}: jump up to the key, dig through the dirt, get past the guard and open the gate to the door. Esc leaves.`, '#9cf0a0');
+    if (lvl.practice) this.log(`Practice room for the ${this.animal.name}: jump up to the key, dig through the dirt, get past the guard and open the gate to the door. Click the mouse wheel to try the hookshot. Esc leaves.`, '#9cf0a0');
     else if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
     else if (lvl.boss) this.log(run.phase === PHASE_COUNT ? 'The deepest cell. The Human King has fled down here to make his last stand. Bring him down!' : `Boss fight: ${ENEMIES[bossType].name} blocks the way to the next phase. Bring them down!`, '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
@@ -1004,7 +1005,7 @@ export class Game {
 
   respawn() {
     const p = this.player;
-    Object.assign(p, { x: this.checkpoint.x, y: this.checkpoint.y, vx: 0, vy: 0, hp: this.maxHp, inv: 1.5, climb: false, dig: null, duck: false, h: PH, dodgeT: 0, hang: null });
+    Object.assign(p, { x: this.checkpoint.x, y: this.checkpoint.y, vx: 0, vy: 0, hp: this.maxHp, inv: 1.5, climb: false, dig: null, duck: false, h: PH, dodgeT: 0, hang: null, hook: null });
     this.changed();
   }
 
@@ -1015,7 +1016,9 @@ export class Game {
     const upHeld = input.down('up') || input.down('leap'), downHeld = input.down('down');
     const vy0 = p.vy, wasGround = p.onGround;
     const stunned = p.stun > 0;
-    if (stunned) {
+    if (updateHook(this, dt, stunned)) {
+      // the hookshot is pulling you
+    } else if (stunned) {
       // stunned: no control for a moment, you just slide to a stop
       p.stun -= dt;
       p.vx *= 0.85;
@@ -1047,7 +1050,7 @@ export class Game {
       this.addXp('stealth', 1);
     }
     if (!stunned) {
-      if (!this.run.noclip) this.updateDig(dt, dir, upHeld, downHeld);
+      if (!this.run.noclip && p.hook?.mode !== 'pull') this.updateDig(dt, dir, upHeld, downHeld);
       // holding right click keeps placing, one block per tick (Kris)
       p.placeCd = Math.max(0, (p.placeCd || 0) - dt);
       if (input.hit('place')) { this.placeDirt(); p.placeCd = TICK; }
@@ -1371,17 +1374,18 @@ export class Game {
     } else if (cat === 'brew' && RECIPE[v]) {
       if (stash(run, v) < 0) return this.log('Dev: your Arcana slots are full.', '#7fd8ff');
       what = RECIPE[v].name;
-    } else if (cat === 'blueprint' && GUN[v]) {
+    } else if (cat === 'blueprint' && (GUN[v] || v === 'hookshot')) {
       (run.blueprints ??= []).push(v);
-      what = `${GUN[v].name} blueprint`;
+      what = `${GUN[v]?.name || HOOK_NAME} blueprint`;
     } else if (cat === 'supply') {
       if (v === 'scrap100') run.scrap += 100;
       else if (v === 'scrap1000') run.scrap += 1000;
       else if (v === 'dirt') run.dirt = this.dirtMax;
       else if (v === 'fmj') run.fmj = (run.fmj || 0) + 5;
       else if (v === 'lives') run.lives += 3;
+      else if (v === 'hookshot') run.hookshot = true;
       else if (v === 'heal' && this.player) this.player.hp = this.maxHp;
-      what = { scrap100: '100 scrap', scrap1000: '1000 scrap', dirt: 'a full dirt pouch', fmj: '5 FMJ rounds', lives: '3 lives', heal: 'full hearts' }[v] || v;
+      what = { scrap100: '100 scrap', scrap1000: '1000 scrap', dirt: 'a full dirt pouch', fmj: '5 FMJ rounds', lives: '3 lives', heal: 'full hearts', hookshot: 'a hookshot' }[v] || v;
     } else return;
     this.log(`Dev: gave you ${what}.`, '#7fd8ff');
     this.changed();
@@ -1783,18 +1787,25 @@ export class Game {
       }
   }
 
-  // X loads one FMJ round: your next shot passes through dirt and clay.
+  // X loads an FMJ round into the gun in your hand: a full magazine's worth of its
+  // shots do FMJ_DAMAGE times the damage (Kris). It counts shots, so a reload in
+  // between loses nothing, and the gun keeps what's left when you switch.
   armFmj() {
-    const p = this.player, run = this.run;
-    if (p.fmjArmed) {
-      p.fmjArmed = false;
+    const p = this.player, run = this.run, st = run.guns[run.gun], full = magSize(run, run.gun);
+    if (st.fmj > 0) {
+      if (!st.fmjNew) return this.popup(`FMJ: ${st.fmj} left`, p.x + 5, p.y - 12, '#ffe08a');
+      Object.assign(st, { fmj: 0, fmjNew: false }); // not fired yet: take it back out
+      run.fmj++;
       this.popup('FMJ unloaded', p.x + 5, p.y - 12, '#c9ced8');
+      this.changed();
       return;
     }
     if (run.fmj <= 0) return this.warnOnce('nofmj', 'No FMJ rounds. Hostages sell them, and enemies very rarely drop one.');
-    p.fmjArmed = true;
-    this.popup('FMJ loaded', p.x + 5, p.y - 12, '#ffe08a');
+    run.fmj--;
+    Object.assign(st, { fmj: full, fmjNew: true });
+    this.popup(`FMJ: ${full} shots`, p.x + 5, p.y - 12, '#ffe08a');
     sfx('select');
+    this.changed();
   }
 
   digColor(c) { return c === T.SECRET ? this.theme.rockHi : c === T.CONCRETE ? '#9a9aa2' : c === T.CLAY ? this.theme.clay : this.theme.dirt; }
@@ -2059,13 +2070,12 @@ export class Game {
     }
     if (w.pellets) p.vx -= Math.cos(this.aim) * 30; // a little kick
     if (!w.splash) eject(this.cases, p.x + p.w / 2 + Math.cos(this.aim) * 5, p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 5 - 2, Math.cos(this.aim) < 0 ? -1 : 1, w.cls);
-    if (p.fmjArmed && !w.splash && run.fmj > 0) {
-      const b = this.bullets[this.bullets.length - 1];
-      b.fmj = true;
-      b.color = '#ffe08a';
-      run.fmj--;
-      p.fmjArmed = false;
-      this.changed();
+    if (mods.fmj > 0) {
+      // the whole shot, so every pellet of a shotgun blast
+      for (const b of this.bullets.slice(-(w.pellets || 1))) Object.assign(b, { fmj: true, color: '#ffe08a', dmg: b.dmg * FMJ_DAMAGE });
+      mods.fmj--;
+      mods.fmjNew = false;
+      if (!mods.fmj) this.popup('FMJ used up', p.x + 5, p.y - 12, '#c9ced8');
     }
     if (w.splash) {
       p.vx -= Math.cos(this.aim) * 60;
@@ -3095,7 +3105,7 @@ export class Game {
     } else if (item.kind === 'fmj') {
       run.fmj += item.amount || 1;
       this.popup('FMJ round!', x, y - 8, '#ffe08a');
-      this.log('You found an FMJ round. Press {fmj} to load it: the shot goes through dirt and clay.', '#ffe08a');
+      this.log('You found an FMJ round. Press {fmj} to load it: a full magazine of double damage.', '#ffe08a');
       sfx('rare');
     } else if (item.kind === 'ammo') {
       const g = GUN[item.gun], cap = maxAmmo(item.gun), have = run.ammo[item.gun] || 0;
@@ -3111,6 +3121,11 @@ export class Game {
     } else if (item.kind === 'ingr') {
       run.score--; // gather() scores it
       this.gather(item.id, x, y, item.n);
+    } else if (item.kind === 'blueprint' && item.gun === 'hookshot') {
+      if (!run.blueprints.includes('hookshot')) run.blueprints.push('hookshot');
+      this.popup('Hookshot blueprint', x, y - 8, '#7fd8ff');
+      this.log(`A blueprint for a hookshot! Build it at the workbench in the sandbox (Engineering ${HOOK.level}, ${GUNSMITH.hookshot} scrap).`, '#7fd8ff');
+      sfx('rare');
     } else if (item.kind === 'blueprint') {
       const g = GUN[item.gun];
       run.blueprints.push(g.id);
@@ -3235,7 +3250,7 @@ export class Game {
       if (--s.n <= 0) run.arcana[i] = null;
       this.burst(p.x + 5, p.y + 6, r.color, 16, 90);
       if (p.duck) this.unduck(true);
-      Object.assign(p, { x: to.x, y: to.y - p.h, vx: 0, vy: 0, climb: false, hang: null, dig: null, dodgeT: 0, roll: null });
+      Object.assign(p, { x: to.x, y: to.y - p.h, vx: 0, vy: 0, climb: false, hang: null, hook: null, dig: null, dodgeT: 0, roll: null });
       this.camX = p.x + 5 - W / 2; this.camY = p.y - HPX / 2; // jump the camera there too
       this.burst(p.x + 5, p.y + 6, r.color, 16, 90);
       this.popup(r.name, p.x + 5, p.y - 14, r.color);
@@ -3275,7 +3290,7 @@ export class Game {
   benchMenu(note) {
     const run = this.run, a = this.animal, eng = this.lv.engineering;
     const opts = [
-      { label: `Build a gun (${run.blueprints.length} blueprint${run.blueprints.length === 1 ? '' : 's'})`, fn: () => this.benchBuild() },
+      { label: `Build from a blueprint (${run.blueprints.length})`, fn: () => this.benchBuild() },
       { label: 'Ammo from scrap', fn: () => this.benchAmmo() },
       { label: 'Grenades from scrap', fn: () => this.benchGrenades() },
       { label: 'Attachments (scope, grip, extended mag)', fn: () => this.benchAttach() },
@@ -3303,6 +3318,18 @@ export class Game {
     const run = this.run, eng = run.dev ? 99 : this.lv.engineering; // dev runs skip the level checks
     const ids = [...new Set(run.blueprints)];
     const opts = ids.map((id) => {
+      if (id === 'hookshot') return {
+        label: `${HOOK_NAME}: ${GUNSMITH.hookshot} scrap${eng < HOOK.level ? ` (needs Engineering ${HOOK.level})` : ''}`,
+        fn: () => {
+          if (eng < HOOK.level) return this.benchBuild(`You need Engineering ${HOOK.level} to build a hookshot.`);
+          this.benchPay(GUNSMITH.hookshot, (m) => this.benchBuild(m), () => {
+            run.blueprints = run.blueprints.filter((b) => b !== 'hookshot');
+            run.hookshot = true;
+            this.addXp('engineering', 60 + GUNSMITH.hookshot / 2);
+            return 'You built a hookshot! In a dungeon, click the mouse wheel: it grabs walls, ladders, even humans, and pulls you there.';
+          });
+        },
+      };
       const need = this.buildLevel(id), cost = GUNSMITH.build[id];
       return {
         label: `${GUN[id].name}: ${cost} scrap${eng < need ? ` (needs Engineering ${need})` : ''}`,
@@ -3319,7 +3346,7 @@ export class Game {
       };
     });
     opts.push({ label: 'Back', fn: () => this.benchMenu() });
-    this.setDialog({ ...this.dialog, title: 'Build a gun', text: note || (ids.length ? 'Each blueprint builds one gun. Guns cost a lot of scrap.' : 'No blueprints yet. They are rare finds in chests and on fallen humans.'), options: opts, sel: 0 });
+    this.setDialog({ ...this.dialog, title: 'Build from a blueprint', text: note || (ids.length ? 'Each blueprint builds one thing. They cost a lot of scrap.' : 'No blueprints yet. They are rare finds in chests and on fallen humans.'), options: opts, sel: 0 });
   }
 
   benchAmmo(note) {
@@ -3508,7 +3535,7 @@ export class Game {
       let dead = b.t <= 0;
       if (!dead) {
         const tx = Math.floor(b.x / TILE), ty = Math.floor(b.y / TILE), c = this.tile(tx, ty);
-        if (isSolid(c) && !(b.fmj && (c === T.DIRT || c === T.CLAY))) {
+        if (isSolid(c)) {
           dead = true;
           if (c === T.SECRET && b.friendly && !b.bot && !b.ghost) this.hitSecret(tx, ty);
           if (!b.ghost && !b.splash && b.kind !== 'shell' && !this.damageBlock(tx, ty, 3) && c === T.DIRT && b.friendly) this.shootDirt(tx, ty); // bullets chip placed dirt, and slowly wear down natural dirt
@@ -3726,7 +3753,7 @@ export class Game {
         run.scrap -= HOSTAGE_TRADE.fmj;
         run.fmj++;
         this.changed();
-        this.tradeMenu('Full metal jacket. Goes through dirt and clay like butter. Press {fmj} to load it.');
+        this.tradeMenu('Full metal jacket. Press {fmj} to load it: a full magazine of double damage.');
       },
     });
     opts.push({
@@ -3800,6 +3827,7 @@ export class Game {
       if (Math.random() < CHEST_INGREDIENT) this.spawnPickup({ kind: 'ingr', id: rollIngredient(this.run.phase), n: 1 + (Math.random() < 0.4 ? 1 : 0) }, c.x + 7, c.y);
       if (Math.random() < (c.cache ? MOONPETAL_CHEST.cache : MOONPETAL_CHEST.chest)) this.spawnPickup({ kind: 'ingr', id: 'moonpetal', n: 1 }, c.x + 7, c.y);
       if (Math.random() < (c.cache ? BLUEPRINT_DROP.cache : BLUEPRINT_DROP.chest)) this.spawnPickup({ kind: 'blueprint', gun: rollGun({ level: this.run.level, luck: this.luck }) }, c.x + 7, c.y);
+      if (wantsHook(this.run) && !this.run.practice && Math.random() < (c.cache ? HOOK_DROP.cache : HOOK_DROP.chest)) this.spawnPickup({ kind: 'blueprint', gun: 'hookshot' }, c.x + 7, c.y);
     }
   }
 
@@ -4491,6 +4519,7 @@ export class Game {
     ctx.save();
     ctx.translate(-camX + sx, -camY);
     if (!this.mapView) this.coop?.drawStreams(ctx, W, HPX); // the light between teammates, under the bullets
+    if (p.hook && !p.down) drawHook(ctx, p.x + p.w / 2, p.y + p.h / 2, p.hook);
     this.drawRounds(ctx);
     ctx.restore();
     ctx.save();
@@ -4616,13 +4645,15 @@ export class Game {
     ctx.fillRect(x, 15, 7, 1);
     drawText(ctx, `${run.dirt}`, x + 10, 16, '#e0c090');
     x += 22;
-    if (run.fmj > 0 || p.fmjArmed) {
+    const shots = run.guns[run.gun].fmj || 0; // FMJ shots left in this gun
+    if (run.fmj > 0 || shots) {
       ctx.fillStyle = '#ffe08a';
       ctx.fillRect(x + 1, 14, 3, 3);
       ctx.fillStyle = '#d0a040';
       ctx.fillRect(x + 1, 17, 3, 5);
-      drawText(ctx, p.fmjArmed ? `${run.fmj} LOADED` : `${run.fmj}`, x + 7, 16, '#ffe08a');
-      x += p.fmjArmed ? 48 : 18;
+      const text = shots ? `${run.fmj} (${shots} SHOTS)` : `${run.fmj}`;
+      drawText(ctx, text, x + 7, 16, '#ffe08a');
+      x += Math.max(18, textWidth(text) + 12);
     }
     if (run.util && run.utility[run.util] > 0) {
       const u = UTILITY[run.util];
@@ -4788,7 +4819,7 @@ export class Game {
       // something to test brewing and gunsmithing with
       run.scrap = 500;
       for (const ig of INGREDIENTS) run.ingr[ig.id] = 6;
-      run.blueprints = [rollGun({ level: 6 }), rollGun({ level: 12, minClass: 'rifle' })];
+      run.blueprints = ['hookshot', rollGun({ level: 6 }), rollGun({ level: 12, minClass: 'rifle' })];
       this.devJump(dv.phase, id, dv.sandbox);
     }
   }
