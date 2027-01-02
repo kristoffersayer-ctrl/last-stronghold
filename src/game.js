@@ -856,7 +856,9 @@ export class Game {
     if (st === 'intro' || st === 'over') return music(null);
     if (!run || ['title', 'select', 'devpass', 'dev', 'won'].includes(st)) return music(PHASE_TUNES[0], true);
     if (this.inBoss && this.boss) return music(run.phase === PHASE_COUNT ? 'king' : 'boss');
-    music(PHASE_TUNES[run.phase - 1], this.inBoss || st === 'map' || st === 'shop' || !!this.lvl?.puzzle);
+    const tune = PHASE_TUNES[run.phase - 1];
+    if (st === 'map' || st === 'shop') return music('village', tune); // Kris's song in every open world (the phase's tune if the file is missing)
+    music(tune, this.inBoss || !!this.lvl?.puzzle);
   }
 
   update(dt) {
