@@ -212,7 +212,7 @@ const SONGS = { village: { url: './audio/village.mp3', vol: 0.33, at: 0 } };
 let playing = null; // { song, src, gain, from, len }
 // The MP3's bytes: from inside the offline file, from the file itself, or, where
 // a page may load scripts but not fetch sound files, from a script holding it.
-async function loadSong(id, url) {
+export async function loadSong(id, url) {
   const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
   const packed = globalThis.LS_SONGS?.[id];
   if (packed) return bytes(packed);

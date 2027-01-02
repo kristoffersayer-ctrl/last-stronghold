@@ -106,12 +106,14 @@ export class UI {
     for (const b of document.querySelectorAll('[data-tab]'))
       b.addEventListener('click', () => {
         this.tab = b.dataset.tab;
+        this.letGo();
         this.confirmQuit = false;
         this.picked = -1;
         this.dirty = true;
         b.blur();
       });
     this.bodyEl.addEventListener('click', (e) => this.onPanelClick(e));
+    document.addEventListener('pointerdown', (e) => { if (this.binding && !this.bodyEl.contains(e.target)) this.letGo(); });
     // volume sliders: the panel isn't redrawn while one is held, and letting go
     // gives the arrow keys back to the game
     const slider = (e) => e.target.closest?.('[data-vol]');
@@ -598,6 +600,9 @@ export class UI {
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }
+
+  // Stop waiting for a key in Options > Controls.
+  letGo() { this.binding = null; grabKey(null); this.dirty = true; }
 
   status() {
     const g = this.g, run = g.run;

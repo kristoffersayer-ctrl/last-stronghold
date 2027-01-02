@@ -465,7 +465,8 @@ export class Fun {
   tellBall(fast) {
     const b = this.ball, r = (v) => Math.round(v * 10) / 10;
     b.sent = 0.1;
-    this.tell('ball', { b: [r(b.x), r(b.y), r(b.vx), r(b.vy)] }, fast);
+    if (!fast && b.live) b.k = (b.k || 0) + 1; // a new kick
+    this.tell('ball', { b: [r(b.x), r(b.y), r(b.vx), r(b.vy), b.k || 0] }, fast);
   }
 
   // News from teammate q.
@@ -474,7 +475,9 @@ export class Fun {
     if (!c) return;
     if (m.t === 'ball') {
       if (!b || b.wait > 0.3 || !Array.isArray(m.b) || m.b.length < 4 || !m.b.slice(0, 4).every(Number.isFinite)) return;
-      if (b.owner === c.me && b.fresh > 0 && c.me < q.i) return; // both kicked at once: the lower number has it
+      const k = Number.isInteger(m.b[4]) ? m.b[4] : 0, had = b.k || 0;
+      if (k < had || (k === had && q.i > b.owner)) return; // older than the last kick, or both kicked at once: the lower number has it
+      b.k = k;
       const v = (n) => Math.max(-400, Math.min(400, n));
       Object.assign(b, this.onMap(m.b), { vx: v(m.b[2]), vy: v(m.b[3]), wait: 0, owner: q.i, live: false });
     } else if (m.t === 'goal') {
@@ -491,14 +494,14 @@ export class Fun {
   onMap([x, y]) { return { x: Math.max(0, Math.min(this.sb.cols * ST, x)), y: Math.max(0, Math.min(this.sb.rows * ST, y)) }; }
 
   // What a late joiner needs, and taking it in (no scrap for old finds).
-  state() { return { finds: [...this.log.finds], goals: this.log.goals, ball: this.ball ? [this.ball.x, this.ball.y] : null }; }
+  state() { return { finds: [...this.log.finds], goals: this.log.goals, ball: this.ball ? [this.ball.x, this.ball.y, this.ball.k || 0] : null }; }
 
   join(s) {
     if (!s || typeof s !== 'object') return;
     const L = this.log;
     if (Array.isArray(s.finds)) for (const k of this.keeps || []) if (s.finds.includes(k.i) && !L.finds.includes(k.i)) L.finds.push(k.i);
     if (Number.isInteger(s.goals) && s.goals > L.goals && s.goals < 1e5) L.goals = s.goals;
-    if (this.ball && Array.isArray(s.ball) && s.ball.length > 1 && s.ball.slice(0, 2).every(Number.isFinite)) Object.assign(this.ball, this.onMap(s.ball), { vx: 0, vy: 0, wait: 0 });
+    if (this.ball && Array.isArray(s.ball) && s.ball.length > 1 && s.ball.slice(0, 2).every(Number.isFinite)) Object.assign(this.ball, this.onMap(s.ball), { vx: 0, vy: 0, wait: 0, k: Number.isInteger(s.ball[2]) ? s.ball[2] : 0 });
   }
 
   resetBall() {

@@ -29,6 +29,7 @@ import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
 import { music } from './music.js';
 import { Credits } from './credits.js';
 import { Coop } from './coop.js';
+import { updateCat } from './cat.js';
 import { Drops } from './drops.js';
 import { HELP, callFriend, updateHelper } from './helpers.js';
 import { best, record, daily, dayName, today } from './records.js';
@@ -161,6 +162,7 @@ export class Game {
     this.t = 0;
     this.sel = 0;
     this.sprites = buildSprites();
+    Object.assign(this, { popups: [], particles: [], iconPops: [] }); // (a saved game can start in town, before any level)
     this.drops = new Drops(this); // guns put down for a friend
     // the studio logo and the story come first; any time Esc skips to the title
     this.state = 'intro';
@@ -539,7 +541,7 @@ export class Game {
       const u = UTILITY[id], have = run.utility[id] || 0;
       opts.push({
         label: `${u.name} (${SHOP[id]} scrap), you have ${have}`,
-        fn: have >= this.utilMax ? () => this.shopMenu(`You can only carry ${this.utilMax} of those.`) : buy(SHOP[id], () => { this.addGrenade(id); return 'Careful with that. Throw it with E.'; }),
+        fn: have >= this.utilMax ? () => this.shopMenu(`You can only carry ${this.utilMax} of those.`) : buy(SHOP[id], () => { this.addGrenade(id); return 'Careful with that. Throw it with {throw}.'; }),
       });
     }
     if (!st.ext) opts.push({ label: `Extended mag for ${shortName(g.id)} (${extCost(g.id)} scrap)`, fn: buy(extCost(g.id), () => { run.scrap += extCost(g.id); this.buyExtMag(g.id); return `Your ${g.name} holds ${g.ext} now.`; }) });
@@ -889,6 +891,7 @@ export class Game {
 
   update(dt) {
     this.t += dt;
+    if (this.run) updateCat(dt);
     this.tune();
     if (input.hit('mute') && this.state !== 'devpass' && !this.coop?.typing) toggleMute();
     if (this.coop) {
@@ -2012,14 +2015,16 @@ export class Game {
   }
 
   switchGun(id) {
-    const run = this.run, p = this.player;
+    const run = this.run, p = this.player; // (no player yet: in town, before the first level)
     if (!run.guns[id] || run.gun === id) return;
     run.slots[slotOf(id)] = id; // (a gun from your collection takes its class's slot)
     run.gun = id;
-    p.reload = null;
-    p.burst = 0;
-    p.shootCd = Math.max(p.shootCd, 0.15);
-    this.popup(shortName(id), p.x + 5, p.y - 12, GUN[id].color);
+    if (p) {
+      p.reload = null;
+      p.burst = 0;
+      p.shootCd = Math.max(p.shootCd, 0.15);
+      this.popup(shortName(id), p.x + 5, p.y - 12, GUN[id].color);
+    }
     sfx('select');
     this.changed();
   }
@@ -3370,7 +3375,7 @@ export class Game {
     const slotted = !run.slots[i];
     if (slotted) run.slots[i] = id;
     if (!run.guns[run.gun]) { run.gun = id; this.player && (this.player.reload = null); }
-    return { key: i + 5, slotted };
+    return { key: `{gun${i + 5}}`, slotted };
   }
 
   // Every gun you own, in roster order.
@@ -3727,7 +3732,7 @@ export class Game {
         let id = rollUtility();
         if (!free.includes(id)) id = free[0];
         this.addGrenade(id);
-        this.tradeMenu(`A ${UTILITY[id].name.toLowerCase()}. I swiped it off a guard. Throw it with E.`);
+        this.tradeMenu(`A ${UTILITY[id].name.toLowerCase()}. I swiped it off a guard. Throw it with {throw}.`);
       },
     });
     if (!st.ext) {
@@ -3914,7 +3919,7 @@ export class Game {
     if (input.hit('back')) { this.setDialog(null); return; }
     if (input.navLeft() || input.navRight()) this.nudgeLock((k.sel + (input.navLeft() ? k.guess.length - 1 : 1)) % k.guess.length, 0);
     if (input.navUp() || input.navDown()) this.nudgeLock(k.sel, input.navUp() ? 1 : -1);
-    if (input.hit('ok') || input.hit('dodge')) this.solveLock(d.lock);
+    if (input.go()) this.solveLock(d.lock);
   }
 
   updateDialog() {
@@ -3949,7 +3954,7 @@ export class Game {
       if (this.state === 'clear') this.drawClear();
       if (this.state === 'dead') this.panel(this.run.lives > 0 ? 'Knocked down!' : 'Out of lives', this.run.lives > 0 ? [livesLeft(this.run.lives)] : this.inBoss ? ['The phase starts over'] : []);
       if (this.mapView) this.drawMapView();
-      if (this.paused) this.panel('Paused', ['{dodge}, {pause} or Esc to resume', '{mapview}, Tab or click the minimap for the map', '{mute} to mute', this.coop ? '{fmj} to leave the room. The others keep playing meanwhile!' : this.run.practice ? 'X to leave practice' : this.run.daily ? 'X to leave the daily dungeon' : '{fmj} to exit the level (back to the map)']);
+      if (this.paused) this.panel('Paused', ['{dodge}, {pause} or Esc to resume', '{mapview}, Tab or click the minimap for the map', '{mute} to mute', this.coop ? '{fmj} to leave the room. The others keep playing meanwhile!' : this.run.practice ? '{fmj} to leave practice' : this.run.daily ? '{fmj} to leave the daily dungeon' : '{fmj} to exit the level (back to the map)']);
     }
     if (this.dragGun) this.drops.drawHint(ctx, W, HPX);
     ctx.restore();
@@ -4117,8 +4122,8 @@ export class Game {
     }
     // with the map and the compass: right click rooms to draw a route through them
     if (input.hit('rclick')) this.markRoute(mouse.x + this.camX, mouse.y + this.camY);
-    const kx = (input.down('right') || input.down('aimRight') ? 1 : 0) - (input.down('left') || input.down('aimLeft') ? 1 : 0);
-    const ky = (input.down('down') || input.down('aimDown') ? 1 : 0) - (input.down('up') || input.down('aimUp') ? 1 : 0);
+    const kx = (['right', 'aimRight', 'menuRight'].some(input.down) ? 1 : 0) - (['left', 'aimLeft', 'menuLeft'].some(input.down) ? 1 : 0);
+    const ky = (['down', 'aimDown', 'menuDown'].some(input.down) ? 1 : 0) - (['up', 'aimUp', 'menuUp'].some(input.down) ? 1 : 0);
     tx += kx * 500 * dt;
     ty += ky * 500 * dt;
     this.viewX = Math.max(0, Math.min(spanX, tx));
@@ -4208,7 +4213,7 @@ export class Game {
     drawCentered(ctx, this.hasMap && this.hasCompass ? head + ' MOVE THE MOUSE TO LOOK, RIGHT CLICK ROOMS TO DRAW A ROUTE' : head + ' MOVE THE MOUSE TO LOOK AROUND', W / 2, 3, '#ffd23f');
     ctx.fillStyle = 'rgba(16,6,18,0.8)';
     ctx.fillRect(0, HPX - 12, W, 12);
-    drawCentered(ctx, 'CLICK THE MAP OR PRESS M / SPACE / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
+    drawCentered(ctx, 'CLICK THE MAP OR PRESS {mapview} / {dodge} / ESC TO RESUME', W / 2, HPX - 9, '#c9ced8');
   }
 
   drawWorld() {
@@ -4761,7 +4766,7 @@ export class Game {
       if (dv.row === 3) dv.sandbox = !dv.sandbox;
       sfx('select');
     }
-    if (input.hit('ok') || input.hit('dodge')) { // Enter or Space starts from any line
+    if (input.go()) { // Enter or Space starts from any line
       const id = DEV_STOPS[dv.stop];
       this.newRun(this.sel);
       const run = this.run;

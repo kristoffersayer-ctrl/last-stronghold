@@ -46,6 +46,16 @@ export function toggleStreams() {
   try { localStorage.setItem('ls-streams', streams ? 'on' : 'off'); } catch { /* lasts until reload */ }
 }
 const KEPT = 'ls-coop';
+// Which browser tab you are: a refresh keeps it, so you find your own things again.
+let tab = null;
+function tabId(set) {
+  tab = set ?? tab;
+  try { tab ??= sessionStorage.getItem(KEPT); } catch { /* storage blocked */ }
+  tab ??= Math.random().toString(36).slice(2, 12);
+  try { sessionStorage.setItem(KEPT, tab); } catch { /* storage blocked */ }
+  return tab;
+}
+const records = () => { try { const l = JSON.parse(localStorage.getItem(KEPT)); return Array.isArray(l) ? l.filter((k) => k && typeof k === 'object') : []; } catch { return []; } };
 const SEND = 1 / 20, FOES = 1 / 15;
 export const num = (v, lo = -1e5, hi = 1e5) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 export const int = (v, lo, hi) => Math.round(num(v, lo, hi));
@@ -68,6 +78,7 @@ export class Coop {
     this.got = {};
     this.items = []; // the golden-chest Items this party has found
     this.hub = new Hub(this); // the open worlds
+    this.wipes = 0; // how often the party ran out of lives
     this.late = []; // host: who joined while a level was ending
   }
 
@@ -83,27 +94,31 @@ export class Coop {
     net.onerror = (w) => this.fail(w);
     net.onmessage = (id, m) => { if (this.g.coop === this) this.hear(id, m); };
     this.keepAwake();
-    addEventListener('pagehide', (e) => { this.keep(); if (!e.persisted && this.g.coop === this) this.net?.close(); }); // (the others see at once that you left)
+    addEventListener('pagehide', (e) => { this.keep(true); if (!e.persisted && this.g.coop === this) this.net?.close(); }); // (the others see at once that you left)
   }
 
   // Guests: your own run is kept in this browser, so a refresh or a lost
   // connection costs you nothing if you come back to the same game.
-  keep() {
+  keep(shut = false) {
     const g = this.g;
     if (this.host || g.coop !== this || !g.run?.coop || !g.run.at || this.lobby) return;
-    try { localStorage.setItem(KEPT, JSON.stringify({ v: PROTO, code: this.code, when: Date.now(), run: g.run, entry: g.phaseEntry, items: this.items, first: this.firstItems })); } catch { /* storage blocked: then it is lost */ }
+    const level = g.state === 'play' ? { L: this.L, chests: g.chests.flatMap((c, i) => (c.open ? [i] : [])), forage: g.forage.flatMap((f, i) => (f.taken ? [i] : [])) } : null;
+    const me = { id: tabId(), v: PROTO, code: this.code, when: Date.now(), shut, w: this.wipes, level, drops: g.drops.mine().map((d) => d.k), run: g.run, entry: g.phaseEntry, items: this.items, first: this.firstItems };
+    try { localStorage.setItem(KEPT, JSON.stringify([me, ...records().filter((k) => k.id !== me.id)].slice(0, MAX_PLAYERS))); } catch { /* storage blocked: then it is lost */ }
   }
+  // What this tab had in the game with that seed, or a tab that is gone by now.
   kept(seed) {
-    try {
-      const k = JSON.parse(localStorage.getItem(KEPT));
-      return !this.host && k?.v === PROTO && k.code === this.code && k.run.seed === seed && Date.now() - k.when < 12 * 3600e3 && ANIMALS[k.run.animal] && k.entry && Array.isArray(k.items) ? k : null;
-    } catch { return null; }
+    if (this.host) return null;
+    const ok = (k) => k?.v === PROTO && k.code === this.code && k.run?.seed === seed && Date.now() - k.when < 12 * 3600e3 && ANIMALS[k.run.animal] && k.entry && Array.isArray(k.items);
+    const list = records().filter(ok), k = list.find((o) => o.id === tabId()) || list.find((o) => o.shut || Date.now() - o.when > 10e3);
+    if (k) tabId(k.id);
+    return k || null;
   }
 
   // Guest: into a game that is already going on, with the animal you picked.
   goIn() {
     this.screen = 'wait';
-    this.net.send('host', { t: 'hello', v: PROTO, a: this.g.sel, go: 1 });
+    this.net.send('host', { t: 'hello', v: PROTO, a: this.g.sel, id: tabId(), go: 1 });
     sfx('select');
   }
 
@@ -111,12 +126,14 @@ export class Coop {
     this.host = true;
     this.me = 0;
     this.seats = new Map(); // connection -> player number
+    this.tabs = new Map(); // connection -> which browser tab it is
     this.screen = 'wait';
     const net = new Net();
     this.start(net);
     net.onleave = (id) => {
       const i = this.seats.get(id);
       this.seats.delete(id);
+      this.tabs.delete(id);
       if (i !== undefined) { this.gone(i); net.all({ t: 'bye', i }); }
     };
     net.host((code) => { this.code = code; this.screen = 'lobby'; this.lobby = true; this.g.changed(); });
@@ -128,7 +145,7 @@ export class Coop {
     this.screen = 'wait';
     const net = new Net();
     this.start(net);
-    net.onjoin = () => net.send('host', { t: 'hello', v: PROTO, a: this.g.sel });
+    net.onjoin = () => net.send('host', { t: 'hello', v: PROTO, a: this.g.sel, id: tabId() });
     net.onleave = () => this.end('The host left the room.');
     net.join(this.code);
   }
@@ -155,7 +172,7 @@ export class Coop {
 
   leave() {
     const g = this.g;
-    this.keep();
+    this.keep(true);
     this.net?.close();
     this.worker?.terminate();
     input.muted = false;
@@ -226,10 +243,13 @@ export class Coop {
     const no = (why) => { this.net.send(id, { t: 'no', why }); setTimeout(() => this.net?.drop(id), 1000); };
     if (m.v !== PROTO) return no('version');
     if (this.seats.has(id)) return;
+    // back before we noticed that the old connection was lost: free that seat
+    if (typeof m.id === 'string') for (const [old, t] of [...this.tabs]) if (t === m.id && old !== id) { this.tabs.delete(old); this.net.drop(old); }
     const i = [1, 2, 3].find((k) => ![...this.seats.values()].includes(k));
     if (!i) return no('full');
     if (this.g.run?.coop && !this.lobby && !m.go) return this.net.send(id, { t: 'pick', seed: this.g.run.seed }); // the game is on: let them choose an animal first
     this.seats.set(id, i);
+    if (typeof m.id === 'string') this.tabs.set(id, m.id);
     this.seat(i, m.a);
     this.net.send(id, { t: 'welcome', i });
     this.share();
@@ -299,7 +319,7 @@ export class Coop {
     if (m.t === 'over') return m.won ? this.won() : this.over();
     if (m.L !== this.L || !this.playing) return;
     if (m.t === 'clear') return g.levelDone();
-    if (m.t === 'hub') { this.hadItems(m.items); this.hub.sb.fun.join?.(m.fun); g.drops.load(m.drops); return; }
+    if (m.t === 'hub') { this.hadItems(m.items); this.hub.sb.fun.join?.(m.fun); g.drops.load(m.drops, this.back?.drops); return; }
     if (m.t === 'sync') {
       this.apply(() => { for (const [i, v] of m.tiles || []) this.setTile(i, v, true); });
       for (const id of m.keys || []) this.takeKey(id);
@@ -313,9 +333,14 @@ export class Coop {
       if (m.map) this.find('map');
       if (m.compass) this.find('compass');
       if (m.gold && this.chest('golden')) this.chest('golden').open = true;
+      const was = this.back?.level;
+      if (was?.L === this.L) { // what you opened and picked here before stays that way
+        for (const i of was.chests) if (g.chests[i]) g.chests[i].open = true;
+        for (const i of was.forage) if (g.forage[i]) g.forage[i].taken = true;
+      }
       for (const [i, r] of m.routes || []) if (this.mates.has(i)) this.drawn(this.mates.get(i), r);
       this.hadItems(m.items);
-      g.drops.load(m.drops);
+      g.drops.load(m.drops, this.back?.drops);
     }
   }
 
@@ -335,14 +360,15 @@ export class Coop {
 
   townMsg() {
     const r = this.g.run;
-    return { t: 'town', L: this.L, seed: r.seed, phase: r.phase, cleared: r.cleared, at: r.at };
+    return { t: 'town', L: this.L, seed: r.seed, phase: r.phase, cleared: r.cleared, at: r.at, w: this.wipes };
   }
 
   // Host: everyone to the open world of a phase, outside the stop `at`.
   // again: everyone is out of lives, so the phase starts over.
   goTown(phase, cleared, at, again = false) {
     const seed = this.g.run?.seed ?? (Math.random() * 1e9) >>> 0, extra = again ? { again, items: this.items.slice(0, this.firstItems) } : {};
-    this.town({ L: this.L + 1, seed, phase, cleared, at, ...extra });
+    if (again) this.wipes++;
+    this.town({ L: this.L + 1, seed, phase, cleared, at, w: this.wipes, ...extra });
     this.net.all({ ...this.townMsg(), ...extra });
     for (const [id, i] of this.late.splice(0)) if (this.seats.has(id)) this.catchUp(id, i);
   }
@@ -354,7 +380,7 @@ export class Coop {
     this.near = null;
     this.skipEnding();
     if (m.again && g.run?.coop && g.phaseEntry) this.startOver(m.items);
-    const run = this.ownRun(m.seed), before = run.phase, fresh = !run.at;
+    const run = this.ownRun(m), before = run.phase, fresh = !run.at;
     if (before !== phase) run.companions = [];
     // (going into the shop is each player's own business)
     Object.assign(run, { seed: m.seed >>> 0, phase, inLevel: null, at: NODES[m.at] ? m.at : 'start', lives: Math.max(1, run.lives), cleared: (Array.isArray(m.cleared) ? m.cleared : []).filter((id) => NODES[id]) });
@@ -389,16 +415,19 @@ export class Coop {
   }
 
   // Your own run in this room: made the first time you need it.
-  ownRun(seed) {
+  ownRun({ seed, w }) {
     const g = this.g;
+    this.wipes = int(w, 0, 1e6);
     if (g.run?.coop) return g.run;
     g.newRun(g.sel, true);
     Object.assign(g.run, { coop: true, at: null });
     this.items = [];
     const k = this.kept(seed);
+    this.back = k;
     if (k) {
-      Object.assign(g, { run: k.run, phaseEntry: k.entry });
-      Object.assign(this, { items: k.items, firstItems: k.first || 0 });
+      const wiped = k.w !== this.wipes, first = k.first || 0; // the phase started over while you were away: for you too
+      Object.assign(g, { run: wiped ? structuredClone(k.entry) : k.run, phaseEntry: k.entry });
+      Object.assign(this, { items: wiped ? k.items.slice(0, first) : k.items, firstItems: first });
       g.refreshSkills();
       g.log('Welcome back! You still have everything you had.', '#9cf0a0');
     }
@@ -409,14 +438,14 @@ export class Coop {
 
   beginMsg() {
     const r = this.g.run;
-    return { t: 'begin', L: this.L, seed: r.seed, phase: r.phase, id: r.inLevel, boss: !!this.g.inBoss, pz: r.puzzleSeed ?? 0, party: this.party };
+    return { t: 'begin', L: this.L, seed: r.seed, phase: r.phase, id: r.inLevel, boss: !!this.g.inBoss, pz: r.puzzleSeed ?? 0, party: this.party, w: this.wipes };
   }
 
   // Host: everyone into a dungeon or the puzzle room, or from a Gate on to its boss.
   enter(id, boss = false) {
     const run = this.g.run;
     if (NODES[id].kind === 'puzzle') this.g.rollPuzzle();
-    this.begin({ L: this.L + 1, seed: run.seed, phase: run.phase, id, boss, pz: run.puzzleSeed ?? 0, party: this.count });
+    this.begin({ L: this.L + 1, seed: run.seed, phase: run.phase, id, boss, pz: run.puzzleSeed ?? 0, party: this.count, w: this.wipes });
     this.net.all(this.beginMsg());
   }
 
@@ -439,7 +468,7 @@ export class Coop {
     this.tiles.clear();
     Object.assign(this, { near: null, helpT: 0, doorT: 0, foesK: 0, sent: new WeakSet() });
     if (this.hub.here) this.hub.close();
-    const run = this.ownRun(m.seed), first = !run.at || run.phase !== phase; // (you joined in the middle of a phase)
+    const run = this.ownRun(m), first = !run.at || run.phase !== phase; // (you joined in the middle of a phase)
     if (run.phase !== phase) run.companions = [];
     Object.assign(run, { seed: m.seed >>> 0, phase, inLevel: id, at: id, puzzleSeed: m.pz >>> 0, lives: Math.max(1, run.lives) });
     if (first) this.phaseBegins();
@@ -1067,13 +1096,13 @@ export class Coop {
       drawCentered(ctx, text, W / 2, y2 + 3, '#ffd23f');
     }
     if (p.down && !g.paused && !g.mapView) {
-      const d = p.down, lv = g.run.lives;
+      const d = p.down, lv = g.run.lives, up = g.boss ? 26 : 0; // (above the boss's name and health)
       // low on the screen, so you can still see what's going on
       ctx.fillStyle = 'rgba(20,12,28,0.7)';
-      ctx.fillRect(0, H - 40, W, 30);
-      drawCentered(ctx, d.out ? 'Out of lives' : 'Knocked down!', W / 2, H - 37, '#ff6b6b');
-      drawCentered(ctx, d.out ? 'A teammate can still help you up' : this.count > 1 ? `A teammate can help you up: ${Math.ceil(d.t)}` : `Back at your checkpoint in ${Math.ceil(d.t)}`, W / 2, H - 28, '#ffffff');
-      if (!d.out) drawCentered(ctx, lv > 1 ? `{dodge}: back to your checkpoint now (${lv - 1} ${lv === 2 ? 'life' : 'lives'} left after)` : 'This is your last life', W / 2, H - 19, '#c9ced8');
+      ctx.fillRect(0, H - 40 - up, W, 30);
+      drawCentered(ctx, d.out ? 'Out of lives' : 'Knocked down!', W / 2, H - 37 - up, '#ff6b6b');
+      drawCentered(ctx, d.out ? 'A teammate can still help you up' : this.count > 1 ? `A teammate can help you up: ${Math.ceil(d.t)}` : `Back at your checkpoint in ${Math.ceil(d.t)}`, W / 2, H - 28 - up, '#ffffff');
+      if (!d.out) drawCentered(ctx, lv > 1 ? `{dodge}: back to your checkpoint now (${lv - 1} ${lv === 2 ? 'life' : 'lives'} left after)` : 'This is your last life', W / 2, H - 19 - up, '#c9ced8');
     }
   }
 
@@ -1117,7 +1146,7 @@ export class Coop {
       }
       if (input.hit('back')) return this.leave();
       if (this.host && input.hit('dig')) navigator.clipboard?.writeText(this.link).then(() => { this.note = 'Link copied. Paste it to your friends.'; }, () => { this.note = this.link; });
-      if (this.host && (input.hit('ok') || input.hit('dodge'))) { this.note = ''; this.goTown(1, [], 'start'); }
+      if (this.host && input.go()) { this.note = ''; this.goTown(1, [], 'start'); }
     }
   }
 

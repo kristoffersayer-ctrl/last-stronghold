@@ -5,7 +5,7 @@ import { actionOf, learn } from './keys.js';
 // these do the same in every scheme, so you can always get through a menu
 const FIXED = { Enter: 'ok', Escape: 'back' };
 const MENU = { ArrowLeft: 'menuLeft', ArrowRight: 'menuRight', ArrowUp: 'menuUp', ArrowDown: 'menuDown' };
-let grab = null;
+let grab = null, caught = null; // caught: the key you just chose, ignored until you let go of it
 // Options > Controls: the next key goes to fn (its code) and not to the game. null: stop listening.
 export const grabKey = (fn) => { grab = fn; };
 
@@ -20,6 +20,7 @@ export const input = {
   hit: (a) => !input.muted && pressed.has(a),
   // (an arrow you gave another job still only moves through a menu)
   confirm: () => pressed.has('ok') || pressed.has('jump') || pressed.has('click') || (!Object.values(MENU).some((a) => pressed.has(a)) && (pressed.has('dodge') || pressed.has('talk'))),
+  go: () => pressed.has('ok') || (pressed.has('dodge') && !Object.values(MENU).some((a) => pressed.has(a))),
   // menu navigation accepts your moving keys, your shooting keys and always the arrows
   navLeft: () => pressed.has('left') || pressed.has('aimLeft') || pressed.has('menuLeft'),
   navRight: () => pressed.has('right') || pressed.has('aimRight') || pressed.has('menuRight'),
@@ -39,9 +40,10 @@ addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (!e.repeat) { learn(e.code, e.key); grab(e.code); }
+    if (!e.repeat) { learn(e.code, e.key); caught = e.code; grab(e.code); }
     return;
   }
+  if (e.code === caught) { if (e.repeat) return e.preventDefault(); caught = null; }
   const a = FIXED[e.code] || actionOf(e.code), menu = MENU[e.code];
   if (!a && !menu) return;
   if (e.target.type === 'range' && e.code.startsWith('Arrow')) return; // moving a volume slider

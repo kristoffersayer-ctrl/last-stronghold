@@ -33,6 +33,8 @@ writeFileSync(htmlPath, html);
 console.log(`stamped ${files.length} modules`);
 
 // The Claude artifact page can load scripts but not fetch sound files, so it
-// gets the song as a script too (not committed; src/music.js tries it second).
-const song = join(root, 'audio/village.mp3');
-if (existsSync(song)) writeFileSync(join(root, 'audio/village.js'), `// village.mp3 as text\nexport default "${readFileSync(song, 'base64')}";\n`);
+// gets the song and the meows as scripts too (not committed; src/music.js tries it second).
+for (const name of ['village', 'cat']) {
+  const song = join(root, `audio/${name}.mp3`);
+  if (existsSync(song)) writeFileSync(join(root, `audio/${name}.js`), `// ${name}.mp3 as text\nexport default "${readFileSync(song, 'base64')}";\n`);
+}

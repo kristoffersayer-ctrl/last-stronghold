@@ -56,15 +56,15 @@ export class Drops {
       if (!on) { d.held = false; continue; }
       if (d.held || d.delay > 0) continue;
       d.delay = 1; // (a guest asks again if no answer came)
-      if (!this.useful(d)) { if (!d.told) { d.told = true; g.log(`You already have ${/^[AM]/.test(GUN[d.gun].name) ? 'an' : 'a'} ${GUN[d.gun].name} with full ammo, so you leave this one.`, '#c9ced8'); } continue; }
+      if (!this.useful(d)) { if (!d.told) { d.told = true; g.log(`You already have ${/^[AM]/.test(GUN[d.gun].name) ? 'an' : 'a'} ${GUN[d.gun].name} with plenty of ammo, so you leave this one.`, '#c9ced8'); } continue; }
       if (!g.coop || g.coop.host) this.give(d, this.me); else g.coop.emit('take', { k: d.k });
     }
   }
 
-  // You don't have it yet, or it brings rounds or an attachment for yours.
+  // You don't have it yet, or it brings an attachment for yours, or you have room for at least half its rounds.
   useful(d) {
     const run = this.g.run, st = run.guns[d.gun];
-    return !st || FITS.some((f) => d.st[f] && !st[f]) || (d.ammo + d.st.mag > 0 && (run.ammo[d.gun] || 0) < maxAmmo(d.gun));
+    return !st || FITS.some((f) => d.st[f] && !st[f]) || (d.ammo + d.st.mag > 0 && maxAmmo(d.gun) - (run.ammo[d.gun] || 0) >= (d.ammo + d.st.mag) / 2);
   }
 
   // Host (or playing alone): it goes to player number `to`, and to nobody else.
@@ -145,7 +145,13 @@ export class Drops {
 
   // For someone who joins: everything lying around.
   state() { return this.list.map((d) => this.news(d)); }
-  load(list) { for (const m of Array.isArray(list) ? list : []) this.add(m, int(m?.by, -1, 3)); }
+  // (mine: the ones you dropped yourself before you lost the connection)
+  load(list, mine = []) {
+    for (const m of Array.isArray(list) ? list : []) {
+      const d = this.add(m, int(m?.by, -1, 3));
+      if (d && mine.includes(d.k)) Object.assign(d, { by: this.me, color: COLORS[this.me], run: this.g.run });
+    }
+  }
   gone(i) { for (const d of this.list) if (d.by === i) d.by = -1; } // still there for whoever wants it
 
   // ------------------------------------------------------------ on screen
