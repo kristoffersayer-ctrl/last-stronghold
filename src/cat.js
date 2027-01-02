@@ -1,7 +1,7 @@
 // Babylon the cat (Kris): a real meow now and then, every 2 to 10 minutes of
 // play, and when you skip a page of the opening or pick an animal. One small recording holds them all; each play picks another one.
-// It follows the Game sounds volume and the sound switch.
-import { audio, isMuted } from './sfx.js';
+// It has its own volume slider and follows the sound switch.
+import { audio, isMuted, volume } from './sfx.js';
 import { loadSong } from './music.js';
 
 const MEOWS = [[0, 1.1], [1.35, 1.35], [2.95, 1.05], [4.25, 0.75], [5.25, 1.3]]; // where each starts and how long it lasts, in seconds
@@ -22,10 +22,10 @@ export const readyCat = () => { fetchFile().catch(() => {}); };
 
 // A new meow cuts off the one before, so quick key presses don't pile up.
 export async function meow() {
-  if (failed || isMuted()) return;
+  if (failed || isMuted() || !volume('cat')) return;
   const mine = ++turn;
   try {
-    const { ac, out } = audio();
+    const { ac, cat: out } = audio();
     buffer ??= await ac.decodeAudioData((await fetchFile()).slice(0));
     if (mine !== turn) return; // another one was asked for while this one loaded
     if (playing) { playing.gain.setTargetAtTime(0, ac.currentTime, 0.015); playing.src.stop(ac.currentTime + 0.1); }
@@ -34,7 +34,6 @@ export async function meow() {
     cat.last = i;
     const src = ac.createBufferSource(), g = ac.createGain();
     src.buffer = buffer;
-    g.gain.value = 0.5;
     src.connect(g).connect(out);
     src.start(0, ...MEOWS[i]);
     const now = playing = { src, gain: g.gain };

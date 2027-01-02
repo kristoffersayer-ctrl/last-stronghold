@@ -102,7 +102,8 @@ export const GUN_SOUNDS = ['revolver', 'nine', 'fortyfive', 'pump', 'double', 't
 
 // ---- volume (Kris): master, music and game sounds, 0 to 1, kept in this
 // browser. Loudness is squared so the middle of a slider sounds like half.
-const vol = { master: 1, music: 1, sfx: 1 };
+// The cat has its own (Kris), starting at 70% so there is room to turn it up.
+const vol = { master: 1, music: 1, sfx: 1, cat: 0.7 };
 try {
   const saved = JSON.parse(localStorage.getItem('ls-volume')) || {};
   for (const k in vol) if (saved[k] >= 0 && saved[k] <= 1) vol[k] = saved[k];
@@ -126,9 +127,10 @@ export function audio() {
     const limit = bus(ac, lines.master);
     lines.sfx.connect(limit);
     lines.music.connect(limit);
+    lines.cat.connect(limit);
   }
   if (ac.state === 'suspended') ac.resume();
-  return { ac, out: lines.sfx, tunes: lines.music };
+  return { ac, out: lines.sfx, tunes: lines.music, cat: lines.cat };
 }
 
 export function bus(c, dest = c.destination) {
