@@ -45,7 +45,7 @@ npm start          # python3 -m http.server 8000, then open http://localhost:800
   - Attack gives more damage. You train it by dealing damage.
   - Defense gives more hearts and a chance to block. You train it by taking hits, and each of your shots that lands on an enemy gives 1.5 Defense XP too.
   - Agility gives speed and jump height. You train it by moving, jumping and climbing.
-  - Engineering makes digging faster, breaks clay at level 10 and concrete at level 20. You train it by digging, opening chests, picking chest locks and unlocking doors and gates.
+  - Engineering makes digging faster, breaks clay at level 10 and concrete at level 20. At level 20 you can also hack turrets: walk up to one and press E, and it shoots humans for you for the rest of the level (`HACK_ENG` in `src/skills.js`). You train it by digging, opening chests, picking chest locks and unlocking doors and gates.
   - Stealth shortens how far guards can see you and adds sneak-attack damage. You train it with sneak attacks, and by staying off the ground: every 3 ticks (1.8 s) in a row on a wall, a ladder, a ledge or in mid-air gives 1 Stealth XP (`AIR_STEALTH_TIME`). A shot that misses and flies past a human gives you away: they turn toward where it came from and are on alert.
   - Arcana unlocks recipes, makes potions last longer and sometimes finds a second ingredient. You train it by gathering and brewing.
 

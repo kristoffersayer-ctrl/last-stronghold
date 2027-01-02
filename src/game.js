@@ -26,7 +26,7 @@ import { drawBullet, eject, updateCases, drawCases } from './gfx/bullets.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
-import { SKILLS, levelFor, startingXp, effects, XP_RATE, SKILL_XP, CONCRETE_ENG, XP_TABLE, MAX_LEVEL } from './skills.js';
+import { SKILLS, levelFor, startingXp, effects, XP_RATE, SKILL_XP, CONCRETE_ENG, HACK_ENG, XP_TABLE, MAX_LEVEL } from './skills.js';
 
 // The view is 216 game pixels tall (zoomed in so the animals read big);
 // its width follows the shape of the box it is shown in.
@@ -37,6 +37,7 @@ export function setViewWidth(w) {
 }
 // Locked chests (Kris): a combo of 3/4/5 numbers (1-5, was 1-3) for tiers 1/2/3,
 // 5 tries before the lock scrambles, and Engineering XP for opening one.
+export const HACK_XP = 30; // Engineering XP for hacking a turret
 export const EXIT_UNLOCK_XP = 100; // Engineering XP for unlocking a dungeon's exit door (Kris)
 export const LOCK_CHANCE = 0.25; // share of plain chests that are locked
 export const LOCK_DIGITS = [0, 3, 4, 5];
@@ -111,6 +112,7 @@ function buildSprites() {
   s.humans = {};
   for (const [id, e] of Object.entries(ENEMIES)) s.humans[id] = [0, 1, 2].map((f) => drawHuman(e.look, f));
   s.turret = drawTurretBase();
+  s.turretHacked = drawTurretBase('#5aff7a');
   s.items = drawItems();
   s.itemIcons = drawItemIcons();
   s.armor = Object.fromEntries(SET_IDS.map((id) => [id, drawArmor(SETS[id])]));
@@ -540,6 +542,8 @@ export class Game {
     (lvl.groups || []).forEach((g, i) => g.forEach((c) => (this.groupOf[c] = i)));
     this.guards = [];
     this.turrets = [];
+    this.hacked = []; // turrets you hacked: they shoot humans, and nothing you fire hurts them
+    this.nearTurret = null;
     this.chests = [];
     this.keys = [];
     this.flags = [];
@@ -947,8 +951,8 @@ export class Game {
       if (input.hit('place')) { this.placeDirt(); p.placeCd = TICK; }
       else if (input.down('place') && mouse.right && p.placeCd <= 0) { this.placeDirt(true); p.placeCd = TICK; }
       if (input.hit('fmj')) this.armFmj();
-      // E throws (and still talks when you stand next to a hostage); G throws too
-      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage && !this.nearLock)) this.throwGrenade();
+      // E throws (but talks next to a hostage, and hacks next to a turret); G throws too
+      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage && !this.nearLock && !this.nearTurret)) this.throwGrenade();
     }
     if (input.hit('utilNext')) this.nextUtility();
 
@@ -2036,6 +2040,15 @@ export class Game {
     const h = this.hostage;
     this.nearHostage = h && h.state === 'caged' && Math.abs(p.x + 5 - (h.x + 12)) < 26 && Math.abs(p.y - h.y - 8) < 24;
     if (this.nearHostage && input.hit('talk')) this.openDialog();
+    // next to a turret: E hacks it once your Engineering is high enough (Kris)
+    this.nearTurret = null;
+    const tur = this.turrets.find((e) => Math.abs(p.x + 5 - (e.x + 7)) < 26 && Math.abs(p.y + p.h / 2 - (e.y + 6)) < 28 && this.los(e, p));
+    if (tur) {
+      if (this.lv.engineering >= HACK_ENG) {
+        this.nearTurret = tur;
+        if (input.hit('talk') && !this.nearHostage && !this.nearLock) this.hackTurret(tur);
+      } else this.warnOnce('hack', `You could hack this turret with Engineering ${HACK_ENG} (yours is ${this.lv.engineering}).`);
+    }
     // standing in the exit makes it grow; once it's full size you go through
     // (step out and it shrinks back)
     if (this.door?.locked && overlap(p, this.door)) {
@@ -2170,6 +2183,41 @@ export class Game {
         }
       }
     }
+    // hacked turrets shoot the nearest human (or unhacked turret) they can see
+    for (const e of this.hacked) {
+      if (!near(e)) continue;
+      let foe = null, best = 210;
+      for (const list of [this.guards, this.turrets])
+        for (const g of list) {
+          const dist = Math.hypot(g.x + g.w / 2 - e.x - 7, g.y + g.h / 2 - e.y - 3);
+          if (dist < best && g.act !== 'hidden' && this.los(e, g)) { best = dist; foe = g; }
+        }
+      e.cd -= dt;
+      if (!foe) continue;
+      let d = Math.atan2(foe.y + 5 - e.y - 3, foe.x + foe.w / 2 - e.x - 7) - e.ang;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      e.ang += d * Math.min(1, dt * 6);
+      if (e.cd > 0 || Math.abs(d) > 0.15) continue;
+      e.cd = 0.9;
+      const c = Math.cos(e.ang), sn = Math.sin(e.ang);
+      // bot: your turret's shot, not yours, so it trains no skills and breaks no secret bricks
+      this.bullets.push({ x: e.x + 7 + c * 9, y: e.y + 3 + sn * 9, vx: c * 260, vy: sn * 260, dmg: 1.5 * (1 + 0.1 * (this.run.level - 1)), friendly: true, bot: true, t: 1.2, small: true, hit: new Set(), color: '#9cf0a0' });
+      sfx('enemyShoot');
+    }
+  }
+
+  // Engineering 20 (Kris): the turret changes sides for the rest of the level.
+  hackTurret(e) {
+    this.turrets.splice(this.turrets.indexOf(e), 1);
+    this.hacked.push(e);
+    this.nearTurret = null;
+    e.cd = 0.5;
+    e.flash = 0;
+    this.burst(e.x + 7, e.y + 4, '#5aff7a', 10, 70);
+    this.popup('Hacked!', e.x + 7, e.y - 10, '#9cf0a0');
+    this.log('You rewire the turret. It fights for you now.', '#9cf0a0');
+    this.addXp('engineering', HACK_XP);
+    sfx('open');
   }
 
   // The Market Warden (phase 2 boss, Kris). Phase 1: on his truck he idles
@@ -2574,7 +2622,7 @@ export class Game {
   }
 
   // air: the shot was fired while jumping or falling, which doubles the kill's score.
-  damage(e, dmg, isGuard, from = 0, air = false) {
+  damage(e, dmg, isGuard, from = 0, air = false, bot = false) {
     if (e.hp <= 0) return;
     if (e.mode === 'truck') dmg *= TRUCK.armor; // the Warden's truck soaks some of every hit
     if (e.act === 'sneak') dmg *= MARSHAL.sneakTaken; // caught the Marshal sneaking in: double damage (Kris)
@@ -2583,13 +2631,13 @@ export class Game {
       dmg *= e.d.shield;
       this.burst(e.x + (e.dir > 0 ? e.w : 0), e.y + 8, '#b8d0e8', 3, 40);
     }
-    if (isGuard && !e.alerted) {
+    if (isGuard && !e.alerted && !bot) {
       dmg *= this.fx.sneak;
       this.addXp('stealth', 8);
       this.popup('Sneak attack', e.x + 5, e.y - 10, '#c46bff');
     }
     if (isGuard) e.alerted = true;
-    this.addXp('attack', Math.min(dmg, e.hp) * ATTACK_PER_DMG);
+    if (!bot) this.addXp('attack', Math.min(dmg, e.hp) * ATTACK_PER_DMG);
     e.hp -= dmg;
     e.flash = 0.08;
     sfx('hit');
@@ -3080,7 +3128,7 @@ export class Game {
         const tx = Math.floor(b.x / TILE), ty = Math.floor(b.y / TILE), c = this.tile(tx, ty);
         if (isSolid(c) && !(b.fmj && (c === T.DIRT || c === T.CLAY))) {
           dead = true;
-          if (c === T.SECRET && b.friendly) this.hitSecret(tx, ty);
+          if (c === T.SECRET && b.friendly && !b.bot) this.hitSecret(tx, ty);
           if (!b.splash && b.kind !== 'shell' && !this.damageBlock(tx, ty, 3) && c === T.DIRT && b.friendly) this.shootDirt(tx, ty); // bullets chip placed dirt, and slowly wear down natural dirt
         }
       }
@@ -3108,11 +3156,11 @@ export class Game {
             // humans' heads poke a few pixels above their hitbox, so the hit area starts higher
             if (!dead && !b.hit.has(e) && b.x > e.x - 2 && b.x < e.x + e.w + 2 && b.y > e.y - (isGuard ? 4 : 2) && b.y < e.y + e.h + 2) {
               b.hit.add(e);
-              if (e.hp > 0) this.addXp('defense', LANDED_DEF_XP); // landed shots train Defense too (Kris)
+              if (e.hp > 0 && !b.bot) this.addXp('defense', LANDED_DEF_XP); // landed shots train Defense too (Kris)
               if (b.splash) dead = true;
               else {
                 let dmg = b.dmg;
-                if (isGuard) {
+                if (isGuard && !b.bot) {
                   // hit zones: head (top quarter) x2, body x1, legs (bottom 30%) x0.6
                   const top = e.y - 4, f = (b.y - top) / (e.y + e.h + 2 - top);
                   if (f < 0.28) {
@@ -3120,7 +3168,7 @@ export class Game {
                     this.popup('Headshot!', e.x + e.w / 2, e.y - 14, '#ff6b5a');
                   } else if (f >= 0.7) dmg *= 0.6;
                 }
-                this.damage(e, dmg, isGuard, Math.sign(b.vx), b.air);
+                this.damage(e, dmg, isGuard, Math.sign(b.vx), b.air, b.bot);
                 if (!b.pierce) dead = true;
               }
             }
@@ -3836,7 +3884,7 @@ export class Game {
       else if (h.state === 'caged' && !h.quest) drawText(ctx, '!', h.x + 11, h.y - 12 + Math.sin(t * 5) * 2, '#ffd23f');
     }
 
-    for (const e of this.turrets) {
+    for (const list of [this.turrets, this.hacked]) for (const e of list) {
       if (!vis(e)) continue;
       ctx.save();
       ctx.translate(e.x + 7, e.y + 4);
@@ -3844,7 +3892,8 @@ export class Game {
       ctx.fillStyle = '#2b2e36';
       ctx.fillRect(0, -2, 11, 4);
       ctx.restore();
-      this.sprite(S.turret, e.x - 1, e.y);
+      this.sprite(list === this.hacked ? S.turretHacked : S.turret, e.x - 1, e.y);
+      if (this.nearTurret === e && !this.dialog) drawText(ctx, 'E: HACK', e.x - 7, e.y - 14, '#ffffff');
       if (e.flash > 0) { ctx.fillStyle = '#fff'; ctx.fillRect(e.x, e.y + 5, 14, 6); }
     }
     for (const e of this.guards) {

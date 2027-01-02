@@ -512,7 +512,7 @@ export class UI {
   settings() {
     const keys = [
       ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Use potion · switch gun', '1-4 · 5-8 or wheel'], ['Brew', 'Z'], ['Reload · Semi/burst', 'R · V'],
-      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Throw · switch grenade', 'E · T'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk (next to a hostage)', 'E'], ['Map · Pause · Mute', 'M · P · N'],
+      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Throw · switch grenade', 'E · T'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk to a hostage · hack a turret', 'E'], ['Map · Pause · Mute', 'M · P · N'],
     ];
     if (this.optView === 'display') {
       const cur = document.documentElement.dataset.look || 'gray';

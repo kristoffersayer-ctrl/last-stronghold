@@ -6,8 +6,8 @@ export const SKILLS = [
     train: ['Take hits', 'Block hits', 'Land shots on enemies'] },
   { id: 'agility', name: 'Agility', color: '#9cf0a0', does: 'Faster running, higher jumps.',
     train: ['Run and climb', 'Jump, double-jump, wall-jump', 'Roll and pull up onto ledges'] },
-  { id: 'engineering', name: 'Engineering', color: '#ffb030', does: 'Faster digging. Breaks clay and secret-room bricks from level 10, concrete (Castle and Dungeon) from 20. Gunsmithing at the sandbox workbench: guns from blueprints (pistols 5, shotguns 8, SMGs 10, rifles 15, heavy 25), scope 10, grip 8.',
-    train: ['Dig dirt, clay, concrete and secret bricks', 'Open chests and pick locks', 'Unlock the exit door', 'Gunsmith at the workbench'] },
+  { id: 'engineering', name: 'Engineering', color: '#ffb030', does: 'Faster digging. Breaks clay and secret-room bricks from level 10, concrete (Castle and Dungeon) from 20. Hack turrets with E from 20. Gunsmithing at the sandbox workbench: guns from blueprints (pistols 5, shotguns 8, SMGs 10, rifles 15, heavy 25), scope 10, grip 8.',
+    train: ['Dig dirt, clay, concrete and secret bricks', 'Open chests and pick locks', 'Unlock the exit door', 'Gunsmith at the workbench', 'Hack turrets (level 20)'] },
   { id: 'stealth', name: 'Stealth', color: '#c46bff', does: 'Guards spot you from closer. Bonus damage on unaware guards.',
     train: ['Sneak attacks on unaware guards', 'Stay off the ground: walls, ladders, mid-air'] },
   { id: 'arcana', name: 'Arcana', color: '#5ad2c0', does: 'Brew potions and food from gathered ingredients. Higher levels unlock recipes, make potions last longer and sometimes find a second ingredient.',
@@ -19,6 +19,8 @@ export const XP_RATE = 0.4;
 // Extra multiplier for single skills, on top of XP_RATE (Kris: Engineering x3).
 // Concrete (Castle and Dungeon caches only) needs this much Engineering.
 export const CONCRETE_ENG = 20;
+// Hacking a turret with E needs this much too (Kris).
+export const HACK_ENG = 20;
 
 // Rebalanced 2026-12-24 so end-of-run levels come out even: agility x1.75,
 // stealth x5, arcana x2.5 (was x4).

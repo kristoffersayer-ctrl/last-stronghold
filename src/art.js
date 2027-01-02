@@ -296,14 +296,14 @@ export function drawHuman(o, frame) {
   return c;
 }
 
-export function drawTurretBase() {
+export function drawTurretBase(eye = '#ff4040') {
   const [c, x] = makeCanvas(16, 12);
   const { R, D } = painter(x);
   R(1, 6, 14, 6, '#59606e');
   R(1, 6, 14, 1, '#7c8597');
   D(8, 6, 4, '#6b7385');
   R(6, 3, 4, 2, '#8d96a8');
-  R(7, 5, 2, 2, '#ff4040');
+  R(7, 5, 2, 2, eye);
   for (const px of [3, 12]) R(px, 9, 1, 1, '#2b2e36');
   outline(c, x);
   return c;
