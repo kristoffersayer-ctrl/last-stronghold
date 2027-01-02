@@ -349,7 +349,7 @@ export class Game {
   updateMap(dt) {
     const busy = this.sandbox.fun.busy; // playing an activity: the keys are its own
     if (this.run?.dev && input.hit('devjump') && !this.dialog && !busy) return this.devJumpMenu();
-    if (input.hit('brew') && !this.dialog && !busy) this.brewMenu();
+    if (input.hit('brew') && !this.dialog && !busy) this.sandbox.nearStation()?.kind === 'cauldron' ? this.brewMenu() : this.brewWhere();
     else if (this.coop && input.hit('back') && !this.dialog && !busy) this.askExitLevel();
     else if (this.dialog) { this.updateDialog(); input.endFrame(); } // so the key that answered doesn't also talk or roll
     if (!this.run) return; // left the room
@@ -655,6 +655,10 @@ export class Game {
       }
     }
     this.nid = nid;
+    // a cauldron and a workbench by the Gate dungeon's exit, to get ready for the boss (Kris)
+    this.stations = [];
+    this.nearStation = null;
+    if (node.gate && !bossRoom && id !== 'practice' && this.door) this.placeStations();
     this.origin = { x: lvl.start.x, y: lvl.start.y };
     this.questNeed = Math.min(3, this.guards.length);
     this.refreshSkills();
@@ -691,7 +695,7 @@ export class Game {
     else if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
     else if (lvl.boss) this.log(run.phase === PHASE_COUNT ? 'The deepest cell. The Human King has fled down here to make his last stand. Bring him down!' : `Boss fight: ${ENEMIES[bossType].name} blocks the way to the next phase. Bring them down!`, '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
-    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: {move} to move, {aim} or the mouse to aim and shoot. {jump} jumps, {down} ducks, {dodge} dodges, {dig} digs dirt (or double-tap and hold {left}, {right}, {up} or {down} to dig that way; double {down} also drops through ledges), {talk} talks. Dug dirt goes in your pouch: right click places it next to you toward the pointer, hold {far} and right click to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
+    if (!run.tipShown && (run.tipShown = true)) this.log('Tip: {move} to move, {aim} or the mouse to aim and shoot. {jump} jumps, {down} ducks, {dodge} dodges, {dig} digs dirt (or double-tap and hold {left}, {right}, {up} or {down} to dig that way; double {down} also drops through ledges), {talk} talks. Dug dirt goes in your pouch: {rplace} places it next to you toward the pointer, hold {far} and {rplace} to place it farther away. Find the MAP and COMPASS chests to find your way.', '#9cf0a0');
     this.ui?.showDialog(null);
     this.changed();
   }
@@ -962,7 +966,7 @@ export class Game {
         if (input.hit('back') && !this.dialog) this.paused = !this.paused;
         if (this.paused && input.hit('fmj')) { this.run.practice ? this.endPractice() : this.askExitLevel(); break; } // X while paused: exit level
         if (this.paused) break;
-        if (input.hit('brew') && !this.dialog) { this.brewMenu(); break; }
+        if (input.hit('brew') && !this.dialog) { this.nearStation?.kind === 'cauldron' ? this.brewMenu() : this.brewWhere(); break; }
         if (this.dialog) this.updateDialog();
         else this.updatePlay(dt);
         break;
@@ -1059,7 +1063,7 @@ export class Game {
       if (input.hit('fmj')) this.armFmj();
       if (input.hit('help')) this.askForHelp();
       // E throws (but talks next to a hostage, and hacks next to a turret); G throws too
-      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage && !this.nearLock && !this.nearTurret && !this.nearSneak && !this.coop?.near)) this.throwGrenade();
+      if (input.hit('throw') || (input.hit('talk') && !this.nearHostage && !this.nearLock && !this.nearStation && !this.nearTurret && !this.nearSneak && !this.coop?.near)) this.throwGrenade();
     }
     if (input.hit('utilNext')) this.nextUtility();
 
@@ -2158,7 +2162,7 @@ export class Game {
 
   updateInteractions(dt) {
     const p = this.player;
-    if (p.down) { this.nearLock = this.nearTurret = this.nearSneak = null; this.nearHostage = false; return; }
+    if (p.down) { this.nearLock = this.nearTurret = this.nearSneak = this.nearStation = null; this.nearHostage = false; return; }
     for (const k of this.keys)
       if (!k.taken && overlap(p, k)) {
         k.taken = true;
@@ -2202,6 +2206,8 @@ export class Game {
         this.openChest(c);
       }
     if (this.nearLock && input.hit('talk') && !this.nearHostage) this.openLock(this.nearLock);
+    this.nearStation = this.nearLock ? null : (this.stations || []).find((s) => p.x + p.w > s.x - 4 && p.x < s.x + s.w + 4 && p.y + p.h > s.y && p.y < s.y + s.h + 6) || null;
+    if (this.nearStation && input.hit('talk') && !this.nearHostage) this.nearStation.kind === 'cauldron' ? this.brewMenu() : this.benchMenu();
     for (const f of this.flags)
       if (!f.up && overlap(p, f)) {
         f.up = true;
@@ -3179,12 +3185,48 @@ export class Game {
     run.score++;
     this.addXp('arcana', GATHER_XP * n);
     this.iconPops.push({ id, n, x, y, t: 1.2 });
-    if (!run.ingrTip && (run.ingrTip = true)) this.log(`${INGREDIENT[id].name}! Ingredients are for brewing potions and food with Arcana: press {brew} (or the Brew button in the Pack tab).`, INGREDIENT[id].color);
+    if (!run.ingrTip && (run.ingrTip = true)) this.log(`${INGREDIENT[id].name}! Ingredients are for brewing potions and food with Arcana: brew them at a cauldron: at camp, or by the exit of each Gate dungeon.`, INGREDIENT[id].color);
     sfx('pickup');
     this.changed();
   }
 
-  // Z: brew from what you've gathered. Works anywhere (the level pauses while you choose).
+  // Brewing only happens at a cauldron (Kris: brewing anywhere was too strong).
+  brewWhere() {
+    this.log('You can only brew at a cauldron: the one at camp, or the one by the exit of each Gate dungeon. Stand at it and press {talk}.', '#9cf0c8');
+  }
+
+  // The Gate dungeon's exit room gets a cauldron and a workbench on the floor
+  // near the door, on whichever side there's room.
+  placeStations() {
+    const d = this.door, dx = Math.floor((d.x + 8) / TILE), ty = Math.floor((d.y + d.h) / TILE), taken = new Set([dx]);
+    const fits = (tx, w) => {
+      for (let i = 0; i < w; i++) if (taken.has(tx + i) || !this.solid(tx + i, ty) || this.solid(tx + i, ty - 1) || this.solid(tx + i, ty - 2)) return false;
+      return true;
+    };
+    for (const [kind, w, pw, ph] of [['cauldron', 1, 16, 14], ['bench', 2, 28, 18]]) {
+      const tx = [2, -2, 3, -3, 4, -4, 5, -5, 1, -1].map((o) => dx + (o < 0 ? o - w + 1 : o)).find((t) => fits(t, w));
+      if (tx === undefined) continue;
+      for (let i = -1; i <= w; i++) taken.add(tx + i);
+      this.stations.push({ kind, x: tx * TILE + (w * TILE - pw) / 2, y: ty * TILE - ph, w: pw, h: ph });
+    }
+  }
+
+  drawStations(ctx) {
+    for (const s of this.stations || []) {
+      const x = Math.round(s.x), y = Math.round(s.y), R = (a, b, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x + a, y + b, w, h); };
+      if (s.kind === 'cauldron') {
+        R(2, 11, 2, 3, '#2a2a30'); R(12, 11, 2, 3, '#2a2a30'); R(1, 4, 14, 8, '#2a2a30'); R(0, 3, 16, 2, '#4a4a54'); R(2, 3, 12, 1, '#5ad2a0');
+        R(3, 6, 2, 3, '#3a3a44'); R(4, 13, 8, 1, (this.t * 6) % 2 < 1 ? '#ff6a1a' : '#ffd23f');
+        const b = (this.t * 1.5) % 1; ctx.globalAlpha = 1 - b; R(5 + Math.round(Math.sin(this.t * 3) * 2), 1 - Math.round(b * 8), 2, 2, '#9cf0c8'); ctx.globalAlpha = 1;
+      } else {
+        R(0, 6, 28, 4, '#8a5a30'); R(0, 6, 28, 1, '#a8784a'); R(2, 10, 3, 8, '#5a3a20'); R(23, 10, 3, 8, '#5a3a20'); R(5, 14, 18, 1, '#5a3a20');
+        R(3, 2, 7, 4, '#6a6a74'); R(4, 1, 5, 2, '#8d96a8'); R(13, 4, 8, 2, '#d8dde6'); R(22, 0, 2, 6, '#8d96a8'); R(21, 0, 4, 2, '#8d96a8');
+      }
+      if (this.nearStation === s && !this.dialog) { const l = s.kind === 'cauldron' ? '{talk}: BREW' : '{talk}: WORKBENCH'; drawText(ctx, l, x + s.w / 2 - textWidth(l) / 2, y - 10, '#ffffff'); }
+    }
+  }
+
+  // Brewing at a cauldron: camp, or the Gate dungeon's exit room (the level pauses while you choose).
   brewMenu(note) {
     const run = this.run, lv = this.lv.arcana, a = this.animal;
     const shown = RECIPES.filter((r) => r.lvl <= lv);
@@ -4324,6 +4366,7 @@ export class Game {
       ctx.fillStyle = f.up ? '#5fd35f' : '#8a5a5a';
       ctx.fillRect(f.x + 1, f.up ? f.y : f.y + 12, 7, 5);
     }
+    this.drawStations(ctx);
     for (const c of this.chests) {
       if (!vis(c)) continue;
       if (c.special && !c.open) {
