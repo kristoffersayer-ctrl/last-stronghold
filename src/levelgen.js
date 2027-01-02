@@ -61,7 +61,7 @@ const GATEHOUSE = [
   '...........',
   '...........',
   '...........',
-  '...G....E..',
+  '.....E...G.', // the exit door in the middle of the room (Kris), stations either side in the Gate dungeon
 ];
 export const FIXED_ROOMS = { HOSTAGE_ROOM, GATEHOUSE };
 
@@ -343,6 +343,15 @@ export function buildLevel(seed, level, phase = 1) {
   };
   const sx = (start % cx) * CW, sy = Math.floor(start / cx) * CH;
   stamp(exit, GATEHOUSE);
+  {
+    // the door stands in the middle of the room (Kris); if the way in is a hole in
+    // this floor, the half under the door is filled and the ladder side stays open
+    const d = entities.find((e) => e.type === 'exit'), below = (d.y + 1) * W + d.x;
+    if (tiles[below] !== T.ROCK) {
+      tiles[below] = T.ROCK;
+      for (const ps of passages) ps.cells = ps.cells.filter(([x, y]) => x !== d.x || y !== d.y + 1);
+    }
+  }
   if (hostageCell >= 0) stamp(hostageCell, HOSTAGE_ROOM);
   {
     const kx = (keyCell % cx) * CW, ky = Math.floor(keyCell / cx) * CH;
