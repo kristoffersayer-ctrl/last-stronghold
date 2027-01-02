@@ -3,7 +3,7 @@
 // with a double-click from disk in Chrome, Firefox or Edge. No server needed.
 // Uses esbuild through npx (downloaded on first run). Not part of the normal
 // release flow: run it when you want a fresh offline copy.
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -22,6 +22,10 @@ let html = readFileSync(join(root, 'index.html'), 'utf8');
 html = html.replace(/<!-- stamp:start[\s\S]*?<!-- stamp:end -->\n?/, '');
 const tag = '<script type="module">import "./src/main.js";</script>';
 if (!html.includes(tag)) throw new Error('module script tag not found in index.html');
-html = html.replace(tag, () => `<script>\n${js}</script>`);
-writeFileSync(join(root, 'LastStronghold-offline.html'), html);
+// Kris's song, if it's here: audio/village.mp3 goes inside the file too. Set
+// SONG=0 to leave it out (the open worlds then play their phase's tune).
+const song = join(root, 'audio/village.mp3');
+const songs = process.env.SONG !== '0' && existsSync(song) ? `<script>LS_SONGS={village:"data:audio/mpeg;base64,${readFileSync(song, 'base64')}"}</script>\n` : '';
+html = html.replace(tag, () => `${songs}<script>\n${js}</script>`);
+writeFileSync(process.env.OUT || join(root, 'LastStronghold-offline.html'), html);
 console.log(`LastStronghold-offline.html: ${(html.length / 1024).toFixed(0)} KB`);

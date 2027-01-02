@@ -1,5 +1,5 @@
-// Background music, written as notes and played by the browser's synth (no
-// audio files). Each tune is a list of sections; a section has one chord per
+// Background music, written as notes and played by the browser's synth. The
+// one recorded song (Kris's, for the open worlds) is at the bottom. Each tune is a list of sections; a section has one chord per
 // bar and a melody. Melody bars hold one token per eighth note: a note name
 // starts it, '-' holds the last one, '.' is silence.
 import { audio, isMuted } from './sfx.js';
@@ -155,6 +155,7 @@ const VOL = 0.22;
 function tick() {
   if (!cur) return;
   const quiet = isMuted() || !on || document.hidden;
+  if (cur.song) return quiet ? pauseSong() : playSong(cur.id);
   const { ac } = audio();
   if (ac.state !== 'running') return;
   if (next < ac.currentTime) next = ac.currentTime + 0.05; // just started, or the tab was asleep
@@ -170,6 +171,7 @@ function tick() {
 // keeps it going, so it's fine to call every frame.
 export function music(id, calm = false) {
   if (!id) return stop();
+  if (SONGS[id]?.failed) id = calm; // (a recorded song names the tune to play if its file is missing)
   if (cur && cur.id === id) { cur.calm = calm; return; }
   // browsers only allow sound after a click or key press
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
@@ -179,7 +181,7 @@ export function music(id, calm = false) {
     gain = ac.createGain();
     gain.gain.value = VOL;
     gain.connect(tunes);
-    cur = { id, calm };
+    cur = { id, calm: !!calm, song: !!SONGS[id] };
     step = 0;
     next = 0;
     timer = setInterval(tick, 60);
@@ -189,6 +191,7 @@ export function music(id, calm = false) {
 function stop() {
   if (!cur) return;
   clearInterval(timer);
+  if (cur.song) { pauseSong(); cur = null; return; }
   try { const { ac } = audio(); gain.gain.setTargetAtTime(0, ac.currentTime, 0.12); const g = gain; setTimeout(() => g.disconnect(), 800); } catch { /* fine */ }
   cur = null;
 }
@@ -199,4 +202,45 @@ export function toggleMusic() {
   on = !on;
   try { localStorage.setItem('ls-music', on ? 'on' : 'off'); } catch { /* lasts until reload */ }
   return on;
+}
+
+// ---- recorded songs: fetched the first time they're needed, looped without a
+// gap, and picked up where they left off. Only the small MP3 stays in memory
+// between visits; the decoded sound is let go when the song stops.
+const SONGS = { village: { url: './audio/village.mp3', vol: 0.33, at: 0 } };
+let playing = null; // { song, src, gain, from, len }
+function playSong(id) {
+  const s = SONGS[id];
+  if (playing || s.busy || s.failed) return;
+  s.busy = true;
+  (async () => {
+    try {
+      const { ac, tunes } = audio();
+      s.file ??= await (await fetch(globalThis.LS_SONGS?.[id] || s.url).then((r) => (r.ok ? r : Promise.reject()))).arrayBuffer();
+      const buffer = await ac.decodeAudioData(s.file.slice(0));
+      if (cur?.id !== id) return; // you went through a door while it loaded
+      const src = ac.createBufferSource(), g = ac.createGain();
+      src.buffer = buffer;
+      src.loop = true;
+      g.gain.setValueAtTime(0.0001, ac.currentTime);
+      g.gain.linearRampToValueAtTime(s.vol, ac.currentTime + 0.4);
+      src.connect(g).connect(tunes);
+      src.start(0, s.at);
+      playing = { s, src, g, from: ac.currentTime - s.at, len: buffer.duration };
+    } catch {
+      s.failed = true; // the phase's own tune plays instead
+      if (cur?.id === id) { clearInterval(timer); cur = null; }
+    } finally {
+      s.busy = false;
+    }
+  })();
+}
+function pauseSong() {
+  if (!playing) return;
+  const { s, src, g, from, len } = playing, { ac } = audio();
+  s.at = (ac.currentTime - from) % len;
+  g.gain.cancelScheduledValues(ac.currentTime);
+  g.gain.setTargetAtTime(0, ac.currentTime, 0.12);
+  src.stop(ac.currentTime + 0.8);
+  playing = null;
 }
