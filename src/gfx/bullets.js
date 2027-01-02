@@ -10,7 +10,7 @@ const LOOKS = {
   foe: { body: '#e8584a', tip: '#8a1e2a', line: '#ff5a4a' }, // incoming fire is always red
   fmj: { body: '#fff0b0', tip: '#58b8e8', line: '#a8ecff' },
 };
-const SIZES = [[1.6, 1.3, 7], [3.6, 1.6, 16], [4.9, 1.6, 22]]; // half length, half width, streak: pellet, round, rifle round
+const SIZES = [[1.1, 1.05, 5], [2.5, 1.05, 13], [3.5, 1.05, 18]]; // half length, half width, streak: pellet, round, rifle round
 const made = new Map();
 function art(who, size, step) {
   const key = `${who}${size},${step}`;
@@ -21,14 +21,14 @@ function art(who, size, step) {
   [c, x] = makeCanvas(n, n);
   const put = (i, j, col, al = 1) => { x.globalAlpha = al; x.fillStyle = col; x.fillRect(i, j, 1, 1); };
   const body = (i, j) => { // u runs from tail to nose, v across
-    const u = (i - m) * ca + (j - m) * sa, v = (-(i - m) * sa + (j - m) * ca) * up;
-    if (u < -len || u > len || Math.abs(v) > (u > len - 2.6 ? (len - u) * 0.62 : r)) return null;
-    return shade(u > len - 3.2 ? k.tip : k.body, v < -0.4 ? 0.4 : v > 0.6 ? -0.3 : 0.08);
+    const u = (i - m) * ca + (j - m) * sa, v = (-(i - m) * sa + (j - m) * ca) * up + 0.5; // (half a pixel over: an even two pixels thick)
+    if (u < -len || u > len || Math.abs(v) > (u > len - 1.2 ? 0.55 : r)) return null;
+    return shade(u > len - 2.1 ? k.tip : k.body, v < 0 ? 0.35 : -0.12);
   };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const q = body(i, j), u = (i - m) * ca + (j - m) * sa, v = -(i - m) * sa + (j - m) * ca, f = 1 + (u + len) / tail; // f: 0 at the streak's end, 1 at the bullet
+    const q = body(i, j), u = (i - m) * ca + (j - m) * sa, v = (-(i - m) * sa + (j - m) * ca) * up + 0.5, f = 1 + (u + len) / tail; // f: 0 at the streak's end, 1 at the bullet
     if (q) put(i, j, q);
-    else if (u < -len && f > 0 && Math.abs(v) <= 0.35 + f * 0.6) put(i, j, k.line, 0.08 + f * 0.72);
+    else if (u < -len && f > 0 && v <= (f > 0.65 ? 0.6 : 0) && v > -1) put(i, j, k.line, 0.08 + f * 0.72);
     else if (body(i - 1, j) || body(i + 1, j) || body(i, j - 1) || body(i, j + 1)) put(i, j, DARK);
   }
   made.set(key, c);

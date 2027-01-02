@@ -134,7 +134,7 @@ Press **D** on the title screen and type the password to open a dev menu. W/S pi
 | `src/game.js` | Game states, physics, enemies, loot, dialogue, drawing |
 | `src/ui.js` | Log box, dialogue box, side panel tabs and status box |
 | `src/art.js` | All sprites, tiles and backdrops, drawn in code |
-| `src/gfx/` | The look of the worlds: `side.js` (levels), `town.js` (sandboxes), `bullets.js` (bullets and spent brass), `core.js` (shared shading and light) |
+| `src/gfx/` | The look of the worlds: `side.js` (levels), `town.js` (sandboxes), `bullets.js` (bullets and spent brass), `cursor.js` (the paw cursor), `core.js` (shared shading and light) |
 | `src/theme.js` | Per-level palette from bright to dark |
 | `src/animals.js` | Playable animals and hostages |
 | `src/prices.js` | **Every scrap price** (shop, hostage trades, extended mags, ransom). Edit the numbers here. |
