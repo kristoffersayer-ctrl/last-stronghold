@@ -1,6 +1,7 @@
 import { Game, HPX, setViewWidth } from './game.js';
 import { input, bindTouch, bindMouse } from './input.js';
 import { UI } from './ui.js';
+import { bindCursor } from './gfx/cursor.js';
 
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
@@ -29,6 +30,7 @@ new ResizeObserver(fit).observe(box);
 fit();
 bindTouch(document);
 bindMouse(canvas);
+bindCursor(canvas);
 
 let last = performance.now();
 let acc = 0;
