@@ -90,6 +90,7 @@ export function fixSlots(run) {
 export const BLUEPRINT_DROP = { enemy: 0.004, chest: 0.04, cache: 0.15 };
 
 export const SCOPE_DAMAGE = 1.2;
+export const FMJ_DAMAGE = 2; // one FMJ round doubles a full magazine's worth of shots, with any gun (Kris)
 export const GRIP_RATE = 1.15;
 export const GRIP_SPREAD = 0.6;
 

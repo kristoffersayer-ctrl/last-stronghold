@@ -9,7 +9,7 @@
 export const SHOP = {
   gun: 12, // a random gun
   ammo: 4, // one box of ammo for the gun in your hand
-  fmj: 8, // one FMJ round (shoots through dirt and clay)
+  fmj: 20, // one FMJ round (a full magazine of double damage)
   dirt: 3, // fill your dirt pouch to 10
   armor: 15, // a random armour piece
   life: 30, // an extra life
@@ -22,7 +22,7 @@ export const SHOP = {
 export const HOSTAGE_TRADE = {
   gun: 12, // a random gun
   ammo: 4, // one box of ammo for the gun in your hand
-  fmj: 8, // one FMJ round
+  fmj: 20, // one FMJ round
   grenade: 40, // one grenade of a random kind
 };
 
@@ -47,6 +47,7 @@ export const RANSOM = {
 // build). Guns and attachments are meant to be expensive.
 export const GUNSMITH = {
   build: { revolver: 90, nine: 80, fortyfive: 100, pump: 130, double: 110, tommy: 240, mpk: 270, hunting: 180, arburst: 220, arauto: 300, rockets: 400, mg: 450 },
+  hookshot: 150, // the hookshot (needs its blueprint too)
   ammo: { pistol: 8, shotgun: 10, smg: 12, rifle: 15, heavy: 30 }, // one magazine's worth of rounds for a gun
   frag: 40, // grenades from scrap
   stun: 35,

@@ -1,5 +1,6 @@
 // The panels around the game screen: game log / dialogue box (bottom left),
 // tabbed side panel (inventory, equipment, skills, settings) and a status box.
+import { HOOK, HOOK_NAME } from './hookshot.js';
 import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ITEM, ITEMS } from './items.js';
 import { INGREDIENTS, RECIPE, RECIPES } from './arcana.js';
@@ -391,10 +392,11 @@ export class UI {
     const cells = [
       { img: this.supplyUrls.scrap, n: run.scrap, c: '#c9ced8', t: `Scrap ${run.scrap}`, d: 'What everything costs: the shop, hostage trades and ransoms, and the workbench in camp.' },
       { img: this.supplyUrls.dirt, n: `${run.dirt}`, t: `Dirt pouch ${run.dirt}/${g.dirtMax}`, d: 'Right click places a block next to you; hold {far} and right click to place it farther away. Dig dirt to fill it.' },
-      { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press {fmj} to load one: your next shot goes through dirt and clay.', dim: !run.fmj },
+      { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press {fmj} to load one: a full magazine of shots from the gun in your hand do double damage.', dim: !run.fmj },
       ...UTIL_IDS.map((id) => ({ img: this.utilUrls[id], n: run.utility?.[id] || 0, act: 'util', i: id, on: id === run.util && run.utility?.[id] > 0, dim: !run.utility?.[id], c: UTILITY[id].color,
         t: UTILITY[id].name, d: `{talk} throws, {utilNext} switches.${id === run.util ? ' Ready to throw.' : run.utility?.[id] ? ' Click to get it ready.' : ' None left.'}` })),
-      ...(run.blueprints || []).map((id) => ({ img: this.supplyUrls.blueprint, t: `${GUN[id].name} blueprint`, d: 'Build it at the workbench in the sandbox camp (Engineering).' })),
+      ...(run.hookshot ? [{ img: this.supplyUrls.hookshot, t: HOOK_NAME, d: 'Click the mouse wheel: it grabs the surface it hits and pulls you there. Keep the wheel pressed to hang on, jump or click again to let go. Not in puzzle rooms.' }] : []),
+      ...(run.blueprints || []).map((id) => ({ img: this.supplyUrls.blueprint, t: `${GUN[id]?.name || HOOK_NAME} blueprint`, d: `Build it at the workbench in the sandbox camp (Engineering${GUN[id] ? '' : ` ${HOOK.level}`}).` })),
       ...(run.spareArmor || []).map((a, k) => ({ img: this.armorUrls[a.set + a.slot], act: 'wear', i: k, c: SETS[a.set].color, t: pieceName(a.set, a.slot), d: `Spare ${SETS[a.set].name} armour. Click to wear it.` })),
       ...INGREDIENTS.filter((ig) => run.ingr?.[ig.id]).map((ig) => {
         const uses = RECIPES.filter((r) => r.needs[ig.id]).map((r) => r.name);
@@ -423,13 +425,13 @@ export class UI {
     const head = `<p class="label">Dev: give</p><div class="devpick">${cats.map(([v, l]) => `<button data-act="devgivecat" data-i="${v}" class="${v === cat ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     if (!cat) return head;
     let opts = [];
-    if (cat === 'gun' || cat === 'blueprint') opts = GUNS.map((w) => [w.id, w.name]);
+    if (cat === 'gun' || cat === 'blueprint') opts = [...(cat === 'gun' ? [] : [['hookshot', HOOK_NAME]]), ...GUNS.map((w) => [w.id, w.name])];
     else if (cat === 'armor') opts = [...SET_IDS.map((id) => ['set:' + id, `Wear full ${SETS[id].name}`]), ...SET_IDS.flatMap((id) => SLOTS.map((sl) => [`${id}.${sl}`, pieceName(id, sl)]))];
     else if (cat === 'item') opts = ITEMS.map((it) => [it.id, it.name]);
     else if (cat === 'util') opts = UTIL_IDS.map((id) => [id, `${UTILITY[id].name} x${g.utilMax}`]);
     else if (cat === 'ingr') opts = [['all', 'All +5'], ...INGREDIENTS.map((ig) => [ig.id, `${ig.name} +5`])];
     else if (cat === 'brew') opts = RECIPES.map((r) => [r.id, r.name]);
-    else opts = [['scrap100', '+100 scrap'], ['scrap1000', '+1000 scrap'], ['dirt', 'Fill dirt pouch'], ['fmj', '+5 FMJ'], ['lives', '+3 lives'], ['heal', 'Full hearts']];
+    else opts = [['scrap100', '+100 scrap'], ['scrap1000', '+1000 scrap'], ['dirt', 'Fill dirt pouch'], ['fmj', '+5 FMJ'], ['lives', '+3 lives'], ['heal', 'Full hearts'], ['hookshot', HOOK_NAME]];
     return head + `<div class="devpick">${opts.map(([v, l]) => `<button data-act="devgive" data-i="${cat}|${v}">${esc(l)}</button>`).join('')}</div>`;
   }
 
@@ -554,7 +556,7 @@ export class UI {
       <p class="muted small" aria-live="polite">${esc(this.bindNote || 'Click a key, then press the new one. Esc cancels. If it is taken, the two trade places.')}</p>
       ${cur === 'custom' ? '<div class="row tight"><button data-act="scheme" data-i="classic">Reset to Classic</button></div>' : ''}
       <table class="keys binds">${keys}</table>
-      <p class="muted small">Always the same: mouse to aim and shoot, right click to place dirt, wheel to switch guns. In menus Enter picks, Esc goes back and the arrows move.</p>`;
+      <p class="muted small">Always the same: mouse to aim and shoot, right click to place dirt, wheel to switch guns, wheel click for the hookshot. In menus Enter picks, Esc goes back and the arrows move.</p>`;
   }
 
   // The key that came after a click on an action.
@@ -575,7 +577,7 @@ export class UI {
   settings() {
     const keys = [
       ['Move · Jump', '{left} {right} · {jump}'], ['Aim and shoot', 'Mouse or {aim}'], ['Use potion · switch gun', '{brews} · {guns} or wheel'], ['Brew', '{brew}'], ['Reload · Semi/burst', '{reload} · {mode}'],
-      ['Climb ladder', '{climb} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', 'Right click (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
+      ['Climb ladder', '{climb} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', 'Right click (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Hookshot', 'Click the mouse wheel'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
     ];
     if (this.optView === 'times') {
       const b = best(), tm = (r) => (r ? `<b>${Math.floor(r.t / 60)}:${String(Math.floor(r.t % 60)).padStart(2, '0')}</b><br><span class="small muted">${esc(r.a)}</span>` : '<span class="muted">-</span>');

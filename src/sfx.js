@@ -67,6 +67,10 @@ export const SOUNDS = {
   rocketIn: [['n', 'bandpass', 380, 760, 0.3, 0.45, 0, 1.2, 0.12], ['sine', 170, 60, 0.09, 0.8, 0.3], ['n', 'bandpass', 900, 600, 0.06, 0.8, 0.3, 1.5], ['triangle', 420, 260, 0.04, 0.3, 0.3]], // a rocket sliding down the tube
   empty: [['n', 'bandpass', 3300, 3300, 0.016, 0.16, 0, 6]],
 
+  // ---- hookshot: a spring and a hiss of chain, then a clank
+  hookFire: [['n', 'bandpass', 1600, 3200, 0.14, 0.3, 0, 1.5, 0.02], ['triangle', 420, 900, 0.07, 0.16]],
+  hookGrab: [['triangle', 980, 720, 0.07, 0.22], ['square', 1650, 1600, 0.025, 0.04], ['n', 'bandpass', 2600, 1800, 0.03, 0.4, 0, 2]],
+
   // ---- jump: Kris's pick
   jumpB: [['triangle', 190, 420, 0.07, 0.11], ['triangle', 420, 330, 0.05, 0.08, 0.07], ['triangle', 330, 560, 0.07, 0.07, 0.12]], // Spring
   // ---- roll: Kris's pick
@@ -95,7 +99,7 @@ export function reloadPlan(id, time, n = 1) {
 // How loud each sound plays in the game. Shots stay well under full volume so
 // they don't drown out everything else.
 const YOURS = 0.35, THEIRS = 0.55;
-const LEVEL = { boom: 0.42, blast: 0.34, rev: 1.5, empty: 3, jumpB: 1.3, pump: 0.38, double: 0.42, rockets: 0.45, rollG: 0.47 };
+const LEVEL = { boom: 0.42, blast: 0.34, rev: 1.5, empty: 3, jumpB: 1.3, pump: 0.38, double: 0.42, rockets: 0.45, rollG: 0.47, hookFire: 0.6, hookGrab: 0.7 };
 const QUIET = { rack: 0.75, out: 0.9, in: 0.9, case: 0.22, shell: 0.5, close: 0.5, cyl: 0.9, rocketI: 0.35 };
 export const levelOf = (name) => LEVEL[name] ?? QUIET[/^(rack|out|in|case|shell|close|cyl|rocketI)(?=[A-Z]|n$)/.exec(name)?.[1]] ?? (/^foe/.test(name) ? THEIRS : GUN_SOUNDS.includes(name) ? YOURS : 1);
 export const GUN_SOUNDS = ['revolver', 'nine', 'fortyfive', 'pump', 'double', 'tommy', 'mpk', 'hunting', 'arburst', 'arauto', 'rockets', 'mg'];
