@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPuzzle, buildBossRoom, buildPractice } from '../src/rooms.js';
+import { buildFixedPuzzle as buildPuzzle, buildBossRoom, buildPractice } from '../src/rooms.js';
 import { reach, T } from '../src/levelgen.js';
 import { canVisit, neighbours, NODES } from '../src/worldmap.js';
 
@@ -9,7 +9,7 @@ const has = (r, l, e) => r.has(e.y * l.width + e.x);
 const place = (l, pts) => { for (const [x, y] of pts) l.tiles[y * l.width + x] = T.DIRT; };
 const stack = (x, y, h) => Array.from({ length: h }, (_, i) => [x, y - i]);
 
-test('puzzle rooms need placed dirt, and placed dirt solves them', () => {
+test('hand-made puzzle rooms (the fallback) need placed dirt, and placed dirt solves them', () => {
   for (let ph = 1; ph <= 5; ph++) {
     const l = buildPuzzle(ph, 3);
     assert.equal(has(reach(l), l, at(l, 'exit')), false, `phase ${ph} exit is not free`);
