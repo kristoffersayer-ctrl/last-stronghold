@@ -386,6 +386,7 @@ export class Fun {
       const old = L.best[def.id];
       if (score !== undefined && (old === undefined || (low ? score < old : score > old))) { L.best[def.id] = score; if (old !== undefined) note = ' A new best!'; }
       if (!L.done.includes(def.id)) note += this.pay(def);
+      this.tell('won', { id: def.id, s: score });
     }
     sfx(win ? 'rare' : 'hurt');
     g.changed();
@@ -439,34 +440,94 @@ export class Fun {
     if (this.guide && Math.hypot(this.guide.x - p.x, this.guide.y - p.y) < 30) this.guide = null;
     if (!this.active) for (const k of this.keeps) {
       if (Math.abs(k.x - p.x) > 9 || Math.abs(k.y - p.y) > 9 || this.log.finds.includes(k.i)) continue;
-      const it = KEEPSAKES[this.phase - 1][k.i];
-      this.log.finds.push(k.i);
-      g.run.scrap += ACTIVITY.keepsake;
-      g.log(`Keepsake ${this.log.finds.length} of ${this.keeps.length}: ${it.name}. ${it.text}`, '#ffe9a8');
-      sb.notes.push({ x: k.x, y: k.y - 34, text: 'KEEPSAKE FOUND', color: '#9cf0a0', t: 2.4 });
-      sfx('rare');
-      g.changed();
+      this.found(k);
+      this.tell('keep', { i: k.i });
     }
-    if (this.ball && !g.dialog) this.updateBall(dt);
+    if (this.ball && (!g.dialog || sb.hub)) this.updateBall(dt); // in co-op it rolls on while you talk
+  }
+
+  // A keepsake turns up (q: the teammate who found it, or you).
+  found(k, q) {
+    const sb = this.sb, g = sb.g, it = KEEPSAKES[this.phase - 1][k.i];
+    this.log.finds.push(k.i);
+    g.run.scrap += ACTIVITY.keepsake;
+    g.log(`${q ? `${sb.hub.c.nameOf(q)} found keepsake` : 'Keepsake'} ${this.log.finds.length} of ${this.keeps.length}: ${it.name}. ${it.text}`, '#ffe9a8');
+    sb.notes.push({ x: k.x, y: k.y - 34, text: 'KEEPSAKE FOUND', color: '#9cf0a0', t: 2.4 });
+    sfx('rare');
+    g.changed();
+  }
+
+  // --------------------------------------------------------------- co-op
+
+  tell(type, data, fast) { this.sb.hub?.c.emit(type, data, fast); }
+
+  // Everyone rolls the ball along; whoever kicked it last says where it really is.
+  tellBall(fast) {
+    const b = this.ball, r = (v) => Math.round(v * 10) / 10;
+    b.sent = 0.1;
+    this.tell('ball', { b: [r(b.x), r(b.y), r(b.vx), r(b.vy)] }, fast);
+  }
+
+  // News from teammate q.
+  hear(m, q) {
+    const sb = this.sb, b = this.ball, c = sb.hub?.c;
+    if (!c) return;
+    if (m.t === 'ball') {
+      if (!b || b.wait > 0.3 || !Array.isArray(m.b) || m.b.length < 4 || !m.b.slice(0, 4).every(Number.isFinite)) return;
+      if (b.owner === c.me && b.fresh > 0 && c.me < q.i) return; // both kicked at once: the lower number has it
+      const v = (n) => Math.max(-400, Math.min(400, n));
+      Object.assign(b, this.onMap(m.b), { vx: v(m.b[2]), vy: v(m.b[3]), wait: 0, owner: q.i, live: false });
+    } else if (m.t === 'goal') {
+      if (b && this.goal && !(b.wait > 0)) this.score(q);
+    } else if (m.t === 'keep') {
+      const k = Number.isInteger(m.i) && this.keeps?.find((o) => o.i === m.i);
+      if (k && !this.log.finds.includes(k.i)) this.found(k, q);
+    } else if (m.t === 'won') {
+      const def = this.defs.find((d) => d.id === m.id);
+      if (def) sb.g.log(`${c.nameOf(q)} won ${def.name}${Number.isFinite(m.s) && Math.abs(m.s) < 1e5 ? ` (${GAMES[def.id].best(m.s)})` : ''}.`, q.color);
+    }
+  }
+
+  onMap([x, y]) { return { x: Math.max(0, Math.min(this.sb.cols * ST, x)), y: Math.max(0, Math.min(this.sb.rows * ST, y)) }; }
+
+  // What a late joiner needs, and taking it in (no scrap for old finds).
+  state() { return { finds: [...this.log.finds], goals: this.log.goals, ball: this.ball ? [this.ball.x, this.ball.y] : null }; }
+
+  join(s) {
+    if (!s || typeof s !== 'object') return;
+    const L = this.log;
+    if (Array.isArray(s.finds)) for (const k of this.keeps || []) if (s.finds.includes(k.i) && !L.finds.includes(k.i)) L.finds.push(k.i);
+    if (Number.isInteger(s.goals) && s.goals > L.goals && s.goals < 1e5) L.goals = s.goals;
+    if (this.ball && Array.isArray(s.ball) && s.ball.length > 1 && s.ball.slice(0, 2).every(Number.isFinite)) Object.assign(this.ball, this.onMap(s.ball), { vx: 0, vy: 0, wait: 0 });
   }
 
   resetBall() {
     const b = this.ball;
-    if (b) Object.assign(b, { x: b.x0, y: b.y0, vx: 0, vy: 0, z: 0, wait: 0 });
+    if (b) Object.assign(b, { x: b.x0, y: b.y0, vx: 0, vy: 0, z: 0, wait: 0, owner: undefined, live: false });
   }
 
   updateBall(dt) {
-    const b = this.ball, sb = this.sb, p = sb.player;
+    const b = this.ball, sb = this.sb, p = sb.player, me = sb.hub?.c.me;
     if (b.wait > 0) { if ((b.wait -= dt) <= 0) this.resetBall(); return; }
     const dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy * 1.2);
-    if (d < 10 && (p.moving || p.roll) && !(this.active?.panel)) {
+    b.sent = (b.sent || 0) - dt; b.fresh = (b.fresh || 0) - dt;
+    if (d < 10 && (p.moving || p.roll) && !(this.active?.panel) && !sb.g.dialog) {
       const k = p.roll ? 300 : 150, n = Math.hypot(dx, dy) || 1;
       b.vx = (dx / n) * k; b.vy = (dy / n) * k;
       if (!(b.quiet > 0)) { sfx('hit'); b.quiet = 0.25; }
+      if (sb.hub) {
+        const mine = b.owner === me && b.live;
+        b.owner = me; b.live = true; b.fresh = 0.2;
+        if (!mine) this.tellBall(); // a new kick always gets through
+      }
     }
     b.quiet = (b.quiet || 0) - dt;
     const v = Math.hypot(b.vx, b.vy);
-    if (v < 4) { b.vx = b.vy = 0; return; }
+    if (v < 4) {
+      b.vx = b.vy = 0;
+      if (sb.hub && b.live && b.owner === me) { b.live = false; this.tellBall(); } // where it came to rest
+      return;
+    }
     b.a += v * dt * 0.12;
     b.z = Math.abs(Math.sin(b.a)) * Math.min(5, v / 50);
     const stuckX = sb.blocked(b.x + b.vx * dt, b.y, 3, 3), stuckY = sb.blocked(b.x, b.y + b.vy * dt, 3, 3);
@@ -476,13 +537,22 @@ export class Fun {
     if (d < 9 && (stuckX || stuckY) && (b.pinch = (b.pinch || 0) + dt) > 0.25) { b.pinch = 0; if (!sb.blocked(p.x, p.y + 2, 3, 3)) { b.x = p.x - dx * 1.2; b.y = p.y - dy * 1.2; if (sb.blocked(b.x, b.y, 3, 3)) { b.x = p.x; b.y = p.y; } b.vx = -dx * 12; b.vy = -dy * 12; } }
     const f = Math.pow(0.25, dt);
     b.vx *= f; b.vy *= f;
+    if (sb.hub && b.owner !== me) return; // their ball, their goal
     if (Math.floor(b.x / ST) === this.goal.tx && Math.floor(b.y / ST) === this.goal.ty) {
-      this.log.goals++;
-      b.wait = 1.2; b.vx = b.vy = 0;
-      sb.notes.push({ x: b.x, y: b.y - 34, text: 'GOAL!', color: '#9cf0a0', t: 1.8 });
-      if (this.log.goals === 1) sb.g.log(`GOAL! You put ${BALLS[this.phase - 1][0]} in the net.`, '#9cf0a0');
-      sfx('rare');
-    }
+      this.score();
+      this.tell('goal', {});
+    } else if (sb.hub && b.sent <= 0) this.tellBall(true);
+  }
+
+  // It's in (q: the teammate who kicked it, or you).
+  score(q) {
+    const b = this.ball, sb = this.sb;
+    if (q) { b.x = (this.goal.tx + 0.5) * ST; b.y = (this.goal.ty + 0.5) * ST; }
+    this.log.goals++;
+    b.wait = 1.2; b.vx = b.vy = 0;
+    sb.notes.push({ x: b.x, y: b.y - 34, text: 'GOAL!', color: '#9cf0a0', t: 1.8 });
+    if (this.log.goals === 1) sb.g.log(`GOAL! ${q ? sb.hub.c.nameOf(q) : 'You'} put ${BALLS[this.phase - 1][0]} in the net.`, '#9cf0a0');
+    sfx('rare');
   }
 
   // ----------------------------------------------------------------- draw

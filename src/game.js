@@ -336,7 +336,9 @@ export class Game {
     const busy = this.sandbox.fun.busy; // playing an activity: the keys are its own
     if (this.run?.dev && input.hit('devjump') && !this.dialog && !busy) return this.devJumpMenu();
     if (input.hit('brew') && !this.dialog && !busy) this.brewMenu();
+    else if (this.coop && input.hit('back') && !this.dialog && !busy) this.askExitLevel();
     else if (this.dialog) { this.updateDialog(); input.endFrame(); } // so the key that answered doesn't also talk or roll
+    if (!this.run) return; // left the room
     this.sandbox.update(dt);
   }
 
@@ -467,7 +469,7 @@ export class Game {
   // "Exit level": back to the phase map. Everything gained in the level is lost,
   // so ask first (Yes / No in the dialogue box; Esc also means No).
   askExitLevel() {
-    if (this.state !== 'play' || !this.run?.inLevel || !this.levelEntry) return;
+    if (!this.coop?.hub.here && (this.state !== 'play' || !this.run?.inLevel || !this.levelEntry)) return;
     this.paused = false;
     if (this.mapView) this.toggleMapView(false);
     const a = this.animal;
@@ -949,8 +951,9 @@ export class Game {
         this.updateMap(dt);
         break;
       case 'shop':
-        if (this.dialog) this.updateDialog();
-        else this.state = 'map';
+        if (!this.dialog) this.state = 'map';
+        else if (this.coop) this.updateMap(dt); // the others don't wait for you to shop
+        else this.updateDialog();
         break;
       case 'won':
         this.timer += dt;
@@ -4645,7 +4648,7 @@ export class Game {
       `Clear time: ${clock(this.clearTime, true)}${!this.clearBest ? '' : this.clearBest.beat ? (this.clearBest.first ? '  (first time on the board)' : `  NEW BEST! (was ${clock(this.clearBest.old, true)})`) : `  (best ${clock(this.clearBest.old, true)})`}`,
       `Enemies: ${this.kills}   Loot: ${this.found}   Rooms: ${seen}/${this.visited.length}`,
       run.daily ? `Score: ${run.score}. Come back tomorrow for a new one.` : run.coop ? `Score: ${run.score}. Everyone keeps what they found.` : `Score: ${run.score}. Back to the map to pick your next stop.`,
-      this.timer <= 0.8 ? '' : !this.coop || this.coop.host ? `Press Enter or click${this.coop ? ' for the next dungeon' : ''}` : 'Waiting for the host to go on',
+      this.timer <= 0.8 ? '' : !this.coop || this.coop.host ? `Press Enter or click${this.coop ? ' to go on together' : ''}` : 'Waiting for the host to go on',
     ]);
   }
 
@@ -4832,8 +4835,8 @@ export class Game {
       ctx.fillRect(W - 6 - (PHASE_COUNT - i) * 8, 13, 6, 5);
     }
     const fun = this.sandbox.fun;
-    drawText(ctx, fun.hint || "WASD to walk, Space to roll. E at a door to go in, or next to someone to talk", 6, HPX - 16, fun.hint ? '#8ad0ff' : '#c9ced8');
-    const goal = run.phase === PHASE_COUNT ? 'The king waits at the end' : `Beat the Gate dungeon and ${ENEMIES[PHASE_BOSS[run.phase - 1]].name}`;
+    drawText(ctx, fun.hint || this.coop && 'WASD to walk, E at a door or next to someone. Dungeons: everyone to the door. Esc to leave' || "WASD to walk, Space to roll. E at a door to go in, or next to someone to talk", 6, HPX - 16, fun.hint ? '#8ad0ff' : '#c9ced8');
+    const goal = this.coop ? 'Beat the Gate dungeon together' : run.phase === PHASE_COUNT ? 'The king waits at the end' : `Beat the Gate dungeon and ${ENEMIES[PHASE_BOSS[run.phase - 1]].name}`;
     drawText(ctx, goal, 6, HPX - 8, '#9cf0a0');
     if (textWidth(goal) + textWidth(fun.tally) + 24 < W) drawText(ctx, fun.tally, W - 6 - textWidth(fun.tally), HPX - 8, '#8ad0ff');
     if (this.state === 'shop') {

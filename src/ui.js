@@ -549,7 +549,7 @@ export class UI {
         <div class="looks">${looks}</div>`;
     }
     const jump = this.g.run?.dev && (this.g.state === 'play' || this.g.state === 'map') ? '<button data-act="devjump">Dev: jump (J)</button>' : '';
-    const exit = this.g.state === 'play' && this.g.run?.inLevel ? `<button data-act="exitlevel">${this.g.coop ? 'Leave the room' : 'Exit level'}</button>` : '';
+    const exit = (this.g.state === 'play' && this.g.run?.inLevel) || this.g.coop?.hub.here ? `<button data-act="exitlevel">${this.g.coop ? 'Leave the room' : 'Exit level'}</button>` : '';
     const top = exit || jump ? `<div class="row tight">${exit}${jump}</div>` : '';
     const vols = `<div class="vols">${[['master', 'Master'], ['music', 'Music'], ['sfx', 'Game sounds']].map(([k, n]) => { const v = Math.round(volume(k) * 100); return `<label><span>${n}</span><input type="range" min="0" max="100" step="5" value="${v}" data-vol="${k}"><output>${v}%</output></label>`; }).join('')}</div>`;
     return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div>${vols}<div class="row tight"><button data-act="display">Display</button><button data-act="times">Best times</button>${this.g.state === 'title' ? '<button data-act="coop">Play together</button><button data-act="credits">Credits</button>' : `<button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button>`}</div>

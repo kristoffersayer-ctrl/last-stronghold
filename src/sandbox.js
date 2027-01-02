@@ -295,6 +295,14 @@ export class Sandbox {
     this.player = { x: 0, y: 0, flip: false, anim: 0, moving: false };
   }
 
+  // Co-op: the others who are here (src/coophub.js).
+  get hub() { return this.g.coop?.hub; }
+  // Everyone walking around: you, and your teammates.
+  get people() { return this.hub ? [this.player, ...this.hub.mates] : [this.player]; }
+  nearest(o) { return this.people.reduce((a, b) => (Math.hypot(b.x - o.x, b.y - o.y) < Math.hypot(a.x - o.x, a.y - o.y) ? b : a)); }
+  // Open to walk into? Puzzle rooms are not in co-op yet.
+  open(id) { return canVisit(id, this.g.run.cleared) && !(this.hub && NODES[id].kind === 'puzzle'); }
+
   idx(tx, ty) { return ty * this.cols + tx; }
   inside(tx, ty) { return tx >= 0 && ty >= 0 && tx < this.cols && ty < this.rows; }
   spot([fx, fy]) {
@@ -702,6 +710,8 @@ export class Sandbox {
     void run;
   }
 
+  done(id) { return this.g.run.cleared.includes(id) && NODES[id].kind !== 'shop' && !(this.hub && NODES[id].kind === 'puzzle'); }
+
   nearDoor() {
     const p = this.player;
     for (const s of Object.values(this.stops)) {
@@ -748,6 +758,7 @@ export class Sandbox {
   }
 
   lockedText(id) {
+    if (this.hub) return id === 'pz' ? 'NOT IN CO-OP YET' : id === 'd2' ? 'CLEAR DUNGEON 1 FIRST' : 'CLEAR DUNGEON 2 FIRST';
     if (id === 'sh' || id === 'd3') return 'CLEAR THE PUZZLE AND DUNGEON 2';
     return 'CLEAR DUNGEON 1 FIRST';
   }
@@ -755,8 +766,9 @@ export class Sandbox {
   tryEnter(id) {
     const g = this.g, run = g.run, s = this.stops[id], kind = NODES[id].kind;
     const note = (text, color) => { this.notes = this.notes.filter((n) => n.stop !== id); this.notes.push({ stop: id, x: s.door.x, y: s.door.y - 40, text, color, t: 2.2 }); };
-    if (!canVisit(id, run.cleared)) { note(this.lockedText(id), '#ff9a9a'); sfx('hit'); return; }
+    if (!this.open(id)) { note(this.lockedText(id), '#ff9a9a'); sfx('hit'); return; }
     if (kind !== 'shop' && run.cleared.includes(id)) { note('ALREADY CLEARED', '#9cf0a0'); return; }
+    if (this.hub && kind !== 'shop') return this.hub.ready(id); // together
     run.at = id;
     g.enterNode(id);
   }
@@ -791,9 +803,20 @@ export class Sandbox {
     return [s.spawn.x, s.spawn.y + 6];
   }
 
+  // Co-op guest: walk to where the host says they are.
+  follow(n, dt) {
+    const q = n.net, dx = q.x - n.x, dy = q.y - n.y, d = Math.hypot(dx, dy), k = d > 80 ? 1 : Math.min(1, dt * 6);
+    n.x += dx * k;
+    n.y += dy * k;
+    n.moving = q.moving || d > 4;
+    if (n.moving) n.anim += dt;
+    n.flip = q.flip;
+  }
+
   updateNpcs(dt) {
-    const p = this.player, rng = this.rng;
+    const rng = this.rng, led = this.hub && !this.hub.c.host; // (co-op: the host moves them)
     for (const n of this.npcs) {
+      const p = this.nearest(n);
       if (n.busy) continue; // in the middle of an activity
       n.bub && (n.bub.t -= dt) <= 0 && (n.bub = null);
       // the sergeant calls out on her own clock: every 6-9 ticks
@@ -803,7 +826,8 @@ export class Sandbox {
       }
       n.moving = false;
       const dp = Math.hypot(n.x - p.x, n.y - p.y);
-      if (n.talking) { n.flip = p.x < n.x; continue; }
+      if (n.talking) { n.flip = this.player.x < n.x; continue; }
+      if (led && n.net && !n.caged) { this.follow(n, dt); continue; }
       if (n.chat > 0) { n.chat -= dt; continue; }
       if (n.do === 'stand' || n.caged) { if (dp < 60) n.flip = p.x < n.x; continue; }
       if (n.do === 'work') { if (dp < 40) n.flip = p.x < n.x; else if ((n.wait -= dt) <= 0) { n.flip = !n.flip; n.wait = 2 + rng.next() * 4; } continue; }
@@ -858,8 +882,9 @@ export class Sandbox {
   }
 
   updateCritters(dt) {
-    const p = this.player, rng = this.rng;
+    const rng = this.rng;
     for (const c of this.critters) {
+      const p = this.nearest(c);
       c.t += dt;
       const dp = Math.hypot(c.x - p.x, c.y - p.y);
       switch (c.type) {
@@ -983,7 +1008,8 @@ export class Sandbox {
     }
     for (const n of this.npcs) if (n.x > cx - 20 && n.x < cx + W + 20 && n.y > cy - 10 && n.y < cy + H + 30) list.push({ y: n.y, f: () => this.drawChar(ctx, R, n, n.frames, ox, oy) });
     for (const c of this.critters) if (c.st !== 'gone' && c.x > cx - 10 && c.x < cx + W + 10 && c.y > cy - 10 && c.y < cy + H + 40) list.push({ y: c.y + (c.z > 20 ? 400 : 0), f: () => this.drawCritter(R, c) });
-    list.push({ y: p.y, f: () => this.drawPlayer(ctx, R, ox, oy) });
+    list.push({ y: p.y, f: () => this.drawWalker(ctx, p, g.playerFrames(), ox, oy) });
+    if (this.hub) list.push(...this.hub.drawList(ctx, R, ox, oy));
     list.push(...this.fun.drawList(ctx, R, ox, oy));
     list.sort((a, b) => a.y - b.y);
     for (const e of list) e.f();
@@ -996,6 +1022,7 @@ export class Sandbox {
 
     // darkness and light
     town.light(this, ctx, W, H, ox, oy);
+    this.hub?.drawStreams(ctx, W, H, ox, oy);
 
     // signs over the stops, speech bubbles and prompts
     for (const s of Object.values(this.stops)) if (s.p) this.drawSign(ctx, s, ox, oy, W);
@@ -1011,10 +1038,11 @@ export class Sandbox {
       const n = door || st || this.fun.near() ? null : this.nearNpc();
       if (st) this.bubble(ctx, st.kind === 'bench' ? 'E: GUNSMITHING' : 'E: BREW', st.x + ox, st.y + oy - 34 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
       if (door) {
-        const ok = canVisit(door.id, run.cleared);
+        const ok = this.open(door.id) && !this.hub?.at;
         if (ok) this.bubble(ctx, `E: GO IN`, door.door.x + ox, door.door.y + oy - 20 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
       } else if (n) this.bubble(ctx, 'E: TALK', n.x + ox, n.y + oy - 42 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
     }
+    this.hub?.drawOver(ctx, W, H, ox, oy);
     this.fun.drawOver(ctx, W, H, ox, oy);
     town.veil(ctx, W, H);
   }
@@ -1039,7 +1067,7 @@ export class Sandbox {
   // Door states: boarded up while locked, open when you can go in.
   drawStopLive(R, q, ox, oy) {
     const run = this.g.run, id = q.stop, x = q.tx * ST, y = q.ty * ST, t = this.t;
-    const ok = canVisit(id, run.cleared), done = run.cleared.includes(id) && NODES[id].kind !== 'shop';
+    const ok = this.open(id), done = this.done(id);
     const fl = Math.floor(t * 8 + q.tx) % 2;
     if (q.type === 'dungeon') {
       R(x + 19, y + 13 - fl, 4, 4, '#ff6a1a'); R(x + 57, y + 13 - (1 - fl), 4, 4, '#ff6a1a'); R(x + 20, y + 12 - fl, 2, 2, '#ffd23f'); R(x + 58, y + 12 - (1 - fl), 2, 2, '#ffd23f');
@@ -1064,7 +1092,7 @@ export class Sandbox {
   }
 
   drawSign(ctx, s, ox, oy, W) {
-    const run = this.g.run, id = s.id, ok = canVisit(id, run.cleared), done = run.cleared.includes(id) && NODES[id].kind !== 'shop';
+    const run = this.g.run, id = s.id, ok = this.open(id), done = this.done(id);
     const d = PROPS[s.p.type];
     const label = nodeTitle(run.phase, id).toUpperCase();
     const state = done ? 'CLEARED' : ok ? (NODES[id].kind === 'shop' ? 'OPEN' : 'OPEN') : 'LOCKED';
@@ -1100,8 +1128,9 @@ export class Sandbox {
     this.g.sprite(town.person(img), Math.round(n.x - img.width / 2 + ox), Math.round(n.y - img.height + 1 + oy - bob), n.flip);
   }
 
-  drawPlayer(ctx, R, ox, oy) {
-    const p = this.player, g = this.g, fr = g.playerFrames();
+  // You or (in co-op) a teammate: p has x, y, flip, anim, moving and roll.
+  drawWalker(ctx, p, fr, ox, oy, full) {
+    const g = this.g;
     const img = p.moving ? fr[1 + (Math.floor(p.anim * 9) % 2)] : fr[0];
     town.contact(ctx, p.x + ox, p.y + oy);
     const x = Math.round(p.x - 12 + ox), y = Math.round(p.y - 23 + oy);
@@ -1118,7 +1147,7 @@ export class Sandbox {
       return;
     }
     g.sprite(town.person(img), x, y, p.flip);
-    g.drawGearFx?.(x, y, p.flip);
+    g.drawGearFx?.(x, y, p.flip, full);
   }
 
   drawCritter(R, c) {

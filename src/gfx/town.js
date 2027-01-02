@@ -417,7 +417,7 @@ export function light(S, ctx, W, H, ox, oy) {
   
   if (m.cloud) drift(ctx, cloud('#1a2250', 0.5), ox + t * 7, oy + t * 3, 3, 2.4, W, H, m.cloud);
   map.begin(W, H, m.amb);
-  if (S.phase > 2) map.add(pl.x + ox, pl.y - 10 + oy, 120, '#fff4e4', S.phase === 3 ? 0.35 : 0.85);
+  if (S.phase > 2) for (const q of S.people) map.add(q.x + ox, q.y - 10 + oy, 120, '#fff4e4', (S.phase === 3 ? 0.35 : 0.85) * (q === pl ? 1 : 0.7)); // you, and teammates
   for (const l of lights) if (near(l, l.r * 2)) map.add(l.x + ox, l.y + oy, l.r * (S.phase === 4 ? 1.35 : fireish(l) ? 1.9 : 1.5) * flicker(t, l.ph), lampColor(l), S.phase === 4 ? 0.7 : dark > 0.3 ? 0.95 : dark ? 0.6 : 0.3);
   for (const c of S.critters) if (c.type === 'firefly') map.add(c.x + ox, c.y - (c.z || 0) + oy, 18, '#f0e070', 0.3 + 0.3 * Math.sin(t * 1.3 + c.hx));
   map.apply(ctx);
