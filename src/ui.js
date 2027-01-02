@@ -398,7 +398,7 @@ export class UI {
     const cells = [
       { img: this.supplyUrls.scrap, n: run.scrap, c: '#c9ced8', t: `Scrap ${run.scrap}`, d: 'What everything costs: the shop, hostage trades and ransoms, and the workbench in camp.' },
       { img: this.supplyUrls.dirt, n: `${run.dirt}`, t: `Dirt pouch ${run.dirt}/${g.dirtMax}`, d: '{rplace} places a block next to you; hold {far} and {rplace} to place it farther away. Dig dirt to fill it.' },
-      { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press {fmj} to load one: a full magazine of shots from the gun in your hand do double damage.', dim: !run.fmj },
+      { img: this.supplyUrls.fmj, n: run.fmj, t: 'FMJ rounds', d: 'Press {fmj} to load one: a full magazine of shots from the gun in your hand do double damage (1.5x on bosses).', dim: !run.fmj },
       ...UTIL_IDS.map((id) => ({ img: this.utilUrls[id], n: run.utility?.[id] || 0, act: 'util', i: id, on: id === run.util && run.utility?.[id] > 0, dim: !run.utility?.[id], c: UTILITY[id].color,
         t: UTILITY[id].name, d: `{talk} throws, {utilNext} switches.${id === run.util ? ' Ready to throw.' : run.utility?.[id] ? ' Click to get it ready.' : ' None left.'}` })),
       ...(run.hookshot ? [{ img: this.supplyUrls.hookshot, t: HOOK_NAME, d: 'Fire it with {hook}: it grabs walls, dirt, ledges, ladders and enemies (a little damage) and pulls you there. Keep {hook} held to hang on, jump or press it again to let go. Change the button under Options > Controls. Not in puzzle rooms.' }] : []),
