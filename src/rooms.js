@@ -128,6 +128,27 @@ const THRONE = [
   '############################################',
 ];
 
+// The Human King: open floor for his war throne to ram across, with two low
+// ledges to hop onto.
+const KING_ROOM = [
+  '############################################',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#..........................................#',
+  '#........====..................====........#',
+  '#..........................................#',
+  '#..P............................K..........#',
+  '############################################',
+  '############################################',
+];
+
 // The Market Warden (Kris): no platforms to camp on and no dais, just open
 // floor for his truck to ram across.
 const WARDEN_ROOM = [
@@ -199,7 +220,7 @@ export function buildFixedPuzzle(phase, level) {
 }
 
 export function buildBossRoom(level, phase = 1) {
-  return { ...build(phase === 2 ? WARDEN_ROOM : THRONE, level), boss: true };
+  return { ...build(phase === 2 ? WARDEN_ROOM : phase === 5 ? KING_ROOM : THRONE, level), boss: true };
 }
 export const buildThrone = buildBossRoom;
 
@@ -234,4 +255,4 @@ export function buildPractice() {
   return { ...build(PRACTICE, 1), practice: true };
 }
 
-export const ROOM_MAPS = { STEPS, BRIDGE, TOWER, THRONE, WARDEN_ROOM, PRACTICE };
+export const ROOM_MAPS = { STEPS, BRIDGE, TOWER, THRONE, WARDEN_ROOM, KING_ROOM, PRACTICE };

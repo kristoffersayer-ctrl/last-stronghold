@@ -81,9 +81,13 @@ export const ENEMIES = {
     look: { big: true, skin: '#e0b088', skinDk: '#c99470', shirt: '#3a2a4a', shirtHi: '#54406a', pants: '#24182e', hat: 'peaked', hatColor: '#3a2a4a', extra: 'medals', gun: 'rifle' },
   },
   king: {
-    name: 'The Human King', tier: 4, role: 'heavy', hp: 220, speed: 14, chase: 14, range: 400, sight: 4,
+    name: 'The Human King', tier: 4, role: 'heavy', hp: 180, speed: 14, chase: 14, range: 400, sight: 4,
     cd: 1.3, burst: 1, dmg: 1, shot: 'boss', w: 20, h: 34, boss: true, scale: 1.6,
-    fight: { fan: [7, 9], lobs: [3, 4], lob: 'shell', minions: ['cop', 'agent'], cd: [1.4, 0.9] },
+    fight: { minions: ['cop', 'agent'] },
+    // Three styles taken from the other bosses (Kris): a war throne that rams,
+    // then a shield and leaps, then rope ambushes. Numbers in KING / updateKing
+    // (game.js).
+    king: true,
     look: { big: true, skin: '#f0c8a0', skinDk: '#d0a880', shirt: '#7a1a2a', shirtHi: '#a02a3a', pants: '#3a1020', hat: 'crown', hatColor: '#ffd23f', extra: 'cape', gun: 'launcher' },
   },
 };

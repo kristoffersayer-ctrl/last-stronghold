@@ -57,6 +57,10 @@ export const WARDEN_FOOT = { walk: 62, reach: 150, pelletLife: 0.5, dmg: [3, 2, 
 export const MARSHAL = { down: 1, hang: 3.5, up: 1, sneak: 3, gap: [1, 1.7], sneakChance: 1 / 3, drop: [5, 6], sniperDmg: 1.5, sniperSpeed: 720, sneakTaken: 2 };
 // The Captain of the Guard (phase 3 boss, Kris: highly agile and quick).
 export const CAPTAIN = { run: 115, leap: 340, dash: 280, dodge: 0.55, helpEvery: [18, 24], helpMax: 2 };
+// The Human King (phase 5 boss, Kris: borrow from the other bosses). Health
+// shares where he changes style, lobbed shells per volley on the war throne,
+// rope attacks before he drops in, and seconds he then fights on the floor.
+export const KING = { at: [0.68, 0.36], shield: 0.5, lobs: 3, lobEvery: [3.4, 4.4], ropes: 2, foot: 8 };
 export const LOCK_MAX = 5; // each number is 1 to LOCK_MAX (Kris)
 // Dialogue portrait for a combination lock: the chest with a big padlock.
 function lockPortrait(chest) {
@@ -573,7 +577,7 @@ export class Game {
         case 'boss': {
           const d = ENEMIES[bossType];
           this.boss = { type: bossType, d, x: px + 8 - d.w / 2, y: foot - d.h, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp: d.hp, maxHp: d.hp, cd: 2, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true, pattern: 0 };
-          if (d.truck) Object.assign(this.boss, { mode: 'truck', w: TRUCK.w, h: TRUCK.h, x: px + 8 - TRUCK.w / 2, y: foot - TRUCK.h, act: 'drive', actT: 1.5 });
+          if (d.truck || d.king) Object.assign(this.boss, { mode: 'truck', w: TRUCK.w, h: TRUCK.h, x: px + 8 - TRUCK.w / 2, y: foot - TRUCK.h, act: 'drive', actT: 1.5 });
           this.guards.push(this.boss);
           break;
         }
@@ -699,6 +703,17 @@ export class Game {
     ctx.restore();
     if (e.flash > 0) ctx.globalAlpha = 0.5;
     const R = (rx, ry, rw, rh, c) => { ctx.fillStyle = c; ctx.fillRect(fwd ? x + rx : x + w - rx - rw, y + ry, rw, rh); };
+    if (e.d.king) {
+      // the war throne: a gilded seat bolted to a cart with a ram on the front
+      R(0, 10, w - 4, 9, '#6a1626'); R(0, 10, w - 4, 2, '#ffd23f'); R(0, 17, w - 4, 2, '#3a0a16');
+      for (let i = 4; i < w - 8; i += 8) { R(i, 13, 3, 3, '#ffd23f'); R(i + 1, 14, 1, 1, '#fff1b0'); }
+      R(3, -14, 4, 24, '#c8922a'); R(3, -14, 1, 24, '#ffd23f'); R(2, -17, 6, 3, '#ffd23f'); // seat back
+      R(7, 5, 15, 5, '#8a2034'); R(7, 5, 15, 1, '#b83a50'); // cushion
+      R(w - 4, 9, 3, 9, '#8d96a8'); R(w - 1, 11, 3, 5, '#c9ced8'); // the ram
+      for (const wx of [5, w - 17]) { R(wx, 16, 11, 10, '#20121c'); R(wx + 2, 18, 7, 6, '#c8922a'); R(wx + 4, 20, 3, 2, '#20121c'); }
+      ctx.globalAlpha = 1;
+      return;
+    }
     R(0, 8, w, 11, '#b8402a'); // body
     R(0, 8, w, 2, '#d8603a');
     R(26, -2, 16, 11, '#b8402a'); // cab
@@ -2107,6 +2122,7 @@ export class Game {
       if (d.truck) { this.updateWarden(e, dt); continue; }
       if (d.agile) { this.updateCaptain(e, dt); continue; }
       if (d.rope) { this.updateMarshal(e, dt); continue; }
+      if (d.king) { this.updateKing(e, dt); continue; }
       if (e.stun > 0) {
         // stunned by a grenade: frozen in place for a moment
         e.stun -= dt;
@@ -2230,7 +2246,7 @@ export class Game {
     e.flash -= dt; e.aim -= dt;
     e.vy = Math.min(MAXFALL, e.vy + GRAV * dt);
     const ex = e.x + e.w / 2, dx = p.x + 5 - ex, dy = p.y + p.h - (e.y + e.h);
-    if (e.mode === 'truck' && e.hp <= e.maxHp / 2) {
+    if (e.mode === 'truck' && !e.d.king && e.hp <= e.maxHp / 2) {
       // the truck is wrecked: he climbs out
       const foot = e.y + e.h;
       this.burst(ex, e.y + 10, '#8a8f99', 30, 160);
@@ -2501,6 +2517,84 @@ export class Game {
     if (overlap(p, e)) this.hurt(1);
   }
 
+  // The Human King (the last boss, Kris: elements of the other bosses).
+  // 1: on a war throne on wheels: shoots, lobs shells like the Groundskeeper
+  //    and rams like the Warden's truck.
+  // 2: on foot behind a gold shield, with the Captain's sprints, dodges and leaps.
+  // 3: the Marshal's rope ambushes and sniper sneaks; every couple of those he
+  //    drops in and fights on the floor with the Warden's shotgun and charge.
+  // He calls in two guards each time he changes style, and only then.
+  updateKing(e, dt) {
+    const K = KING, left = e.hp / e.maxHp, p = this.player, ex = e.x + e.w / 2;
+    if (!e.stage) Object.assign(e, { stage: 1, helpT: Infinity, lobT: 2.5 });
+    if (e.stage === 1 && left <= K.at[0]) {
+      const foot = e.y + e.h;
+      this.burst(ex, e.y + 10, '#ffd23f', 30, 160);
+      this.burst(ex, e.y + 10, '#7a1a2a', 18, 120);
+      this.shake = 0.5;
+      sfx('hit');
+      Object.assign(e, { stage: 2, mode: 'foot', w: e.d.w, h: e.d.h, x: Math.max(TILE, Math.min(this.worldW - TILE - e.d.w, ex - e.d.w / 2)), y: foot - e.d.h, vx: 0, vy: -200, act: 'run', actT: 2.5, cd: 1.3, dodgeCd: 0, shield: K.shield, open: false });
+      this.kingHelp(e);
+      this.popup('The throne is wrecked!', ex, e.y - 14, '#ffd23f');
+      this.log('The war throne falls apart. The King raises a gold shield: hit him from behind, or while he leaps.', '#ff6b81');
+    } else if (e.stage === 2 && left <= K.at[1] && e.onGround) {
+      this.burst(ex, e.y + 12, '#ffd23f', 20, 130);
+      this.shake = 0.3;
+      sfx('hit');
+      Object.assign(e, { stage: 3, shield: 0, open: false, laser: null });
+      this.kingHelp(e);
+      this.popup('The shield breaks!', ex, e.y - 14, '#ffd23f');
+      this.log('The shield shatters. The King grabs a rope: watch the ceiling!', '#ff6b81');
+      this.kingClimb(e);
+    }
+    if (e.stage === 1) {
+      e.lobT -= dt;
+      if (e.lobT <= 0 && e.act === 'drive') {
+        e.lobT = rnd(K.lobEvery[0], K.lobEvery[1]);
+        const dx = p.x + 5 - ex, dy = p.y + p.h - (e.y + e.h);
+        for (let i = 0; i < K.lobs; i++) {
+          const t = 1.1, g = 600, tx = dx + (i - (K.lobs - 1) / 2) * 44;
+          this.bullets.push({ x: ex, y: e.y - 6, vx: tx / t, vy: Math.max(-460, (dy - 8) / t - 0.5 * g * t), grav: g, friendly: false, t: 3, dmg: 1, kind: 'shell', blast: 22 });
+        }
+        e.aim = 0.3;
+        sfx('enemyShoot');
+      }
+      return this.updateWarden(e, dt);
+    }
+    if (e.stage === 2) return this.updateCaptain(e, dt);
+    if (e.form === 'foot') {
+      e.footT -= dt;
+      this.updateWarden(e, dt);
+      if (e.footT <= 0 && e.onGround) this.kingClimb(e);
+      return;
+    }
+    if (e.act === 'hidden' && e.ropes >= K.ropes && e.actT <= dt) {
+      // drops in to settle it on the floor, a fair way from you
+      const side = p.x + 5 > this.worldW / 2 ? -1 : 1;
+      Object.assign(e, { form: 'foot', act: 'walk', footT: K.foot, x: Math.max(TILE, Math.min(this.worldW - TILE - e.w, p.x + side * 120)), y: TILE, vx: 0, vy: 0, cd: 1, chargeT: 2.5, charging: 0, laser: null, burst: null });
+      this.popup('Face me!', e.x + e.w / 2, e.y + 20, '#ff6b81');
+      return;
+    }
+    const was = e.act;
+    this.updateMarshal(e, dt);
+    if (e.act === 'hidden' && was !== 'hidden') e.ropes++; // (the climb out of a floor fight brings it to 0)
+  }
+
+  // Up the rope from wherever he stands, then a fresh round of ambushes.
+  kingClimb(e) {
+    Object.assign(e, { form: 'rope', act: 'up', actT: MARSHAL.up * TICK, hangY: e.y, ropes: -1, vx: 0, vy: 0, charging: 0, burst: null, laser: null });
+  }
+
+  kingHelp(e) {
+    const ex = e.x + e.w / 2, lv = this.run.level;
+    e.d.fight.minions.forEach((type, i) => {
+      if (this.guards.filter((m) => m.minion).length >= 2) return;
+      const d = ENEMIES[type], hp = d.hp * (1 + 0.15 * (lv - 1));
+      const mx = Math.max(TILE * 2, Math.min(this.worldW - TILE * 3, ex + (i ? 90 : -90)));
+      this.guards.push({ type, d, minion: true, x: mx, y: e.y - 10, w: d.w, h: d.h, vx: 0, vy: 0, dir: -1, hp, maxHp: hp, cd: 1.5, flash: 0, aim: 0, shots: 0, hop: 0, alerted: true });
+    });
+  }
+
   // Drop a dirt block on the floor tile in front (toward the player) to hide behind.
   takeCover(e, diff) {
     // the first whole tile past the human's edge, so the block never overlaps them
@@ -2627,8 +2721,9 @@ export class Game {
     if (e.mode === 'truck') dmg *= TRUCK.armor; // the Warden's truck soaks some of every hit
     if (e.act === 'sneak') dmg *= MARSHAL.sneakTaken; // caught the Marshal sneaking in: double damage (Kris)
     // riot shields soak most of a shot from the front (not while the Captain is leaping or dashing)
-    if (isGuard && e.d.shield && from && from === -e.dir && e.alerted && !e.open) {
-      dmg *= e.d.shield;
+    const shield = isGuard && (e.shield ?? e.d.shield);
+    if (shield && from && from === -e.dir && e.alerted && !e.open) {
+      dmg *= shield;
       this.burst(e.x + (e.dir > 0 ? e.w : 0), e.y + 8, '#b8d0e8', 3, 40);
     }
     if (isGuard && !e.alerted && !bot) {
@@ -3900,7 +3995,7 @@ export class Game {
       if (!vis(e)) continue;
       if (e.mode === 'truck') { this.drawTruck(e); continue; }
       if (e.act === 'hidden') continue;
-      if (e.d.rope && (e.act === 'down' || e.act === 'hang' || e.act === 'up')) {
+      if ((e.d.rope || e.form === 'rope') && (e.act === 'down' || e.act === 'hang' || e.act === 'up')) {
         // the Marshal's rope from the ceiling to his hands
         ctx.fillStyle = '#8a6a3a';
         ctx.fillRect(Math.round(e.x + e.w / 2), TILE, 2, Math.max(0, Math.round(e.y + 6 - TILE)));
@@ -3928,6 +4023,11 @@ export class Game {
         ctx.restore();
       } else this.sprite(img, e.x + e.w / 2 - (img.width * sc) / 2, e.y + e.h + 1 - img.height * sc, e.dir < 0, sc);
       ctx.globalAlpha = 1;
+      if (e.shield && !e.open) {
+        // the King's gold shield, held out in front
+        const sx = Math.round(e.x + e.w / 2 + e.dir * 13) - 3, sy = Math.round(e.y + 10), G = (a, b, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(sx + a, sy + b, w, h); };
+        G(0, 0, 6, 20, '#5a3a10'); G(1, 1, 4, 18, '#c8922a'); G(1, 1, 1, 18, '#ffd23f'); G(2, 8, 2, 4, '#a02a3a');
+      }
       if (e.hp < e.maxHp && !e.d.boss) {
         ctx.fillStyle = '#20121c';
         ctx.fillRect(Math.round(e.x + e.w / 2 - 7), Math.round(e.y - 9), 14, 2);
@@ -4227,6 +4327,8 @@ export class Game {
       ctx.fillRect(bx - 1, HPX - 14, bw + 2, 6);
       ctx.fillStyle = '#ff4057';
       ctx.fillRect(bx, HPX - 13, Math.ceil((bw * this.boss.hp) / this.boss.maxHp), 4);
+      // the King changes style at these marks
+      if (this.boss.d.king) for (const k of KING.at) { ctx.fillStyle = '#20121c'; ctx.fillRect(bx + Math.round(bw * k), HPX - 13, 1, 4); }
       drawCentered(ctx, this.boss.d.name.toUpperCase(), W / 2, HPX - 22, '#ffd23f');
     }
     drawText(ctx, pos, W - 4 - textWidth(pos), 16, '#ffffff');
