@@ -1,6 +1,6 @@
 // Keyboard and mouse state with "just pressed" tracking, plus on-screen touch buttons.
 // Which key does what is the player's choice: src/keys.js. The mouse aims (hold the button to shoot) and its wheel switches guns.
-import { actionOf, learn } from './keys.js';
+import { actionOf, learn, mouseCode } from './keys.js';
 
 // these do the same in every scheme, so you can always get through a menu
 const FIXED = { Enter: 'ok', Escape: 'back' };
@@ -76,8 +76,10 @@ export function bindMouse(canvas) {
     mouse.y = ((e.clientY - r.top) / r.height) * canvas.height;
     mouse.active = true;
   };
+  // the wheel click and side buttons do whatever Options > Controls gives them (the hookshot, at first)
+  const extra = (e, on) => { const a = actionOf(mouseCode(e.button)); if (a) on ? input.press(a) : input.release(a); return true; };
   const down = (e) => {
-    if (e.button === 1) return input.press('hook'); // the wheel, clicked: the hookshot
+    if (mouseCode(e.button)) return extra(e, true);
     if (e.button === 2) {
       // right click (held) places dirt next to you, toward the pointer
       mouse.right = true;
@@ -91,7 +93,7 @@ export function bindMouse(canvas) {
     input.press('click');
   };
   const up = (e) => {
-    if (e.button === 1) return input.release('hook');
+    if (mouseCode(e.button)) return extra(e, false);
     if (e.button === 2) {
       mouse.right = false;
       input.release('place');
@@ -104,18 +106,19 @@ export function bindMouse(canvas) {
   canvas.addEventListener('pointermove', (e) => {
     at(e);
     // a second button, pressed or let go while another is held (shooting and hooking), only shows up as a move
-    if (e.pointerType !== 'touch' && e.button >= 0) (e.buttons & [1, 4, 2][e.button] ? down : up)(e);
+    if (e.pointerType !== 'touch' && e.button >= 0) (e.buttons & [1, 4, 2, 8, 16][e.button] ? down : up)(e);
   });
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch') return;
     if (e.button !== 1) e.preventDefault(); // (the wheel's own click is stopped below)
+    if (e.button >= 3) canvas.setPointerCapture?.(e.pointerId);
     at(e);
     down(e);
   });
   canvas.addEventListener('pointerup', up);
-  canvas.addEventListener('pointercancel', (e) => { up(e); input.release('hook'); });
-  // no autoscroll (Windows) or paste (Linux) from a wheel click
-  for (const ev of ['mousedown', 'mouseup', 'auxclick']) canvas.addEventListener(ev, (e) => { if (e.button === 1) e.preventDefault(); });
+  canvas.addEventListener('pointercancel', (e) => { up(e); for (const b of [1, 3, 4]) { const a = actionOf(mouseCode(b)); if (a) input.release(a); } });
+  // no autoscroll (Windows) or paste (Linux) from a wheel click, and the side buttons don't go back a page
+  for (const ev of ['mousedown', 'mouseup', 'auxclick']) canvas.addEventListener(ev, (e) => { if (e.button === 1 || e.button >= 3) e.preventDefault(); });
   canvas.addEventListener('pointerleave', () => { if (!mouse.down) mouse.active = false; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   let wheelAt = 0;

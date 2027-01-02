@@ -39,7 +39,7 @@ export const SPECIES = {
   moose: { kind: 'Moose', look: { fur: '#5a3a24', dark: '#2a1a10', belly: '#8a6a4a', ear: 'tall', snout: 'muzzle', tail: 'stub', big: true } },
   skunk: { kind: 'Skunk', look: { fur: '#2a2630', dark: '#141018', belly: '#f4f4f4', ear: 'round', snout: 'short', tail: 'bushy', stripe: true } },
   cat: { kind: 'Cat', look: look('cat') },
-  dog: { kind: 'Dog', look: look('dog') },
+  dog: { kind: 'Dog', look: { fur: '#c98d55', dark: '#7a4b26', belly: '#f2dcc0', ear: 'floppy', snout: 'muzzle', tail: 'stub' } }, // townsfolk dogs keep the old look; the playable dog is Maz
   raccoon: { kind: 'Raccoon', look: look('raccoon') },
   kangaroo: { kind: 'Kangaroo', look: look('kangaroo') },
   fox: { kind: 'Fox', look: look('fox') },

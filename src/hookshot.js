@@ -48,7 +48,7 @@ export function dropHook(p) {
 
 function fire(g) {
   const p = g.player;
-  if (!g.run.hookshot) return g.warnOnce('hook', `The mouse wheel fires a hookshot, once you have one. Find its blueprint in a chest and build it at the workbench (Engineering ${HOOK.level}).`);
+  if (!g.run.hookshot) return g.warnOnce('hook', `{hook} fires a hookshot, once you have one. Find its blueprint in a chest and build it at the workbench (Engineering ${HOOK.level}).`);
   if (g.lvl.puzzle) return g.popup('No hookshot in puzzle rooms', p.x + 5, p.y - 12, '#c9ced8');
   const [x, y] = mid(p);
   const a = mouse.active ? Math.atan2(mouse.y + g.camY - y, mouse.x + g.camX - x) : g.aim ?? (p.face > 0 ? 0 : Math.PI);

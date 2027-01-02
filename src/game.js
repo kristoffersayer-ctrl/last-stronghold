@@ -264,7 +264,7 @@ export class Game {
 
   newRun(animalIdx, practice = false) {
     this.run = {
-      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], utility: { frag: 0, stun: 0, gas: 0 }, util: null, items: [], ...newArsenal(), ingr: {}, arcana: [null, null, null, null], blueprints: [], buffs: [], level: 1, companions: [],
+      animal: animalIdx, xp: startingXp(ANIMALS[animalIdx].skills), hookshot: !!ANIMALS[animalIdx].hookshot, lives: 3, scrap: 0, dirt: 0, fmj: 0, worn: {}, spareArmor: [], utility: { frag: 0, stun: 0, gas: 0 }, util: null, items: [], ...newArsenal(), ingr: {}, arcana: [null, null, null, null], blueprints: [], buffs: [], level: 1, companions: [],
       seed: (Math.random() * 1e9) >>> 0, score: 0, phase: 1, cleared: [], at: 'start', inLevel: null,
     };
     this.refreshSkills();
@@ -686,7 +686,7 @@ export class Game {
     this.state = 'play';
     this.banner = { text: this.levelLabel, sub: lvl.practice ? `Try out the ${this.animal.name}` : bossRoom ? ENEMIES[bossType].name : phaseName(run.phase), t: 2.6 };
     const size = `${lvl.width} by ${lvl.height}`;
-    if (lvl.practice) this.log(`Practice room for the ${this.animal.name}: jump up to the key, dig through the dirt, get past the guard and open the gate to the door. Click the mouse wheel to try the hookshot. Esc leaves.`, '#9cf0a0');
+    if (lvl.practice) this.log(`Practice room for the ${this.animal.name}: jump up to the key, dig through the dirt, get past the guard and open the gate to the door. Try the hookshot with {hook}. Esc leaves.`, '#9cf0a0');
     else if (lvl.puzzle) this.log(`Puzzle room: ${lvl.puzzle.name}. ${lvl.puzzle.hint}`, '#ffd23f');
     else if (lvl.boss) this.log(run.phase === PHASE_COUNT ? 'The deepest cell. The Human King has fled down here to make his last stand. Bring him down!' : `Boss fight: ${ENEMIES[bossType].name} blocks the way to the next phase. Bring them down!`, '#ff6b81');
     else this.log(`${this.levelLabel}, ${phaseName(run.phase)}. A ${size} maze. The exit could be in any direction.`, '#ffd23f');
@@ -3326,7 +3326,7 @@ export class Game {
             run.blueprints = run.blueprints.filter((b) => b !== 'hookshot');
             run.hookshot = true;
             this.addXp('engineering', 60 + GUNSMITH.hookshot / 2);
-            return 'You built a hookshot! In a dungeon, click the mouse wheel: it grabs walls, ladders, even humans, and pulls you there.';
+            return 'You built a hookshot! In a dungeon, use {hook}: it grabs walls, ladders, even humans, and pulls you there.';
           });
         },
       };

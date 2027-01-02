@@ -16,16 +16,17 @@ export const ANIMALS = [
     look: { fur: '#f29a3a', dark: '#b8611c', belly: '#ffe0b8', ear: 'pointy', snout: 'short', tail: 'thin', stripes: true },
   },
   {
-    id: 'dog', name: 'Dog', speed: 100, jump: 330, luck: 0, skills: { attack: 7, defense: 7, agility: 5, engineering: 6, stealth: 5, arcana: 5 },
-    rate: 1, dig: { dirt: 0.2, clay: 0.5 },
-    ability: 'Tough, and the best digger. Breaks hard clay.',
+    // Kris's dog Maz, a brindle bullmastiff (Kris, 2027-01-02)
+    id: 'dog', name: 'Maz', breed: 'Bullmastiff', speed: 100, jump: 330, luck: 0, skills: { attack: 7, defense: 7, agility: 5, engineering: 6, stealth: 5, arcana: 5 },
+    rate: 1, dig: { dirt: 0.2, clay: 0.5 }, hookshot: true, // Maz starts with the hookshot (Kris)
+    ability: 'Tough, best digger, breaks hard clay. Starts with a hookshot.',
     guide: {
-      style: 'Sturdy all-rounder that tunnels through anything.',
-      good: ['Best digger: fastest through dirt', 'Breaks hard clay from the start', 'Tough: good Attack and Defense'],
+      style: 'Brindle bullmastiff. Sturdy all-rounder that tunnels through anything.',
+      good: ['Starts with a hookshot ({hook})', 'Best digger: fastest through dirt', 'Breaks hard clay from the start', 'Tough: good Attack and Defense'],
       weak: ['Average speed and jump', 'Easy for guards to notice (low Stealth)'],
       tip: 'When the way is blocked, dig a new one.',
     },
-    look: { fur: '#c98d55', dark: '#7a4b26', belly: '#f2dcc0', ear: 'floppy', snout: 'muzzle', tail: 'stub' },
+    look: { fur: '#7a5434', dark: '#241a14', belly: '#8e6642', tail: 'taper', build: 'mastiff', brindle: '#3a2618', wrinkles: '#4a3220', eye: '#4a2a14', maskColor: '#1c1511' },
   },
   {
     id: 'raccoon', name: 'Raccoon', speed: 100, jump: 330, luck: 2, skills: { attack: 5, defense: 5, agility: 6, engineering: 8, stealth: 6, arcana: 5 },
