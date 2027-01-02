@@ -41,3 +41,15 @@ test('every tune has full bars and starts each bar on a note of its chord', () =
   assert.equal(midi('A4'), 69);
   assert.deepEqual(chordNotes('Am'), [9, 12, 16]);
 });
+
+test('every gun has a reload you can hear, in order and within its reload time', async () => {
+  const { SOUNDS, PICK, reloadPlan } = await import('../src/sfx.js');
+  const { GUNS } = await import('../src/loot.js');
+  for (const g of GUNS) for (const n of [1, g.mag, g.ext]) {
+    const plan = reloadPlan(g.id, g.reload * 0.8, n); // (the quickest animal)
+    plan.forEach(([t, name], i) => {
+      assert.ok(SOUNDS[PICK[name] || name], `${g.id}: ${name}`);
+      assert.ok(t <= g.reload * 0.8 && t >= (plan[i - 1]?.[0] ?? 0), `${g.id} at ${t}`);
+    });
+  }
+});

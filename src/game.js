@@ -22,10 +22,10 @@ import {
 import { drawText, drawCentered, textWidth } from './font.js';
 import { polish, silhouette } from './gfx/core.js';
 import { drawBack, drawFront, drawLight } from './gfx/side.js';
-import { drawBullet, eject, updateCases, drawCases } from './gfx/bullets.js';
+import { drawBullet, eject, updateCases, drawCases, backBlast, exhaust, updatePuffs, drawPuffs } from './gfx/bullets.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
-import { sfx, shot, toggleMute } from './sfx.js';
+import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
 import { music } from './music.js';
 import { HELP, callFriend, updateHelper } from './helpers.js';
 import { best, record, daily, dayName, today } from './records.js';
@@ -581,6 +581,7 @@ export class Game {
     this.popups = [];
     this.particles = [];
     this.cases = []; // spent brass
+    this.puffs = []; // rocket smoke
     this.grenades = [];
     this.clouds = []; // blast areas being shown, and mustard gas while it lingers
     this.keysHeld = new Set();
@@ -1180,7 +1181,7 @@ export class Game {
       this.burst(g.x, g.y, '#ffb030', 22, 160);
       this.burst(g.x, g.y, '#ff5a2e', 12, 100);
       this.shake = 0.3;
-      sfx('hurt');
+      sfx('boom');
       // the blast cracks player-placed dirt around it
       for (const [x, y] of tiles) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (this.solid(x + dx, y + dy)) this.damageBlock(x + dx, y + dy, 10);
       // and blows open secret-room bricks, dirt and clay it touches, and cracks concrete (Kris)
@@ -1879,12 +1880,12 @@ export class Game {
     p.shootCd -= dt;
     if (p.reload) {
       p.reload.t += dt;
+      while (p.reload.plan[0]?.[0] <= p.reload.t) sfx(p.reload.plan.shift()[1]);
       if (p.reload.t >= p.reload.time) {
         const want = magSize(run, run.gun) - state.mag, have = run.ammo[run.gun] || 0, n = Math.min(want, have);
         state.mag += n;
         run.ammo[run.gun] = have - n;
         p.reload = null;
-        sfx('reload');
         this.changed();
       }
       return;
@@ -1938,9 +1939,9 @@ export class Game {
     const p = this.player, run = this.run, g = this.gun;
     if (p.reload || run.guns[run.gun].mag >= magSize(run, run.gun)) return;
     if (!(run.ammo[run.gun] > 0)) return this.outOfAmmo();
-    p.reload = { t: 0, time: g.reload * this.animal.rate };
+    const time = g.reload * this.animal.rate, n = Math.min(magSize(run, run.gun) - run.guns[run.gun].mag, run.ammo[run.gun]);
+    p.reload = { t: 0, time, plan: reloadPlan(run.gun, time, n) };
     p.burst = 0;
-    sfx('select');
   }
 
   outOfAmmo() {
@@ -1997,7 +1998,10 @@ export class Game {
       p.fmjArmed = false;
       this.changed();
     }
-    if (w.splash) p.vx -= Math.cos(this.aim) * 60;
+    if (w.splash) {
+      p.vx -= Math.cos(this.aim) * 60;
+      backBlast(this.puffs, p.x + p.w / 2 - Math.cos(this.aim) * 9, p.y + (p.duck ? 2 : 6) - Math.sin(this.aim) * 9, this.aim);
+    }
     if (w.id === 'mg') p.vx -= Math.cos(this.aim) * 8;
     shot(w.id);
     this.ammoDirty = true;
@@ -2015,7 +2019,7 @@ export class Game {
     this.burst(x, y, '#ffb030', 22, 160);
     this.burst(x, y, '#ff5a2e', 12, 100);
     this.shake = 0.25;
-    sfx('boom');
+    sfx('blast');
     for (const [list, isGuard] of [[this.guards, true], [this.turrets, false]])
       for (const e of [...list]) if (Math.hypot(e.x + e.w / 2 - x, e.y + e.h / 2 - y) < r + 8) this.damage(e, dmg, isGuard, 0, air);
     // rockets blast dirt (not stone)
@@ -3389,7 +3393,7 @@ export class Game {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.t -= dt;
-      if (b.splash && Math.random() < 0.5) this.particles.push({ x: b.x - Math.sign(b.vx) * 4, y: b.y, vx: 0, vy: -10, t: 0.3, color: '#9a93a8' });
+      if (b.splash && (b.puff = (b.puff || 0) - dt) <= 0) { b.puff = 0.022; exhaust(this.puffs, b); }
       let dead = b.t <= 0;
       if (!dead) {
         const tx = Math.floor(b.x / TILE), ty = Math.floor(b.y / TILE), c = this.tile(tx, ty);
@@ -3464,7 +3468,8 @@ export class Game {
         this.collect(k.item, k.x + 4, k.y);
       }
     }
-    updateCases(this.cases, dt, (x, y, from) => this.solidAt(x, y) || (this.tile(Math.floor(x / TILE), Math.floor(y / TILE)) === T.PLAT && Math.floor(y / TILE) > Math.floor(from / TILE)));
+    updateCases(this.cases, dt, (x, y, from) => this.solidAt(x, y) || (this.tile(Math.floor(x / TILE), Math.floor(y / TILE)) === T.PLAT && Math.floor(y / TILE) > Math.floor(from / TILE)), caseSound);
+    updatePuffs(this.puffs, dt, (x, y) => this.solidAt(x, y));
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const q = this.particles[i];
       q.x += q.vx * dt;
@@ -4287,6 +4292,7 @@ export class Game {
       ctx.restore();
     }
     drawCases(ctx, this.cases);
+    drawPuffs(ctx, this.puffs);
     for (const q of this.particles) {
       ctx.fillStyle = q.color;
       ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
