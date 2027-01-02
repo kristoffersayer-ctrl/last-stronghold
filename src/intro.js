@@ -10,6 +10,7 @@ import { ANIMALS } from './animals.js';
 import { SPECIES, HUMANS } from './npcs.js';
 import { input } from './input.js';
 import { sfx } from './sfx.js';
+import { meow, readyCat } from './cat.js';
 
 // Kris's macaroni logo as 72 x 32 pixel art: run-length pairs of
 // (colour 0-3, count as a letter a=1 .. z=26). 0 is the background.
@@ -58,6 +59,7 @@ const beatLen = (b) => b.dur || typeTime(b) + (b.hold || 2.2);
 export class Intro {
   constructor(game) {
     this.g = game;
+    readyCat();
     this.i = 0;
     this.t = 0;
     this.logoImg = drawLogo();
@@ -84,13 +86,13 @@ export class Intro {
     const b = this.beat;
     this.t += dt;
     this.scroll = (this.scroll || 0) + dt;
-    if (input.hit('back')) return true; // Esc: skip it all
+    if (input.hit('back')) { meow(); return true; } // Esc: skip it all
     // hold Space to skip straight to the menu (a tap still moves on a line)
     this.hold = input.down('dodge') ? (this.hold || 0) + dt : 0;
-    if (this.hold >= HOLD_SKIP) return true;
+    if (this.hold >= HOLD_SKIP) { meow(); return true; }
     if (input.confirm()) {
       if (b.text && this.t < typeTime(b)) this.t = typeTime(b); // finish the line
-      else return this.next();
+      else { meow(); return this.next(); } // (Kris: the cat answers every skip)
     } else if (this.t > beatLen(b)) return this.next();
     return false;
   }

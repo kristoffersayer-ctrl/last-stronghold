@@ -23,6 +23,7 @@ import { makeRng } from './rng.js';
 import { drawText, drawCentered, textWidth } from './font.js';
 import { input } from './input.js';
 import { sfx, shot, hush } from './sfx.js';
+import { meow } from './cat.js';
 import { Hub } from './coophub.js';
 
 export const MAX_PLAYERS = 4;
@@ -1133,20 +1134,21 @@ export class Coop {
       if (input.hit('back')) this.leave();
     } else if (this.screen === 'pick') {
       const d = (input.navRight() ? 1 : 0) - (input.navLeft() ? 1 : 0);
-      if (d) { g.sel = (g.sel + d + ANIMALS.length) % ANIMALS.length; sfx('select'); g.changed(); }
+      if (d) { g.sel = (g.sel + d + ANIMALS.length) % ANIMALS.length; sfx('select'); meow(); g.changed(); }
       if (input.hit('back')) return this.leave();
-      if (input.confirm()) this.goIn();
+      if (input.confirm()) { meow(); this.goIn(); }
     } else {
       const d = (input.navRight() ? 1 : 0) - (input.navLeft() ? 1 : 0);
       if (d) {
         g.sel = (g.sel + d + ANIMALS.length) % ANIMALS.length;
         sfx('select');
+        meow();
         this.host ? this.share() : this.shareMe();
         g.changed();
       }
       if (input.hit('back')) return this.leave();
       if (this.host && input.hit('dig')) navigator.clipboard?.writeText(this.link).then(() => { this.note = 'Link copied. Paste it to your friends.'; }, () => { this.note = this.link; });
-      if (this.host && input.go()) { this.note = ''; this.goTown(1, [], 'start'); }
+      if (this.host && input.go()) { meow(); this.note = ''; this.goTown(1, [], 'start'); }
     }
   }
 

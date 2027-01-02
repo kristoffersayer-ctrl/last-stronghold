@@ -29,7 +29,7 @@ import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
 import { music } from './music.js';
 import { Credits } from './credits.js';
 import { Coop } from './coop.js';
-import { updateCat } from './cat.js';
+import { meow, updateCat } from './cat.js';
 import { Drops } from './drops.js';
 import { HELP, callFriend, updateHelper } from './helpers.js';
 import { best, record, daily, dayName, today } from './records.js';
@@ -925,14 +925,14 @@ export class Game {
         this.updateDev();
         break;
       case 'select':
-        if (input.navLeft()) { this.sel = (this.sel + ANIMALS.length - 1) % ANIMALS.length; sfx('select'); this.changed(); }
-        if (input.navRight()) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); this.changed(); }
-        if (input.confirm()) { sfx('door'); this.newRun(this.sel); }
+        if (input.navLeft()) { this.sel = (this.sel + ANIMALS.length - 1) % ANIMALS.length; sfx('select'); meow(); this.changed(); }
+        if (input.navRight()) { this.sel = (this.sel + 1) % ANIMALS.length; sfx('select'); meow(); this.changed(); }
+        if (input.confirm()) { sfx('door'); meow(); this.newRun(this.sel); }
         if (input.hit('back')) this.state = 'title';
-        if (input.hit('up')) { this.startDaily(); break; } // W: today's dungeon
+        if (input.hit('up')) { meow(); this.startDaily(); break; } // W: today's dungeon
         // double-tap S: drop into a small practice level with this animal
         if (input.hit('down')) {
-          if (this.t - (this.selTapAt ?? -1) < 0.35) { this.selTapAt = -1; this.startPractice(); }
+          if (this.t - (this.selTapAt ?? -1) < 0.35) { this.selTapAt = -1; meow(); this.startPractice(); }
           else this.selTapAt = this.t;
         }
         break;
