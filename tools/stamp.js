@@ -2,7 +2,7 @@
 // Writes an import map into index.html that points every module at
 // "<file>?v=<content hash>", so browsers fetch a module again only when it
 // actually changed (no hard refresh needed after an update).
-import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, relative } from 'node:path';
 
@@ -31,3 +31,8 @@ if (re.test(html)) html = html.replace(re, block);
 else html = html.replace('<script type="module">import "./src/main.js";</script>', `${block}\n<script type="module">import "./src/main.js";</script>`);
 writeFileSync(htmlPath, html);
 console.log(`stamped ${files.length} modules`);
+
+// The Claude artifact page can load scripts but not fetch sound files, so it
+// gets the song as a script too (not committed; src/music.js tries it second).
+const song = join(root, 'audio/village.mp3');
+if (existsSync(song)) writeFileSync(join(root, 'audio/village.js'), `// village.mp3 as text\nexport default "${readFileSync(song, 'base64')}";\n`);
