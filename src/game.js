@@ -3694,8 +3694,9 @@ export class Game {
     this.addXp('engineering', CHEST_ENG_XP);
     if (c.special) this.run.score++;
     if (c.special === 'golden') {
-      // golden chest: one random Item for the rest of the run
-      this.spawnPickup({ kind: 'item', id: rollItem(this.run.items) }, c.x + 7, c.y);
+      // golden chest: one random Item for the rest of the run (in co-op everyone gets it at once)
+      if (this.coop) this.coop.foundItem();
+      else this.spawnPickup({ kind: 'item', id: rollItem(this.run.items) }, c.x + 7, c.y);
       this.burst(c.x + 7, c.y + 4, '#ffd23f', 18, 120);
       sfx('rare');
       this.changed();

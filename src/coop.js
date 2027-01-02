@@ -14,12 +14,14 @@ import { NODES, difficulty, PHASE_COUNT, nodeTitle } from './worldmap.js';
 import { phaseName } from './theme.js';
 import { SLOTS, SET_IDS } from './armor.js';
 import { UTILITY } from './utility.js';
+import { ITEM, rollItem } from './items.js';
+import { makeRng } from './rng.js';
 import { drawText, drawCentered } from './font.js';
 import { input } from './input.js';
 import { sfx, shot, hush } from './sfx.js';
 
 export const MAX_PLAYERS = 4;
-export const PROTO = 1; // raise it when messages change, so old copies are told to refresh
+export const PROTO = 2; // raise it when messages change, so old copies are told to refresh
 export const COLORS = ['#ffd23f', '#ff5fae', '#ff8430', '#a066ff'];
 export const DOWN_TIME = 20; // seconds a teammate has to help you up
 export const HELP_TIME = 1.5; // seconds of holding E
@@ -50,6 +52,7 @@ export class Coop {
     this.mates = new Map(); // player number -> their animal as we last heard
     this.tiles = new Map(); // host: every change to the maze, for late guests
     this.got = {};
+    this.items = []; // the golden-chest Items this party has found
   }
 
   get typing() { return this.screen === 'join' && !this.net; }
@@ -166,7 +169,7 @@ export class Coop {
     if (this.host) {
       if (m.t === 'hello') return this.hello(id, m);
       const from = this.seats.get(id);
-      if (from === undefined || !['st', 'me', 'tile', 'shot', 'nade', 'hit', 'alert', 'hack', 'key', 'gate', 'door', 'find', 'help'].includes(m.t)) return;
+      if (from === undefined || !['st', 'me', 'tile', 'shot', 'nade', 'hit', 'alert', 'hack', 'key', 'gate', 'door', 'find', 'item', 'help'].includes(m.t)) return;
       m.f = from;
       if (m.t !== 'hit' && m.t !== 'alert') this.net.all(m, m.t === 'st', id); // pass it on to the others
     } else if (['welcome', 'lobby', 'begin', 'sync', 'no', 'bye', 'clear', 'over'].includes(m.t)) return this.fromHost(m);
@@ -193,7 +196,7 @@ export class Coop {
       // the game is on: give them the level as it is now
       const g = this.g, k = g.keys.filter((q) => q.taken).map((q) => q.id);
       this.net.send(id, this.beginMsg());
-      this.net.send(id, { t: 'sync', L: this.L, tiles: [...this.tiles], keys: k, gates: [...g.openedGates], door: !!g.door && !g.door.locked, left: [...g.guards, ...g.turrets].map((e) => e.nid), hacked: g.hacked.map((e) => e.nid), map: g.hasMap, compass: g.hasCompass });
+      this.net.send(id, { t: 'sync', L: this.L, tiles: [...this.tiles], keys: k, gates: [...g.openedGates], door: !!g.door && !g.door.locked, left: [...g.guards, ...g.turrets].map((e) => e.nid), hacked: g.hacked.map((e) => e.nid), map: g.hasMap, compass: g.hasCompass, items: this.items, gold: !!this.chest('golden')?.open });
       this.shareMe();
       for (const q of this.mates.values()) if (q.i !== i) this.net.send(id, { t: 'me', f: q.i, a: q.animal, worn: q.worn });
     }
@@ -242,8 +245,19 @@ export class Coop {
       g.guards = g.guards.filter((e) => left.has(e.nid));
       for (const n of m.hacked || []) this.hacked(n);
       g.turrets = g.turrets.filter((e) => left.has(e.nid));
-      if (m.map) g.hasMap = true;
-      if (m.compass) g.hasCompass = true;
+      if (m.map) this.find('map');
+      if (m.compass) this.find('compass');
+      if (m.gold && this.chest('golden')) this.chest('golden').open = true;
+      // the Items the others found before you came (the ones that work once are used up)
+      const had = (Array.isArray(m.items) ? m.items : []).filter((id) => Object.hasOwn(ITEM, id)).slice(0, 60);
+      if (had.length) {
+        this.items.push(...had);
+        g.run.items.push(...had.filter((id) => ITEM[id].mods));
+        g.refreshSkills();
+        g.player.hp = g.maxHp;
+        g.log(`Your friends share the Items they found: ${had.map((id) => ITEM[id].name).join(', ')}.`, '#ffd23f');
+        g.changed();
+      }
     }
   }
 
@@ -277,7 +291,7 @@ export class Coop {
     this.lobby = false;
     this.tiles.clear();
     Object.assign(this, { near: null, helpT: 0, doorT: 0, sent: new WeakSet() });
-    if (!g.run?.coop) { g.newRun(g.sel, true); g.run.coop = true; }
+    if (!g.run?.coop) { g.newRun(g.sel, true); g.run.coop = true; this.items = []; }
     const run = g.run;
     if (run.phase !== phase) run.companions = [];
     Object.assign(run, { seed: m.seed >>> 0, phase, inLevel: id, lives: Math.max(1, run.lives) });
@@ -386,11 +400,17 @@ export class Coop {
     if (m.t === 'gate') { g.keysHeld.add(m.id); g.openedGates.add(m.id); g.log(`${this.nameOf(q)} opened a gate.`, q.color); sfx('open'); return; }
     if (m.t === 'door') { if (g.door) { g.door.locked = false; g.openedGates.add(g.lvl.exitKey?.id); g.log(`${this.nameOf(q)} unlocked the exit door!`, q.color); sfx('rare'); } return; }
     if (m.t === 'find') {
-      if (m.what === 'map') g.hasMap = true; else g.hasCompass = true;
-      if (g.ui) g.ui.mapDirty = true;
+      this.find(m.what === 'map' ? 'map' : 'compass');
       g.log(`${this.nameOf(q)} found the ${m.what === 'map' ? 'level map' : 'compass'}. You all get it.`, q.color);
       sfx('rare');
       return;
+    }
+    if (m.t === 'item') {
+      const c = this.chest('golden');
+      if (!Object.hasOwn(ITEM, m.id) || !c || c.open) return; // (open: you both got to it at once, so you have it)
+      c.open = true;
+      g.log(`${this.nameOf(q)} opened the golden chest. You all get the Item.`, q.color);
+      return this.gain(m.id);
     }
     if (m.t === 'help' && m.who === this.me && g.player.down) {
       const p = g.player;
@@ -577,6 +597,33 @@ export class Coop {
       if (g.items.thorns && me.inv <= 0) g.damage(e, g.items.thorns, true, 0);
       g.hurt(e.lunge > 0 ? e.d.dmg : e.d.role === 'heavy' && !e.d.rush ? 1 : 0.5);
     }
+  }
+
+  // ------------------------------------------------------------ shared finds
+
+  chest(kind) { return this.g.chests.find((c) => c.special === kind); }
+
+  // The level map or the compass: everyone has it, and its chest is done with.
+  find(kind) {
+    const g = this.g, c = this.chest(kind);
+    g[kind === 'map' ? 'hasMap' : 'hasCompass'] = true;
+    if (c) c.open = true;
+    if (g.ui) g.ui.mapDirty = true;
+  }
+
+  // You opened the golden chest: the same Item for all of you. It is rolled from the
+  // seed, so two players who open it in the same moment still find the same one.
+  foundItem() {
+    const id = rollItem(this.items, makeRng(this.g.run.seed + this.L * 7919).next);
+    this.emit('item', { id });
+    this.gain(id);
+  }
+
+  gain(id) {
+    const g = this.g, p = g.player;
+    this.items.push(id);
+    g.takeItem(id, p.x + 5, p.y);
+    if (p.down) p.hp = 0; // an Item's hearts don't get you up
   }
 
   // ------------------------------------------------------------ going down
