@@ -12,7 +12,7 @@ const ACTIONS = {
   aimUp: ['ArrowUp', 'Shoot up'], aimLeft: ['ArrowLeft', 'Shoot left'], aimRight: ['ArrowRight', 'Shoot right'], aimDown: ['ArrowDown', 'Shoot down'],
   talk: ['KeyE', 'Use, talk, throw'], dig: ['KeyC', 'Dig'], reload: ['KeyR', 'Reload'], mode: ['KeyV', 'Semi or burst'], fmj: ['KeyX', 'Load FMJ round'], hook: ['MouseMiddle', 'Hookshot'], rplace: ['MouseRight', 'Place dirt by the pointer'],
   throw: ['KeyG', 'Throw grenade'], utilNext: ['KeyT', 'Switch grenade'], place: ['KeyB', 'Place dirt ahead'], far: ['KeyF', 'Place far (hold, then place)'],
-  help: ['KeyH', 'Call a freed prisoner'], brew: ['KeyZ', 'Brew'],
+  help: ['KeyH', 'Call a freed prisoner'], brew: ['KeyZ', 'Brew (at a cauldron)'],
   gun1: ['Digit1', 'Brew slot 1'], gun2: ['Digit2', 'Brew slot 2'], gun3: ['Digit3', 'Brew slot 3'], gun4: ['Digit4', 'Brew slot 4'],
   gun5: ['Digit5', 'Sidearm'], gun6: ['Digit6', 'SMG'], gun7: ['Digit7', 'Assault'], gun8: ['Digit8', 'Heavy'],
   mapview: ['KeyM', 'Map'], pause: ['KeyP', 'Pause'], mute: ['KeyN', 'Mute'],

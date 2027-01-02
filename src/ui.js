@@ -206,7 +206,6 @@ export class UI {
     if (act === 'equip' && g.run) g.gunSlotClick(+i);
     if (act === 'arc') g.useArcana(+i);
     if (act === 'skill') this.skillSel = i;
-    if (act === 'brew' && !g.dialog && g.run) g.brewMenu();
     if (act === 'wear') g.wearSpare(+i);
     if (act === 'wearset') g.equipSet(i);
     if (act === 'util' && g.run?.utility?.[i] > 0) { g.run.util = i; g.changed(); }
@@ -406,7 +405,7 @@ export class UI {
       ...(run.spareArmor || []).map((a, k) => ({ img: this.armorUrls[a.set + a.slot], act: 'wear', i: k, c: SETS[a.set].color, t: pieceName(a.set, a.slot), d: `Spare ${SETS[a.set].name} armour. Click to wear it.` })),
       ...INGREDIENTS.filter((ig) => run.ingr?.[ig.id]).map((ig) => {
         const uses = RECIPES.filter((r) => r.needs[ig.id]).map((r) => r.name);
-        return { img: this.ingrUrls[ig.id], n: run.ingr[ig.id], t: ig.name, d: `Arcana ingredient${ig.rare ? ' (rare)' : ''}.${uses.length ? ` Used in: ${uses.join(', ')}.` : ''} Brew with {brew}, or at the cauldron in camp.` };
+        return { img: this.ingrUrls[ig.id], n: run.ingr[ig.id], t: ig.name, d: `Arcana ingredient${ig.rare ? ' (rare)' : ''}.${uses.length ? ` Used in: ${uses.join(', ')}.` : ''} Brew at a cauldron: in camp, or by the exit of each Gate dungeon.` };
       }),
       ...(run.items || []).map((id) => ITEM[id]).filter(Boolean).map((it) => ({ img: this.itemUrls[it.id], c: it.color, t: it.name, d: `${it.text}. Golden chest item: lasts the whole run.` })),
     ];
@@ -419,7 +418,7 @@ export class UI {
     }).join('');
     return `<p class="kh">Guns <span>{guns} · scroll to switch · drag to drop</span></p><div class="inv-bar guns">${guns}</div>
       <p class="inv-now"><b style="color:${cur.color}">${esc(cur.name)}</b><span>${cst.mag}/${magSize(run, cur.id)} · ${run.infinite?.[cur.id] ? '∞' : `${run.ammo[cur.id] || 0} left`}</span></p>
-      <p class="kh">Brews <span>{brews} to use <button data-act="brew" title="Brew potions and food ({brew})">Brew ({brew})</button></span></p><div class="inv-bar">${arc}</div>
+      <p class="kh">Brews <span>{brews} to use (brew them at a cauldron)</span></p><div class="inv-bar">${arc}</div>
       <p class="kh">Inventory <span>${n} thing${n === 1 ? '' : 's'}</span></p><div class="inv-grid kbox">${grid}</div>
       <div class="inv-info kbox">${this.packInfo()}</div>${run.dev ? this.devGivePicker() : ''}`;
   }
@@ -582,7 +581,7 @@ export class UI {
 
   settings() {
     const keys = [
-      ['Move · Jump', '{left} {right} · {jump}'], ['Aim and shoot', 'Mouse or {aim}'], ['Use potion · switch gun', '{brews} · {guns} or wheel'], ['Brew', '{brew}'], ['Reload · Semi/burst', '{reload} · {mode}'],
+      ['Move · Jump', '{left} {right} · {jump}'], ['Aim and shoot', 'Mouse or {aim}'], ['Use potion · switch gun', '{brews} · {guns} or wheel'], ['Reload · Semi/burst', '{reload} · {mode}'],
       ['Climb ladder', '{climb} · {down} ({left} · {right} shuffle off)'], ['Duck · Roll', '{down} · {dodge}'], ['Drop through ledge', 'Double-tap {down}, hold'], ['Place dirt', '{rplace} (hold {far}: far)'], ['Load FMJ round', '{fmj}'], ['Hookshot', '{hook}'], ['Throw · switch grenade', '{talk} · {utilNext}'], ['Dig', '{dig}, or double-tap + hold {left}/{right}/{up}/{down}'], ['Talk to a hostage · hack a turret', '{talk}'], ['Call a freed prisoner', '{help}'], ['Map · Pause · Mute', '{mapview} · {pause} · {mute}'],
     ];
     if (this.optView === 'times') {
