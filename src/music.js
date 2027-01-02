@@ -1,7 +1,8 @@
 // Background music, written as notes and played by the browser's synth. The
-// one recorded song (Kris's, for the open worlds) is at the bottom. Each tune is a list of sections; a section has one chord per
-// bar and a melody. Melody bars hold one token per eighth note: a note name
-// starts it, '-' holds the last one, '.' is silence.
+// one recorded song (for the open worlds, by Pale Child) is at the bottom.
+// Each tune is a list of sections; a section has one chord per bar and a
+// melody. Melody bars hold one token per eighth note: a note name starts it,
+// '-' holds the last one, '.' is silence.
 import { audio, isMuted } from './sfx.js';
 
 const SEMI = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11 };

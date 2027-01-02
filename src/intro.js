@@ -18,6 +18,7 @@ const LOGO_RLE = '0h1b3g1a2b0z0i1a3e1b0n1a3k1a2c1a0z0f1b3h1b0j1a3l2e1a0z0e1b3k1a
 const LOGO_COLORS = [null, '#ffc90e', '#c6a839', '#fff200'];
 const LOGO_BG = '#300a24';
 
+export const logo = drawLogo;
 function drawLogo() {
   const [c, x] = makeCanvas(LOGO_W, LOGO_H);
   let i = 0;
