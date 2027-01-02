@@ -11,6 +11,7 @@ import { TILE, CW, CH } from './levelgen.js';
 import { W as VIEW_W, HPX } from './game.js';
 import { toggleMute, isMuted, sfx, volume, setVolume } from './sfx.js';
 import { meow } from './cat.js';
+import { hue } from './rainbow.js';
 import { toggleMusic, musicOn } from './music.js';
 import { SCHEMES, labels, split, schemeId, setScheme, bind, keyName, keyText, usable } from './keys.js';
 import { grabKey, input } from './input.js';
@@ -663,15 +664,27 @@ export class UI {
         c.fillRect(ox + rx * s, oy + ry * s, rx + 1 < cols && same(i + 1) ? s : box, ry + 1 < rows && same(i + cols) ? s : box);
       }
     for (const [route, rgb, off] of g.routes()) {
-      // the planned route, same colours as on the big screen
+      // the planned route, same colours as on the big screen (yours: once through the rainbow)
       const at = (cell) => [ox + (cell % cols) * s + box / 2 + off, oy + Math.floor(cell / cols) * s + box / 2 + off];
-      for (const [w, col] of [[Math.max(2, s / 5), 'rgba(10,6,16,0.25)'], [1, `rgba(${rgb || '255,236,140'},${rgb ? 0.8 : 0.5})`]]) {
+      for (const [w, col] of [[Math.max(2, s / 5), 'rgba(10,6,16,0.25)'], ...(rgb ? [[1, `rgba(${rgb},0.8)`]] : [])]) {
         c.lineWidth = w;
         c.strokeStyle = col;
         c.lineJoin = 'round';
         c.beginPath();
         route.forEach((cell, j) => { const [x, y] = at(cell); j ? c.lineTo(x, y) : c.moveTo(x, y); });
         c.stroke();
+      }
+      if (!rgb) {
+        c.lineWidth = 1;
+        for (let j = 0; j + 1 < route.length; j++) {
+          const [x0, y0] = at(route[j]), [x1, y1] = at(route[j + 1]), G = c.createLinearGradient(x0, y0, x1, y1);
+          for (const u of [0, 0.5, 1]) G.addColorStop(u, `rgba(${hue((j + u) / 6)},0.9)`);
+          c.strokeStyle = G;
+          c.beginPath();
+          c.moveTo(x0, y0);
+          c.lineTo(x1, y1);
+          c.stroke();
+        }
       }
       c.lineWidth = 1;
     }

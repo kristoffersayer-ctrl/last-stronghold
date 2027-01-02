@@ -26,6 +26,7 @@ import { drawBullet, eject, updateCases, drawCases, backBlast, exhaust, updatePu
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
 import { split } from './keys.js';
+import { drawRainbow, trail } from './rainbow.js';
 import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
 import { music } from './music.js';
 import { Credits } from './credits.js';
@@ -4166,14 +4167,14 @@ export class Game {
     if (this.ui) this.ui.mapDirty = true;
   }
 
-  // Every route to show: [rooms, colour, how far beside the others]. In co-op
-  // your friends' routes show too, each in its player's colour.
+  // Every route to show: [rooms, colour, how far beside the others]. Yours is a
+  // rainbow (no colour); in co-op your friends' routes show in their player's colour.
   routes() {
     return (this.coop ? this.coop.routes() : [[this.route, null, 0]]).filter(([r]) => r?.length);
   }
 
-  // The route as a faint see-through line: a soft dark band under a thin pale
-  // gold core, so it reads on bright sky and dark stone without standing out. Call inside the
+  // Your route is a thin rainbow line (src/rainbow.js), a friend's a thin line in
+  // their colour; both over a soft dark band, so it reads on bright sky and dark stone without standing out. Call inside the
   // world transform.
   drawRoute(r, rgb, off) {
     const ctx = this.ctx, cols = this.lvl.cols;
@@ -4181,7 +4182,12 @@ export class Game {
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    for (const [w, col] of [[3, 'rgba(10,6,16,0.18)'], [1, `rgba(${rgb || '255,236,140'},${rgb ? 0.85 : 0.35})`]]) {
+    if (!rgb) {
+      const key = `${cols}:${off}:${r}`;
+      if (this.trailKey !== key) { this.trailKey = key; this.trail = trail(r.map(pt)); }
+      ctx.lineCap = 'butt';
+      drawRainbow(ctx, this.trail, this.t, { l: this.camX, t: this.camY, r: this.camX + W, b: this.camY + HPX });
+    } else for (const [w, col] of [[3, 'rgba(10,6,16,0.18)'], [1, `rgba(${rgb},0.85)`]]) {
       ctx.lineWidth = w;
       ctx.strokeStyle = col;
       ctx.beginPath();
@@ -4190,9 +4196,10 @@ export class Game {
     }
     r.forEach((c, i) => {
       const [x, y] = pt(c);
+      if (!rgb && i && i < r.length - 1) return; // the rainbow only marks its two ends
       ctx.fillStyle = 'rgba(10,6,16,0.2)';
       ctx.fillRect(x - 2, y - 2, 4, 4);
-      ctx.fillStyle = i === 0 ? 'rgba(156,240,160,0.45)' : i === r.length - 1 ? 'rgba(255,64,87,0.45)' : `rgba(${rgb || '255,236,140'},${rgb ? 0.85 : 0.4})`;
+      ctx.fillStyle = i === 0 ? 'rgba(156,240,160,0.45)' : i === r.length - 1 ? 'rgba(255,64,87,0.45)' : `rgba(${rgb},0.85)`;
       ctx.fillRect(x - 1, y - 1, 2, 2);
     });
     ctx.restore();
