@@ -1,11 +1,11 @@
-// Babylon the cat (Kris): a real meow now and then, every 5 to 20 minutes of
+// Babylon the cat (Kris): a real meow now and then, every 2 to 10 minutes of
 // play. One small recording holds them all; each play picks another one.
 // It follows the Game sounds volume and the sound switch.
 import { audio, isMuted } from './sfx.js';
 import { loadSong } from './music.js';
 
 const MEOWS = [[0, 1.1], [1.35, 1.35], [2.95, 1.05], [4.25, 0.75], [5.25, 1.3]]; // where each starts and how long it lasts, in seconds
-const GAP = [5 * 60, 20 * 60];
+const GAP = [2 * 60, 10 * 60];
 const wait = () => GAP[0] + Math.random() * (GAP[1] - GAP[0]);
 export const cat = { left: wait(), last: -1, heard: 0 };
 let file = null, failed = false;
