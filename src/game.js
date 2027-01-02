@@ -4406,6 +4406,7 @@ export class Game {
     // bullets go on top of the darkness: no glow, but always easy to see
     ctx.save();
     ctx.translate(-camX + sx, -camY);
+    if (!this.mapView) this.coop?.drawStreams(ctx, W, HPX); // the light between teammates, under the bullets
     this.drawRounds(ctx);
     ctx.restore();
     if (this.route?.length) {

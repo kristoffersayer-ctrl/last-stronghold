@@ -20,10 +20,11 @@ import { sfx, shot, hush } from './sfx.js';
 
 export const MAX_PLAYERS = 4;
 export const PROTO = 1; // raise it when messages change, so old copies are told to refresh
-export const COLORS = ['#ffd23f', '#7fd8ff', '#9cf0a0', '#ff9ad0'];
+export const COLORS = ['#ffd23f', '#ff5fae', '#ff8430', '#a066ff'];
 export const DOWN_TIME = 20; // seconds a teammate has to help you up
 export const HELP_TIME = 1.5; // seconds of holding E
 export const TOUGHER = 0.5; // extra human health per extra player
+export const STREAM = 0.85; // how strong the light between teammates is (1 = no longer faint)
 export const DOOR_WAIT = 30; // seconds the exit waits for stragglers once someone stands in it
 // The dungeons, in order. (Open worlds, puzzles and bosses come later.)
 const ROUTE = Array.from({ length: PHASE_COUNT }, (_, i) => ['d1', 'd2', 'd3'].map((id) => [i + 1, id])).flat();
@@ -642,6 +643,49 @@ export class Coop {
 
   // ------------------------------------------------------------ on screen
 
+  // A faint stream of light from you to each teammate, with specks drifting toward them (world space).
+  // Off the screen it runs to the arrow that drawHud puts at the edge.
+  drawStreams(ctx, W, H) {
+    const g = this.g, p = g.player, t = g.t, x0 = p.x + 5, y0 = p.y + 9, a = 7, gap = 11;
+    const L = g.camX + 9, R = g.camX + W - 9, T = g.camY + 36, B = g.camY + H - 9;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (const q of this.mates.values()) {
+      const dx = q.x + 5 - x0, dy = q.y + 9 - y0, D = Math.hypot(dx, dy);
+      if (D <= 16) continue;
+      const ux = dx / D, uy = dy / D, edge = Math.min(ux > 0 ? (R - x0) / ux : ux < 0 ? (x0 - L) / -ux : 1e9, uy > 0 ? (B - y0) / uy : uy < 0 ? (y0 - T) / -uy : 1e9);
+      const b = Math.min(D - 7, edge);
+      if (b - a < 6) continue;
+      // it thins out when you stand together, and bright phases need a little more of it
+      const show = STREAM * Math.min(1, (D - 16) / 14) * (g.run.phase < 3 ? 1.25 : 1), f = Math.min(16, (b - a) / 5), ph = q.i * 2.1;
+      const soft = (s) => Math.max(0, Math.min(1, (s - a) / f, (b - s) / f));
+      const rgb = [1, 3, 5].map((i) => parseInt(q.color.slice(i, i + 2), 16));
+      ctx.beginPath();
+      for (let s = a; s <= b; s += 2) {
+        const w = Math.sin(s / 22 - t * 1.2 + ph) * 2 * Math.min(1, (s - a) / 30, (b - s) / 30);
+        ctx.lineTo(x0 + ux * s - uy * w, y0 + uy * s + ux * w);
+      }
+      const n = Math.max(8, Math.min(40, Math.round((b - a) / 8)));
+      for (const [width, alpha] of [[5, 0.16], [2, 0.22]]) {
+        const G = ctx.createLinearGradient(x0 + ux * a, y0 + uy * a, x0 + ux * b, y0 + uy * b);
+        for (let i = 0; i <= n; i++) {
+          const s = a + ((b - a) * i) / n;
+          G.addColorStop(i / n, `rgba(${rgb},${(alpha * show * soft(s) * (0.8 + 0.2 * Math.sin(s / 13 - t * 2.6 + ph))).toFixed(3)})`);
+        }
+        ctx.strokeStyle = G;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+      let id = -Math.floor((t * 16) / gap);
+      for (let s = a + ((t * 16) % gap); s < b; s += gap, id++) {
+        const r = Math.abs(Math.sin(id * 12.9898 + ph) * 43758.5) % 1, w = (r - 0.5) * 7 + Math.sin(t * 1.3 + id) * 1.2, d = r > 0.75 ? 2 : 1;
+        ctx.fillStyle = `rgba(${rgb.map((v) => Math.round(v + (255 - v) * r * 0.35))},${(0.75 * show * soft(s)).toFixed(3)})`;
+        ctx.fillRect(Math.round(x0 + ux * s - uy * w), Math.round(y0 + uy * s + ux * w), d, d);
+      }
+    }
+    ctx.restore();
+  }
+
   // Above teammates' heads (world space).
   drawLabels(ctx) {
     const g = this.g, p = g.player;
@@ -670,9 +714,15 @@ export class Coop {
       // off the screen: a small arrow at the edge
       const sx = q.x + 5 - g.camX, sy = q.y + 9 - g.camY;
       if (g.mapView || (sx > 0 && sx < W && sy > 26 && sy < H)) continue;
-      const a = Math.atan2(sy - H / 2, sx - W / 2), k = Math.min((W / 2 - 8) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - 36) / Math.abs(Math.sin(a) || 1e-6));
-      const ex = W / 2 + Math.cos(a) * k, ey = H / 2 + Math.sin(a) * k;
-      for (let i = 0; i < 5; i++) for (let j = -i; j <= i; j++) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(ex - Math.cos(a) * i - Math.sin(a) * j * 0.7), Math.round(ey - Math.sin(a) * i + Math.cos(a) * j * 0.7), 1, 1); }
+      // where the line from you to them leaves the screen, and how many tiles away they are
+      const ox = p.x + 5 - g.camX, oy = p.y + 9 - g.camY, a = Math.atan2(sy - oy, sx - ox), c = Math.cos(a), n = Math.sin(a);
+      const k = Math.min(c > 0 ? (W - 7 - ox) / c : c < 0 ? (ox - 7) / -c : 1e9, n > 0 ? (H - 7 - oy) / n : n < 0 ? (oy - 34) / -n : 1e9);
+      const ex = ox + c * k, ey = oy + n * k, label = `P${q.i + 1} ${Math.round(Math.hypot(sx - ox, sy - oy) / TILE)}`;
+      for (const [grow, col] of [[1, '#1a1220'], [0, q.color]]) for (let i = 0; i < 5; i++) for (let j = -i; j <= i; j++) { ctx.fillStyle = col; ctx.fillRect(Math.round(ex - c * i - n * j * 0.7) - grow, Math.round(ey - n * i + c * j * 0.7) - grow, 1 + grow * 2, 1 + grow * 2); }
+      // the label goes beside the line, on the side with room
+      const beside = [1, -1].map((d) => [ex - c * 4 - n * d * 15, ey - n * 4 + c * d * 10 - 3]), room = ([x, y]) => Math.min(x - 16, W - 16 - x, y - 30, H - 10 - y);
+      const [lx, ly] = room(beside[0]) >= room(beside[1]) ? beside[0] : beside[1];
+      drawCentered(ctx, label, Math.round(Math.max(16, Math.min(W - 16, lx))), Math.round(Math.max(30, Math.min(H - 10, ly))), q.color);
     }
     if (p.down && !g.paused && !g.mapView) {
       const d = p.down, lv = g.run.lives;
