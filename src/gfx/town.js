@@ -78,7 +78,7 @@ function bake(S, cx, cy, L) {
         if (ph === 1 || ph === 3) {
           const q = cells(wx, wy, 5, 5, 11);
           col = top ? C.wt : C.wf;
-          v = (q.lit === -1 ? -0.35 : q.lit) * (L > 1 ? 0.26 : 0.17) + (q.id - 0.5) * 0.24 + n * 0.3 + (top ? 0.03 : 0.1 - (fy / 16) * 0.4);
+          v = (q.lit === -1 ? -0.35 : q.lit) * (0.26) + (q.id - 0.5) * 0.24 + n * 0.3 + (top ? 0.03 : 0.1 - (fy / 16) * 0.4);
           if (top && q.id > 0.72) { to = C.wd; tk = 0.6; }
         } else if (ph === 2) {
           if (top) { // roof tiles in soft, uneven rows
@@ -99,8 +99,8 @@ function bake(S, cx, cy, L) {
         col = C.w1; v = n * 0.16;
         let sh = 0;
         for (const r of [2, 5, 8]) if (T(i - r, j) !== WATER || T(i + r, j) !== WATER || T(i, j - r) !== WATER || T(i, j + r) !== WATER) sh++;
-        to = C.w2; tk = L > 1 ? sh * 0.2 : sh === 3 ? 0.45 : 0;
-        if (T(i, j - 4) !== WATER) v -= L > 1 ? 0.3 : 0.18; // the bank's shadow
+        to = C.w2; tk = sh * 0.2;
+        if (T(i, j - 4) !== WATER) v -= 0.3; // the bank's shadow
         if (sh < 1) v -= 0.1;
       } else {
         const soft = k === PATH || k === PLAZA;
@@ -117,7 +117,7 @@ function bake(S, cx, cy, L) {
         } else if (ph === 2 || (ph === 3 && k === PLAZA)) { // rounded cobbles, low contrast
           const q = soft ? cells(wx, wy, 11, 8, 41) : cells(wx, wy, 9, 7, 42);
           col = k === PATH ? C.p1 : soft ? C.f1 : C.g1; v = (q.id - 0.5) * 0.17 + q.lit * (q.lit === -1 ? 0.17 : 0.13) + n * 0.2;
-          if (L > 1 && q.e < 0.24 && n > 0.07) { to = C.wd; if (ph === 2) to = weed; tk = Math.min(0.34, n * 2); } // weeds between the cobbles
+          if (q.e < 0.24 && n > 0.07) { to = C.wd; if (ph === 2) to = weed; tk = Math.min(0.34, n * 2); } // weeds between the cobbles
         } else if (soft || ph === 4) { // flagstones
           const q = ashlar(wx, wy, ph === 4 ? 26 : 20, ph === 4 ? 18 : 13, 51);
           col = k === PATH ? C.p1 : soft ? C.f1 : C.g1; v = (q.id - 0.5) * 0.2 + q.lit * 0.13 + n * 0.22 + g * 0.04;
@@ -129,9 +129,9 @@ function bake(S, cx, cy, L) {
         } else { // grass: patches plus blades
           col = C.g1; v = n * 0.42 + g * 0.07;
           const bx = Math.floor(wx / 3), by = Math.floor((wy + hash(bx, 0, 6) * 9) / 5), b = hash(bx, by, 7);
-          if (b > (L > 1 ? 0.55 : 0.68) && wx - bx * 3 === 1) v += (wy + Math.floor(hash(bx, 0, 6) * 9)) % 5 < 3 ? 0.13 : -0.14;
-          if (L > 1 && n < -0.2) { to = C.p1; tk = Math.min(0.35, (-0.2 - n) * 3); }
-          if (L > 1 && n > 0.14) { to = green; tk = 0.18; }
+          if (b > (0.55) && wx - bx * 3 === 1) v += (wy + Math.floor(hash(bx, 0, 6) * 9)) % 5 < 3 ? 0.13 : -0.14;
+          if (n < -0.2) { to = C.p1; tk = Math.min(0.35, (-0.2 - n) * 3); }
+          if (n > 0.14) { to = green; tk = 0.18; }
         }
         // edges between grounds: a lip on the higher one, a shadow on the lower
         const low = ph === 4 ? k === 0 : soft;
@@ -141,9 +141,9 @@ function bake(S, cx, cy, L) {
         else if (low && (diff(T(i, j - 2)) || diff(T(i, j - 3)))) v -= 0.12;
         if (diff(dn) || diff(T(i + 1, j))) v += low ? 0.05 : -0.2;
         // wet bank round water, and the shade at the foot of walls
-        if (T(i, j + 2) === WATER || T(i, j - 2) === WATER || T(i - 2, j) === WATER || T(i + 2, j) === WATER) { to = sand; tk = L > 1 ? 0.6 : 0.25; v -= 0.12; }
-        for (let r = 1; r < (L > 1 ? 9 : 5); r++) if (T(i, j - r) === WALL) { v -= (L > 1 ? 0.36 : 0.24) * (1 - r / (L > 1 ? 9 : 5)); break; }
-        if (L > 1) for (let r = 1; r < 6; r++) if (T(i - r, j) === WALL || T(i + r, j) === WALL) { v -= 0.2 * (1 - r / 6); break; }
+        if (T(i, j + 2) === WATER || T(i, j - 2) === WATER || T(i - 2, j) === WATER || T(i + 2, j) === WATER) { to = sand; tk = 0.6; v -= 0.12; }
+        for (let r = 1; r < (9); r++) if (T(i, j - r) === WALL) { v -= (0.36) * (1 - r / (9)); break; }
+        for (let r = 1; r < 6; r++) if (T(i - r, j) === WALL || T(i + r, j) === WALL) { v -= 0.2 * (1 - r / 6); break; }
       }
       const o = (j * CP + i) * 4, m = v < 0 ? [14, 8, 34] : [255, 244, 210], a = Math.min(0.75, Math.abs(v));
       for (let q = 0; q < 3; q++) { let b = to ? col[q] + (to[q] - col[q]) * tk : col[q]; d[o + q] = b + (m[q] - b) * a; }
@@ -153,7 +153,7 @@ function bake(S, cx, cy, L) {
   // painted details, tile by tile (one tile over the edge so nothing is cut off)
   const R = (a, b, w, h, col) => { x.fillStyle = col; x.fillRect(a - X0, b - Y0, w, h); };
   for (let ty = cy * CT - 1; ty <= cy * CT + CT; ty++)
-    for (let tx = cx * CT - 1; tx <= cx * CT + CT; tx++) if (S.inside(tx, ty)) details(S, R, tx, ty, L);
+    for (let tx = cx * CT - 1; tx <= cx * CT + CT; tx++) if (S.inside(tx, ty)) details(S, R, tx, ty, 3);
   return c;
 }
 
@@ -164,18 +164,18 @@ const tuft = (R, x, y, P, n, s, sway = 0) => {
   }
 };
 const bloomAt = (R, x, y, col, P) => { R(x, y + 1, 1, 3, P.gd); R(x - 1, y, 3, 1, col); R(x, y - 1, 1, 3, col); R(x, y, 1, 1, col === FL[1] ? '#a86a10' : '#ffe27a'); };
-const clump = (S, tx, ty) => S.phase % 2 && S.phase < 4 && !S.ground[S.idx(tx, ty)] && !S.solid[S.idx(tx, ty)] && hash(tx, ty, 70) < (gfx.level > 2 ? 0.2 : 0.11);
+const clump = (S, tx, ty) => S.phase % 2 && S.phase < 4 && !S.ground[S.idx(tx, ty)] && !S.solid[S.idx(tx, ty)] && hash(tx, ty, 70) < (0.2);
 
 function details(S, R, tx, ty, L) {
   const P = S.P, ph = S.phase, i = S.idx(tx, ty), k = S.ground[i], x = tx * ST, y = ty * ST, v = Math.floor(hash(tx, ty, 71) * 7), h = hash(tx, ty, 72);
   if (k === WALL) {
-    if (ty + 1 >= S.rows || S.ground[i + S.cols] === WALL) { if (L > 1 && ph === 1 && h < 0.16) { R(x + v, y + 6, 2, 2, FL[v % 5]); } return; }
+    if (ty + 1 >= S.rows || S.ground[i + S.cols] === WALL) { if (ph === 1 && h < 0.16) { R(x + v, y + 6, 2, 2, FL[v % 5]); } return; }
     if (ph === 1) R(x + 4 + (v % 5), y + 9, 3, 7, '#3a281a');
     if (ph === 2) {
-      if (tx % 4 === 1) { R(x + 2, y + 5, 12, 9, P.wd); R(x + 3, y + 6, 10, 7, '#3a4a6a'); R(x + 3, y + 6, 4, 3, '#7a94b8'); R(x + 7, y + 6, 1, 7, P.wd); R(x + 1, y + 13, 14, 2, '#a8784a'); if (L > 1) for (let b = 0; b < 5; b++) R(x + 2 + b * 3, y + 11 - (b % 2), 2, 2, b % 2 ? '#ff6a6a' : '#5aa84a'); } else if (tx % 2) { R(x, y + 4, 2, 12, P.wd); R(x, y + 4, 1, 12, '#9a7a5a'); }
+      if (tx % 4 === 1) { R(x + 2, y + 5, 12, 9, P.wd); R(x + 3, y + 6, 10, 7, '#3a4a6a'); R(x + 3, y + 6, 4, 3, '#7a94b8'); R(x + 7, y + 6, 1, 7, P.wd); R(x + 1, y + 13, 14, 2, '#a8784a'); for (let b = 0; b < 5; b++) R(x + 2 + b * 3, y + 11 - (b % 2), 2, 2, b % 2 ? '#ff6a6a' : '#5aa84a'); } else if (tx % 2) { R(x, y + 4, 2, 12, P.wd); R(x, y + 4, 1, 12, '#9a7a5a'); }
     }
-    if (ph === 4 && L > 1 && tx % 6 === 1) { R(x + 5, y + 5, 6, 9, '#1a1a2c'); R(x + 6, y + 6, 4, 8, '#3a4a7a'); R(x + 7, y + 5, 1, 9, '#1a1a2c'); R(x + 4, y + 14, 8, 1, shade(P.wf, 0.2)); }
-    if (L > 1 && (ph === 5 || ph === 3) && h < 0.5) for (let b = 0; b < 4; b++) { const l = 3 + Math.floor(hash(b, tx, 73) * 9); R(x + b * 4 + (v % 3), y + 3, 1, l, P.wd); R(x + b * 4 + 1 + (v % 3), y + 1 + l, 1, 2, shade(P.wd, 0.15)); if (ph === 3 && b === v % 4) R(x + b * 4, y + l, 2, 2, '#ff9ac0'); }
+    if (ph === 4 && tx % 6 === 1) { R(x + 5, y + 5, 6, 9, '#1a1a2c'); R(x + 6, y + 6, 4, 8, '#3a4a7a'); R(x + 7, y + 5, 1, 9, '#1a1a2c'); R(x + 4, y + 14, 8, 1, shade(P.wf, 0.2)); }
+    if ((ph === 5 || ph === 3) && h < 0.5) for (let b = 0; b < 4; b++) { const l = 3 + Math.floor(hash(b, tx, 73) * 9); R(x + b * 4 + (v % 3), y + 3, 1, l, P.wd); R(x + b * 4 + 1 + (v % 3), y + 1 + l, 1, 2, shade(P.wd, 0.15)); if (ph === 3 && b === v % 4) R(x + b * 4, y + l, 2, 2, '#ff9ac0'); }
     return;
   }
   const dec = S.decor[i];
@@ -184,7 +184,7 @@ function details(S, R, tx, ty, L) {
     return;
   }
   switch (dec) {
-    case 1: for (let b = 0; b < (L > 1 ? 4 : 2); b++) bloomAt(R, x + 3 + ((v + b * 5) % 11), y + 4 + ((v * 3 + b * 4) % 9), FL[(v + b * 2) % 5], P); break;
+    case 1: for (let b = 0; b < (4); b++) bloomAt(R, x + 3 + ((v + b * 5) % 11), y + 4 + ((v * 3 + b * 4) % 9), FL[(v + b * 2) % 5], P); break;
     case 2: tuft(R, x + 8, y + 11, P, 4, v); break;
     case 3: R(x + 3 + v, y + 11, 6, 1, 'rgba(0,0,0,0.25)'); R(x + 3 + v, y + 8, 5, 3, P.s1); R(x + 3 + v, y + 8, 3, 1, P.s2); R(x + 9 + v, y + 10, 2, 2, P.s1); break;
     case 4: R(x + 4, y + 11, 8, 1, 'rgba(0,0,0,0.25)'); R(x + 7, y + 8, 2, 3, '#e8e0d0'); R(x + 5, y + 6, 6, 3, v % 2 ? '#c03838' : '#b88c60'); R(x + 6, y + 5, 4, 2, v % 2 ? '#e85a50' : '#d8ac80'); R(x + 6, y + 6, 1, 1, '#ffffff'); R(x + 9, y + 7, 1, 1, '#ffffff'); break;
@@ -194,13 +194,13 @@ function details(S, R, tx, ty, L) {
     case 8: R(x + 6, y + 8, 2, 3, '#c8f8d0'); R(x + 4, y + 6, 6, 2, '#48b890'); R(x + 5, y + 5, 4, 1, '#9cf0c8'); R(x + 11, y + 10, 1, 2, '#c8f8d0'); R(x + 10, y + 9, 3, 1, '#5ad2a0'); break;
     case 9: R(x + 3 + v, y + 4, 1, 4, P.gd); R(x + 4 + v, y + 7, 3, 1, P.gd); R(x + 6 + v, y + 8, 1, 3, P.gd); R(x + 4 + v, y + 8, 3, 1, shade(P.g1, 0.12)); break;
     case 10: for (let b = 0; b < 6; b++) R(x + 2 + ((v + b * 5) % 11), y + 5 + ((b * 7 + v) % 8), 3, 1, b % 2 ? '#d8b850' : '#a88830'); break;
-    case 12: for (let b = 0; b < (L > 1 ? 7 : 5); b++) { const a = x + 2 + ((b * 7 + v) % 13), e = y + 3 + ((b * 5 + v * 2) % 11); R(a - 1, e + 1, 3, 2, '#2a6428'); bloomAt(R, a, e, FL[(v + tx + b) % 5], P); } break;
+    case 12: for (let b = 0; b < (7); b++) { const a = x + 2 + ((b * 7 + v) % 13), e = y + 3 + ((b * 5 + v * 2) % 11); R(a - 1, e + 1, 3, 2, '#2a6428'); bloomAt(R, a, e, FL[(v + tx + b) % 5], P); } break;
   }
-  if (L < 2) { if (!k && !dec && ph % 2 && ph < 4 && h < 0.1) tuft(R, x + 8, y + 11, P, 3, v); return; }
+  
   if (S.solid[i] || (ph === 4 && k === PATH)) return;
   // extra ground dressing, more of it at each level
-  const q = hash(tx, ty, 74), den = [0, 0, 0.3, 0.42, 0.52][L];
-  if (clump(S, tx, ty) && L === 2) tuft(R, x + 8, y + 12, P, 7, v);
+  const q = hash(tx, ty, 74), den = 0.42;
+  if (false) tuft(R, x + 8, y + 12, P, 7, v);
   if (q > den || dec) return;
   const o = q / den, a = x + 2 + v, b = y + 4 + (v * 3) % 8;
   if (ph === 1 || ph === 3) {
@@ -227,13 +227,12 @@ const isPuddle = (S, tx, ty) => S.decor[S.idx(tx, ty)] === 5;
 const chunks = new Map();
 let owner = null;
 function chunk(S, cx, cy) {
-  const L = Math.min(gfx.level, 4);
-  let h = L + 17 * S.phase;
+    let h = 3 + 17 * S.phase;
   for (let y = cy * CT - 1; y <= cy * CT + CT; y++) for (let x = cx * CT - 1; x <= cx * CT + CT; x++) if (S.inside(x, y)) { const i = S.idx(x, y); h = (Math.imul(h, 31) + S.ground[i] * 64 + S.decor[i] * 2 + S.solid[i]) | 0; }
   const key = `${cx},${cy}`;
   let e = chunks.get(key);
   if (e) chunks.delete(key);
-  if (!e || e.h !== h) e = { h, c: bake(S, cx, cy, L) };
+  if (!e || e.h !== h) e = { h, c: bake(S, cx, cy, 3) };
   chunks.set(key, e);
   if (chunks.size > 140) chunks.delete(chunks.keys().next().value);
   return e.c;
@@ -241,11 +240,11 @@ function chunk(S, cx, cy) {
 
 // ---------------------------------------------------------------- props
 // Gives flat sprites a surface by colour: leaves on greens, grain on browns, grit on greys.
-const skins = [0, 1, 2, 3, 4].map(() => new WeakMap());
-function skin(src, L = gfx.level) {
-  let c = skins[L].get(src), x;
+const skins = new WeakMap();
+function skin(src) {
+    let c = skins.get(src), x;
   if (c) return c;
-  const img = polish(src, L), w = img.width, h = img.height, k = [0, 0.6, 1, 1.15, 1.3][L];
+  const img = polish(src, 3), w = img.width, h = img.height, k = 1.15;
   [c, x] = makeCanvas(w, h);
   x.drawImage(img, 0, 0);
   const id = x.getImageData(0, 0, w, h), d = id.data;
@@ -257,21 +256,21 @@ function skin(src, L = gfx.level) {
       if (g > r * 1.15 && g > b * 1.15) { const q = cells(i, j, 4, 4, 81); v = Math.max(-0.7, Math.min(0.9, q.lit === -1 ? 0 : q.lit)) * 0.24 + (q.id > 0.7 ? 0.14 : q.id < 0.25 ? -0.14 : 0) + (0.5 - j / h) * 0.16 + (0.5 - i / w) * 0.14; }
       else if (r > b * 1.25) v = (hash(i >> 2, j, 82) - 0.5) * 0.16 + (hash(i, j, 83) - 0.5) * 0.05;
       else { v = (hash(i, j, 84) - 0.5) * 0.1 + (vnoise(i / 5, j / 5, 64, 85) - 0.5) * 0.2; }
-      if (L > 1 && w > 12) v += (0.5 - i / w) * 0.14;
+      if (w > 12) v += (0.5 - i / w) * 0.14;
       v *= k;
       const t = v < 0 ? [14, 8, 34] : [255, 246, 216], a = Math.min(0.5, Math.abs(v));
       d[o] = r + (t[0] - r) * a; d[o + 1] = g + (t[1] - g) * a; d[o + 2] = b + (t[2] - b) * a;
     }
   x.putImageData(id, 0, 0);
-  skins[L].set(src, c);
+  skins.set(src, c);
   return c;
 }
 
 const SWAY = { tree: 1.6, oak: 1.6, topiary: 1, planter: 1, bush: 0.8, banner: 1.2 };
 export function prop(S, ctx, q, src, ox, oy, dx, dy, w, h) {
-  const L = gfx.level, img = skin(src), x = Math.round(dx + ox), y = Math.round(dy + oy), am = SWAY[q.type];
-  if (!q.wall) blob(ctx, q.tx * ST + (w * ST) / 2 + ox, (q.ty + h) * ST - 2 + oy, w * 8 + 1, L > 1 ? 4 : 3, 0.3);
-  if (L < 3 || !am) { ctx.drawImage(img, x, y); return; }
+  const img = skin(src), x = Math.round(dx + ox), y = Math.round(dy + oy), am = SWAY[q.type];
+  if (!q.wall) blob(ctx, q.tx * ST + (w * ST) / 2 + ox, (q.ty + h) * ST - 2 + oy, w * 8 + 1, 4, 0.3);
+  if (!am) { ctx.drawImage(img, x, y); return; }
   // the crown drifts a pixel or two in the breeze, the trunk stays put
   const ph = S.t * 1.1 + q.tx * 0.9 + q.ty * 0.5, hang = q.type === 'banner';
   for (let j = 0; j < img.height; j += 7) {
@@ -291,7 +290,7 @@ export const person = (img) => polish(img);
 // fall behind and to the right; near a fire (Ultra) they also point away from it.
 let sh = null;
 function shadows(S, ctx, casters, ox, oy, W, H) {
-  const L = gfx.level, m = MOOD[S.phase - 1];
+  const m = MOOD[S.phase - 1];
   if (!sh || sh[0].width !== W || sh[0].height !== H) sh = makeCanvas(W, H);
   const [c, x] = sh;
   x.setTransform(1, 0, 0, 1, 0, 0);
@@ -300,30 +299,14 @@ function shadows(S, ctx, casters, ox, oy, W, H) {
   for (const k of casters) { x.setTransform(1, 0, -len, rise, Math.round(k.x + ox), Math.round(k.y + oy)); x.drawImage(silhouette(k.img), -k.img.width >> 1, -k.img.height + 1); }
   ctx.globalAlpha = m.sun;
   ctx.drawImage(c, 0, 0);
-  if (L > 3) {
-    x.setTransform(1, 0, 0, 1, 0, 0);
-    x.clearRect(0, 0, W, H);
-    for (const k of casters) {
-      if (k.img.width > 50) continue;
-      let best = null, bd = 95;
-      for (const l of S.lights) if (l.flicker > 0.09 || l.r === 40) { const d = Math.hypot(l.x - k.x, l.y + 10 - k.y); if (d < bd && d > 12) { bd = d; best = l; } }
-      if (!best) continue;
-      const dx = (k.x - best.x) / bd, dy = (k.y - best.y - 10) / bd, s = 0.5 + bd / 110, f = dy < 0 ? -1 : 1;
-      x.globalAlpha = 1 - bd / 95;
-      x.setTransform(Math.max(0.35, Math.abs(dy)), -dx * 0.5 * f, -dx * s, -dy * s * 0.7, Math.round(k.x + ox), Math.round(k.y + oy));
-      x.drawImage(silhouette(k.img), -k.img.width >> 1, -k.img.height + 1);
-    }
-    x.globalAlpha = 1;
-    ctx.globalAlpha = S.phase < 3 ? 0.18 : 0.5;
-    ctx.drawImage(c, 0, 0);
-  }
+  
   ctx.globalAlpha = 1;
 }
 
 // ---------------------------------------------------------------- ground pass
 // propImg(q) gives [image, x, y, w, h] for a prop: its art, place and footprint.
 export function ground(S, ctx, cx, cy, W, H, ox, oy, propImg, playerImg) {
-  const L = gfx.level, t = S.t, P = S.P;
+  const t = S.t, P = S.P;
   if (owner !== S) { chunks.clear(); owner = S; }
   const R = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x + ox), Math.round(y + oy), w, h); };
   for (let y = Math.max(0, Math.floor(cy / CP)); y * CP < cy + H && y * CT < S.rows; y++)
@@ -339,24 +322,15 @@ export function ground(S, ctx, cx, cy, W, H, ox, oy, propImg, playerImg) {
     for (let tx = Math.max(0, Math.floor(cx / ST)); tx <= c1; tx++) {
       const x = tx * ST, y = ty * ST;
       if (S.ground[S.idx(tx, ty)] === WATER) {
-        for (let b = 0; b < (L > 1 ? 3 : 1); b++) {
+        for (let b = 0; b < (3); b++) {
           const a = Math.sin(t * 1.3 + tx * 1.7 + ty * 2.3 + b * 2.1), e = Math.floor(hash(tx, ty, 90 + b) * 11);
           if (a > 0.1) R(x + e + Math.round(a * 2), y + ((e * 5 + b * 6) % 15), Math.round(2 + a * 4), 1, b === 1 ? '#ffffff' : P.w2);
         }
-        if (L > 2 && Math.sin(t * 1.9 + tx * 5 + ty * 3) > 0.9) { R(x + 7, y + 6, 3, 1, '#ffffff'); R(x + 8, y + 5, 1, 3, '#ffffff'); }
-        if (L > 3 && Math.sin(t * 0.5 + tx * 2 - ty) > 0.3) { ctx.globalAlpha = 0.18; R(x, y + 3, 16, 2, '#ffffff'); R(x + 3, y + 9, 12, 1, '#ffffff'); ctx.globalAlpha = 1; }
-      } else if (L > 2 && clump(S, tx, ty)) tuft(R, x + 8, y + 12, P, L > 3 ? 9 : 7, tx + ty, Math.sin(t * 1.4 + tx * 0.7) * 1.3);
-      else if (L > 3 && isPuddle(S, tx, ty)) { // whoever stands by a puddle shows in it, upside down
-        const px = x + 7 + (Math.floor(hash(tx, ty, 71) * 7) % 3), py = y + 8;
-        ctx.save();
-        ctx.beginPath(); ctx.ellipse(px + ox, py + oy, 7, 3, 0, 0, 7); ctx.clip();
-        ctx.globalAlpha = 0.55;
-        for (const n of people) if (Math.abs(n.x - px) < 18 && n.y <= py + 2 && n.y > py - 16) { ctx.setTransform(1, 0, 0, -0.6, Math.round(n.x + ox), Math.round(Math.max(n.y, py - 3) + oy)); ctx.drawImage(n.img, -n.img.width >> 1, -n.img.height); ctx.setTransform(1, 0, 0, 1, 0, 0); }
-        ctx.restore();
-        R(px - 4 + Math.round(Math.sin(t + tx) * 2), py, 3, 1, '#ffffff');
-      }
+        if (Math.sin(t * 1.9 + tx * 5 + ty * 3) > 0.9) { R(x + 7, y + 6, 3, 1, '#ffffff'); R(x + 8, y + 5, 1, 3, '#ffffff'); }
+        
+      } else if (clump(S, tx, ty)) tuft(R, x + 8, y + 12, P, 7, tx + ty, Math.sin(t * 1.4 + tx * 0.7) * 1.3);
     }
-  if (L < 2) return;
+  
   const cast = people.slice();
   for (const q of S.props) {
     if (q.wall || q.type === 'cell' || q.type === 'bars' || q.type === 'grate') continue;
@@ -417,14 +391,9 @@ function beams(ctx, S, W, H, m) {
 
 // Everything over the scene: darkness, glows, weather, foreground.
 export function light(S, ctx, W, H, ox, oy) {
-  const L = gfx.level, P = S.P, t = S.t, m = MOOD[S.phase - 1], dark = P.dark, pl = S.player;
+  const P = S.P, t = S.t, m = MOOD[S.phase - 1], dark = P.dark, pl = S.player;
   const near = (l, r) => l.x + ox > -r && l.x + ox < W + r && l.y + oy > -r && l.y + oy < H + r;
-  if (L < 3) {
-    if (P.tint) { ctx.fillStyle = P.tint; ctx.fillRect(0, 0, W, H); }
-    if (dark) S.drawDark(ctx, W, H, ox, oy);
-    if (L > 1) for (const l of S.lights) if (near(l, l.r)) addGlow(ctx, l.x + ox, l.y + oy, l.r * (fireish(l) ? 1.1 : 0.8), lampColor(l), (fireish(l) ? 0.34 : 0.26) * (dark ? 1 : 0.7) * flicker(t, l.ph));
-    return;
-  }
+  
   if (m.cloud) drift(ctx, cloud('#1a2250', 0.5), ox + t * 7, oy + t * 3, 3, 2.4, W, H, m.cloud);
   map.begin(W, H, m.amb);
   if (S.phase > 2) map.add(pl.x + ox, pl.y - 10 + oy, 120, '#fff4e4', S.phase === 3 ? 0.35 : 0.85);
@@ -441,7 +410,7 @@ export function light(S, ctx, W, H, ox, oy) {
   if (m.beam) beams(ctx, S, W, H, m);
   // drifting pollen, petals, dust or spores; they hang in the world as you walk
   const wrap = (v, n) => ((v % n) + n) % n;
-  for (let i = 0; i < m.n * (L > 3 ? 1.6 : 1); i++) {
+  for (let i = 0; i < m.n * (1); i++) {
     const d = 0.8 + hash(i, 3) * 0.5, x = wrap(hash(i, 1) * 900 + t * (S.phase > 3 ? 2 : 9) * d + ox * d + Math.sin(t * 0.8 + i) * 6, W + 20) - 10, y = wrap(hash(i, 2) * 700 + t * (S.phase > 3 ? -2 : 6) * d + oy * d + Math.sin(t * 1.1 + i * 2) * 3, H + 20) - 10;
     ctx.globalAlpha = 0.45 + 0.35 * Math.sin(t * 0.7 + i * 1.9);
     ctx.fillStyle = m.bits[i % m.bits.length];
@@ -449,7 +418,7 @@ export function light(S, ctx, W, H, ox, oy) {
     if (S.phase === 5 && i % 2 === 0) addGlow(ctx, x, y, 6, '#50d090', 0.3);
   }
   ctx.globalAlpha = 1;
-  if (L < 4) return;
+  return;
   if (m.fog) { drift(ctx, cloud(m.fog, 0.46), ox + t * 5, oy + 20, 3, 1.3, W, H, m.fa); drift(ctx, cloud(m.fog, 0.5), ox * 1.1 - t * 4, oy * 1.1, 2, 0.9, W, H, m.fa * 0.7); }
   bloom(ctx, W, H, dark > 0.3 ? 0.5 : dark ? 0.34 : 0.2);
   front(S, ctx, W, H);

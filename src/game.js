@@ -22,6 +22,7 @@ import {
 import { drawText, drawCentered, textWidth } from './font.js';
 import { gfx, polish, silhouette } from './gfx/core.js';
 import { drawBack, drawFront, drawLight } from './gfx/side.js';
+import { drawBullet, eject, updateCases, drawCases } from './gfx/bullets.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
@@ -546,6 +547,7 @@ export class Game {
     this.pickups = [];
     this.popups = [];
     this.particles = [];
+    this.cases = []; // spent brass
     this.grenades = [];
     this.clouds = []; // blast areas being shown, and mustard gas while it lingers
     this.keysHeld = new Set();
@@ -1900,11 +1902,12 @@ export class Game {
       const sp = w.speed * this.items.bulletSpeed * (w.pellets ? rnd(0.85, 1.1) : 1);
       this.bullets.push({
         x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-        dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage * (mods.scope ? SCOPE_DAMAGE : 1), pierce: w.pierce, splash: w.splash, friendly: true, t: w.life || (w.splash ? 2 : 0.9), hit: new Set(), color: w.color,
+        dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage * (mods.scope ? SCOPE_DAMAGE : 1), pierce: w.pierce, splash: w.splash, friendly: true, t: w.life || (w.splash ? 2 : 0.9), small: !!w.pellets, hit: new Set(), color: w.color,
         air: !p.onGround && !p.climb, // jumping or falling: a kill with this shot scores double
       });
     }
     if (w.pellets) p.vx -= Math.cos(this.aim) * 30; // a little kick
+    if (!w.splash) eject(this.cases, p.x + p.w / 2 + Math.cos(this.aim) * 5, p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 5 - 2, Math.cos(this.aim) < 0 ? -1 : 1, w.cls);
     if (p.fmjArmed && !w.splash && run.fmj > 0) {
       const b = this.bullets[this.bullets.length - 1];
       b.fmj = true;
@@ -2245,7 +2248,7 @@ export class Game {
       const dmg = WARDEN_FOOT.dmg[dist < 55 ? 0 : dist < 100 ? 1 : 2];
       for (let i = 0; i < 7; i++) {
         const sa = a + (i - 3) * 0.09 + rnd(-0.03, 0.03), sp = rnd(240, 280);
-        this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: WARDEN_FOOT.pelletLife, dmg });
+        this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: WARDEN_FOOT.pelletLife, dmg, small: true });
       }
       this.burst(gx, gy, '#ffd23f', 5, 60);
       e.aim = 0.3;
@@ -2325,7 +2328,7 @@ export class Game {
     if (e.cd <= 0) {
       const dist = Math.hypot(dx, dy), gx = ex + e.dir * 10, gy = e.y + 12, a = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
       if (dist < 120) {
-        for (let i = 0; i < 6; i++) { const sa = a + (i - 2.5) * 0.1, sp = rnd(230, 270); this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: 0.45, dmg: dist < 60 ? 1.5 : 1 }); }
+        for (let i = 0; i < 6; i++) { const sa = a + (i - 2.5) * 0.1, sp = rnd(230, 270); this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: 0.45, dmg: dist < 60 ? 1.5 : 1, small: true }); }
         e.cd = 1.0;
       } else {
         for (let i = -1; i <= 1; i++) this.bullets.push({ x: gx, y: gy, vx: Math.cos(a + i * 0.1) * 200, vy: Math.sin(a + i * 0.1) * 200, friendly: false, t: 2, dmg: 0.5 });
@@ -2532,7 +2535,7 @@ export class Game {
     const spread = d.shot === 'pellets' ? [-0.18, 0, 0.18] : [rnd(-miss, miss)];
     for (const s of spread) {
       const a = ang + s;
-      this.bullets.push({ x: ex + e.dir * 11, y: gy, vx: e.dir * Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, friendly: false, t: d.shot === 'pellets' ? 0.7 : 2.2, dmg: d.dmg });
+      this.bullets.push({ x: ex + e.dir * 11, y: gy, vx: e.dir * Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, friendly: false, t: d.shot === 'pellets' ? 0.7 : 2.2, dmg: d.dmg, small: d.shot === 'pellets' });
     }
     sfx('enemyShoot');
   }
@@ -3146,6 +3149,7 @@ export class Game {
         this.collect(k.item, k.x + 4, k.y);
       }
     }
+    updateCases(this.cases, dt, (x, y, from) => this.solidAt(x, y) || (this.tile(Math.floor(x / TILE), Math.floor(y / TILE)) === T.PLAT && Math.floor(y / TILE) > Math.floor(from / TILE)));
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const q = this.particles[i];
       q.x += q.vx * dt;
@@ -3962,34 +3966,7 @@ export class Game {
       if (p.dodgeT <= 0) this.drawGearFx(Math.round(sx), Math.round(sy), p.face < 0);
       ctx.restore();
     }
-    for (const b of this.bullets) {
-      const bx = Math.round(b.x), by = Math.round(b.y);
-      if (b.splash) {
-        ctx.fillStyle = '#5f6f4a';
-        ctx.fillRect(bx - 4, by - 2, 8, 4);
-        ctx.fillStyle = '#ffb030';
-        ctx.fillRect(b.vx > 0 ? bx - 6 : bx + 4, by - 1, 2, 2);
-        continue;
-      }
-      if (b.kind === 'bag') {
-        ctx.fillStyle = '#22252c';
-        ctx.fillRect(bx - 3, by - 3, 6, 6);
-        ctx.fillStyle = '#3a3e48';
-        ctx.fillRect(bx - 1, by - 5, 2, 2);
-        continue;
-      }
-      if (b.kind === 'shell') {
-        ctx.fillStyle = '#4f5a32';
-        ctx.fillRect(bx - 2, by - 2, 5, 5);
-        ctx.fillStyle = '#ffb030';
-        ctx.fillRect(bx - 1, by - 1, 2, 2);
-        continue;
-      }
-      ctx.fillStyle = b.friendly ? b.color : '#ff5a4a';
-      ctx.fillRect(bx - 2, by - 1, 4, 2);
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(bx - 1, by - 1, 2, 1);
-    }
+    drawCases(ctx, this.cases);
     for (const q of this.particles) {
       ctx.fillStyle = q.color;
       ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
@@ -4047,12 +4024,46 @@ export class Game {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, HPX);
     }
+    // bullets go on top of the darkness: no glow, but always easy to see
+    ctx.save();
+    ctx.translate(-camX + sx, -camY);
+    this.drawRounds(ctx);
+    ctx.restore();
     if (this.theme.torches || this.route?.length) {
       ctx.save();
       ctx.translate(-camX + sx, -camY);
       if (this.theme.torches && gfx.level < 2) this.drawTorches(c0, c1, r0, r1, true);
       this.drawRoute(); // above the darkness, so the route stays readable
       ctx.restore();
+    }
+  }
+
+  // Everything that flies out of a gun (world space).
+  drawRounds(ctx, style) {
+    for (const b of this.bullets) {
+      const bx = Math.round(b.x), by = Math.round(b.y);
+      if (b.splash) {
+        ctx.fillStyle = '#5f6f4a';
+        ctx.fillRect(bx - 4, by - 2, 8, 4);
+        ctx.fillStyle = '#ffb030';
+        ctx.fillRect(b.vx > 0 ? bx - 6 : bx + 4, by - 1, 2, 2);
+        continue;
+      }
+      if (b.kind === 'bag') {
+        ctx.fillStyle = '#22252c';
+        ctx.fillRect(bx - 3, by - 3, 6, 6);
+        ctx.fillStyle = '#3a3e48';
+        ctx.fillRect(bx - 1, by - 5, 2, 2);
+        continue;
+      }
+      if (b.kind === 'shell') {
+        ctx.fillStyle = '#4f5a32';
+        ctx.fillRect(bx - 2, by - 2, 5, 5);
+        ctx.fillStyle = '#ffb030';
+        ctx.fillRect(bx - 1, by - 1, 2, 2);
+        continue;
+      }
+      drawBullet(ctx, b, style);
     }
   }
 

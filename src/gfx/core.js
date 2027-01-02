@@ -4,7 +4,7 @@
 import { makeCanvas } from '../art.js';
 
 export const GFX_NAMES = ['Today', 'Light', 'Medium', 'High', 'Ultra'];
-export const gfx = { level: 0 };
+export const gfx = { level: 3 };
 
 // ---------------------------------------------------------------- colour and noise
 export const hash = (a, b, s = 0) => {
