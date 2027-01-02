@@ -14,16 +14,19 @@ import { NODES, difficulty, PHASE_COUNT, nodeTitle } from './worldmap.js';
 import { phaseName } from './theme.js';
 import { SLOTS, SET_IDS } from './armor.js';
 import { UTILITY } from './utility.js';
+import { ITEM, rollItem } from './items.js';
+import { makeRng } from './rng.js';
 import { drawText, drawCentered } from './font.js';
 import { input } from './input.js';
 import { sfx, shot, hush } from './sfx.js';
 
 export const MAX_PLAYERS = 4;
-export const PROTO = 1; // raise it when messages change, so old copies are told to refresh
-export const COLORS = ['#ffd23f', '#7fd8ff', '#9cf0a0', '#ff9ad0'];
+export const PROTO = 2; // raise it when messages change, so old copies are told to refresh
+export const COLORS = ['#ffd23f', '#ff5fae', '#ff8430', '#a066ff'];
 export const DOWN_TIME = 20; // seconds a teammate has to help you up
 export const HELP_TIME = 1.5; // seconds of holding E
 export const TOUGHER = 0.5; // extra human health per extra player
+export const STREAM = 0.85; // how strong the light between teammates is (1 = no longer faint)
 export const DOOR_WAIT = 30; // seconds the exit waits for stragglers once someone stands in it
 // The dungeons, in order. (Open worlds, puzzles and bosses come later.)
 const ROUTE = Array.from({ length: PHASE_COUNT }, (_, i) => ['d1', 'd2', 'd3'].map((id) => [i + 1, id])).flat();
@@ -49,6 +52,7 @@ export class Coop {
     this.mates = new Map(); // player number -> their animal as we last heard
     this.tiles = new Map(); // host: every change to the maze, for late guests
     this.got = {};
+    this.items = []; // the golden-chest Items this party has found
   }
 
   get typing() { return this.screen === 'join' && !this.net; }
@@ -165,7 +169,7 @@ export class Coop {
     if (this.host) {
       if (m.t === 'hello') return this.hello(id, m);
       const from = this.seats.get(id);
-      if (from === undefined || !['st', 'me', 'tile', 'shot', 'nade', 'hit', 'alert', 'hack', 'key', 'gate', 'door', 'find', 'help'].includes(m.t)) return;
+      if (from === undefined || !['st', 'me', 'tile', 'shot', 'nade', 'hit', 'alert', 'hack', 'key', 'gate', 'door', 'find', 'item', 'route', 'help'].includes(m.t)) return;
       m.f = from;
       if (m.t !== 'hit' && m.t !== 'alert') this.net.all(m, m.t === 'st', id); // pass it on to the others
     } else if (['welcome', 'lobby', 'begin', 'sync', 'no', 'bye', 'clear', 'over'].includes(m.t)) return this.fromHost(m);
@@ -192,7 +196,7 @@ export class Coop {
       // the game is on: give them the level as it is now
       const g = this.g, k = g.keys.filter((q) => q.taken).map((q) => q.id);
       this.net.send(id, this.beginMsg());
-      this.net.send(id, { t: 'sync', L: this.L, tiles: [...this.tiles], keys: k, gates: [...g.openedGates], door: !!g.door && !g.door.locked, left: [...g.guards, ...g.turrets].map((e) => e.nid), hacked: g.hacked.map((e) => e.nid), map: g.hasMap, compass: g.hasCompass });
+      this.net.send(id, { t: 'sync', L: this.L, tiles: [...this.tiles], keys: k, gates: [...g.openedGates], door: !!g.door && !g.door.locked, left: [...g.guards, ...g.turrets].map((e) => e.nid), hacked: g.hacked.map((e) => e.nid), map: g.hasMap, compass: g.hasCompass, items: this.items, gold: !!this.chest('golden')?.open, routes: [[0, g.route], ...[...this.mates.values()].map((q) => [q.i, q.path])] });
       this.shareMe();
       for (const q of this.mates.values()) if (q.i !== i) this.net.send(id, { t: 'me', f: q.i, a: q.animal, worn: q.worn });
     }
@@ -241,8 +245,20 @@ export class Coop {
       g.guards = g.guards.filter((e) => left.has(e.nid));
       for (const n of m.hacked || []) this.hacked(n);
       g.turrets = g.turrets.filter((e) => left.has(e.nid));
-      if (m.map) g.hasMap = true;
-      if (m.compass) g.hasCompass = true;
+      if (m.map) this.find('map');
+      if (m.compass) this.find('compass');
+      if (m.gold && this.chest('golden')) this.chest('golden').open = true;
+      for (const [i, r] of m.routes || []) if (this.mates.has(i)) this.drawn(this.mates.get(i), r);
+      // the Items the others found before you came (the ones that work once are used up)
+      const had = (Array.isArray(m.items) ? m.items : []).filter((id) => Object.hasOwn(ITEM, id)).slice(0, 60);
+      if (had.length) {
+        this.items.push(...had);
+        g.run.items.push(...had.filter((id) => ITEM[id].mods));
+        g.refreshSkills();
+        g.player.hp = g.maxHp;
+        g.log(`Your friends share the Items they found: ${had.map((id) => ITEM[id].name).join(', ')}.`, '#ffd23f');
+        g.changed();
+      }
     }
   }
 
@@ -276,14 +292,14 @@ export class Coop {
     this.lobby = false;
     this.tiles.clear();
     Object.assign(this, { near: null, helpT: 0, doorT: 0, sent: new WeakSet() });
-    if (!g.run?.coop) { g.newRun(g.sel, true); g.run.coop = true; }
+    if (!g.run?.coop) { g.newRun(g.sel, true); g.run.coop = true; this.items = []; }
     const run = g.run;
     if (run.phase !== phase) run.companions = [];
     Object.assign(run, { seed: m.seed >>> 0, phase, inLevel: id, lives: Math.max(1, run.lives) });
     input.muted = false;
     sfx('door');
     g.startLevel(difficulty(phase, id), id);
-    for (const q of this.mates.values()) Object.assign(q, { x: g.spawn.x, y: g.spawn.y, tx: g.spawn.x, ty: g.spawn.y, down: false, out: false, atDoor: false, quiet: 0 });
+    for (const q of this.mates.values()) Object.assign(q, { x: g.spawn.x, y: g.spawn.y, tx: g.spawn.x, ty: g.spawn.y, down: false, out: false, atDoor: false, quiet: 0, path: [], route: [] });
     for (const e of g.guards) { e.tx = e.x; e.ty = e.y; }
     this.wornKey = '';
     if (this.count > 1) g.log(`${this.count} of you are in here. Humans are tougher for it. If a friend goes down, stand next to them and hold E. The exit opens once everyone is in it.`, '#9cf0a0');
@@ -385,11 +401,18 @@ export class Coop {
     if (m.t === 'gate') { g.keysHeld.add(m.id); g.openedGates.add(m.id); g.log(`${this.nameOf(q)} opened a gate.`, q.color); sfx('open'); return; }
     if (m.t === 'door') { if (g.door) { g.door.locked = false; g.openedGates.add(g.lvl.exitKey?.id); g.log(`${this.nameOf(q)} unlocked the exit door!`, q.color); sfx('rare'); } return; }
     if (m.t === 'find') {
-      if (m.what === 'map') g.hasMap = true; else g.hasCompass = true;
-      if (g.ui) g.ui.mapDirty = true;
+      this.find(m.what === 'map' ? 'map' : 'compass');
       g.log(`${this.nameOf(q)} found the ${m.what === 'map' ? 'level map' : 'compass'}. You all get it.`, q.color);
       sfx('rare');
       return;
+    }
+    if (m.t === 'route') return this.drawn(q, m.r);
+    if (m.t === 'item') {
+      const c = this.chest('golden');
+      if (!Object.hasOwn(ITEM, m.id) || !c || c.open) return; // (open: you both got to it at once, so you have it)
+      c.open = true;
+      g.log(`${this.nameOf(q)} opened the golden chest. You all get the Item.`, q.color);
+      return this.gain(m.id);
     }
     if (m.t === 'help' && m.who === this.me && g.player.down) {
       const p = g.player;
@@ -578,6 +601,54 @@ export class Coop {
     }
   }
 
+  // ------------------------------------------------------------ shared finds
+
+  chest(kind) { return this.g.chests.find((c) => c.special === kind); }
+
+  // The level map or the compass: everyone has it, and its chest is done with.
+  find(kind) {
+    const g = this.g, c = this.chest(kind);
+    g[kind === 'map' ? 'hasMap' : 'hasCompass'] = true;
+    if (c) c.open = true;
+    if (g.ui) g.ui.mapDirty = true;
+  }
+
+  // A teammate drew on the map (they send the whole path each time).
+  drawn(q, cells) {
+    const g = this.g, n = g.visited.length, was = q.path?.length || 0;
+    q.path = (Array.isArray(cells) ? cells : []).slice(0, n).filter((c) => Number.isInteger(c) && c >= 0 && c < n);
+    q.route = q.path;
+    if (was < 2 && q.path.length === 2) g.log(`${this.nameOf(q)} is drawing a path on the map.`, q.color);
+    if (g.ui) g.ui.mapDirty = true;
+  }
+
+  // Reaching the last room of a teammate's path: done with it, on your screen only.
+  entered(cell, from) {
+    if (cell === from) return;
+    for (const q of this.mates.values()) if (q.route?.length && q.route[q.route.length - 1] === cell) q.route = [];
+  }
+
+  // Everyone's paths, for the game screen and the minimap.
+  routes() {
+    const rgb = (i) => [1, 3, 5].map((k) => parseInt(COLORS[i].slice(k, k + 2), 16)).join();
+    return [[this.g.route, rgb(this.me), this.me - 1], ...[...this.mates.values()].map((q) => [q.route, rgb(q.i), q.i - 1])];
+  }
+
+  // You opened the golden chest: the same Item for all of you. It is rolled from the
+  // seed, so two players who open it in the same moment still find the same one.
+  foundItem() {
+    const id = rollItem(this.items, makeRng(this.g.run.seed + this.L * 7919).next);
+    this.emit('item', { id });
+    this.gain(id);
+  }
+
+  gain(id) {
+    const g = this.g, p = g.player;
+    this.items.push(id);
+    g.takeItem(id, p.x + 5, p.y);
+    if (p.down) p.hp = 0; // an Item's hearts don't get you up
+  }
+
   // ------------------------------------------------------------ going down
 
   goDown() {
@@ -642,6 +713,49 @@ export class Coop {
 
   // ------------------------------------------------------------ on screen
 
+  // A faint stream of light from you to each teammate, with specks drifting toward them (world space).
+  // Off the screen it runs to the arrow that drawHud puts at the edge.
+  drawStreams(ctx, W, H) {
+    const g = this.g, p = g.player, t = g.t, x0 = p.x + 5, y0 = p.y + 9, a = 7, gap = 11;
+    const L = g.camX + 9, R = g.camX + W - 9, T = g.camY + 36, B = g.camY + H - 9;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (const q of this.mates.values()) {
+      const dx = q.x + 5 - x0, dy = q.y + 9 - y0, D = Math.hypot(dx, dy);
+      if (D <= 16) continue;
+      const ux = dx / D, uy = dy / D, edge = Math.min(ux > 0 ? (R - x0) / ux : ux < 0 ? (x0 - L) / -ux : 1e9, uy > 0 ? (B - y0) / uy : uy < 0 ? (y0 - T) / -uy : 1e9);
+      const b = Math.min(D - 7, edge);
+      if (b - a < 6) continue;
+      // it thins out when you stand together, and bright phases need a little more of it
+      const show = STREAM * Math.min(1, (D - 16) / 14) * (g.run.phase < 3 ? 1.25 : 1), f = Math.min(16, (b - a) / 5), ph = q.i * 2.1;
+      const soft = (s) => Math.max(0, Math.min(1, (s - a) / f, (b - s) / f));
+      const rgb = [1, 3, 5].map((i) => parseInt(q.color.slice(i, i + 2), 16));
+      ctx.beginPath();
+      for (let s = a; s <= b; s += 2) {
+        const w = Math.sin(s / 22 - t * 1.2 + ph) * 2 * Math.min(1, (s - a) / 30, (b - s) / 30);
+        ctx.lineTo(x0 + ux * s - uy * w, y0 + uy * s + ux * w);
+      }
+      const n = Math.max(8, Math.min(40, Math.round((b - a) / 8)));
+      for (const [width, alpha] of [[5, 0.16], [2, 0.22]]) {
+        const G = ctx.createLinearGradient(x0 + ux * a, y0 + uy * a, x0 + ux * b, y0 + uy * b);
+        for (let i = 0; i <= n; i++) {
+          const s = a + ((b - a) * i) / n;
+          G.addColorStop(i / n, `rgba(${rgb},${(alpha * show * soft(s) * (0.8 + 0.2 * Math.sin(s / 13 - t * 2.6 + ph))).toFixed(3)})`);
+        }
+        ctx.strokeStyle = G;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+      let id = -Math.floor((t * 16) / gap);
+      for (let s = a + ((t * 16) % gap); s < b; s += gap, id++) {
+        const r = Math.abs(Math.sin(id * 12.9898 + ph) * 43758.5) % 1, w = (r - 0.5) * 7 + Math.sin(t * 1.3 + id) * 1.2, d = r > 0.75 ? 2 : 1;
+        ctx.fillStyle = `rgba(${rgb.map((v) => Math.round(v + (255 - v) * r * 0.35))},${(0.75 * show * soft(s)).toFixed(3)})`;
+        ctx.fillRect(Math.round(x0 + ux * s - uy * w), Math.round(y0 + uy * s + ux * w), d, d);
+      }
+    }
+    ctx.restore();
+  }
+
   // Above teammates' heads (world space).
   drawLabels(ctx) {
     const g = this.g, p = g.player;
@@ -670,9 +784,15 @@ export class Coop {
       // off the screen: a small arrow at the edge
       const sx = q.x + 5 - g.camX, sy = q.y + 9 - g.camY;
       if (g.mapView || (sx > 0 && sx < W && sy > 26 && sy < H)) continue;
-      const a = Math.atan2(sy - H / 2, sx - W / 2), k = Math.min((W / 2 - 8) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - 36) / Math.abs(Math.sin(a) || 1e-6));
-      const ex = W / 2 + Math.cos(a) * k, ey = H / 2 + Math.sin(a) * k;
-      for (let i = 0; i < 5; i++) for (let j = -i; j <= i; j++) { ctx.fillStyle = q.color; ctx.fillRect(Math.round(ex - Math.cos(a) * i - Math.sin(a) * j * 0.7), Math.round(ey - Math.sin(a) * i + Math.cos(a) * j * 0.7), 1, 1); }
+      // where the line from you to them leaves the screen, and how many tiles away they are
+      const ox = p.x + 5 - g.camX, oy = p.y + 9 - g.camY, a = Math.atan2(sy - oy, sx - ox), c = Math.cos(a), n = Math.sin(a);
+      const k = Math.min(c > 0 ? (W - 7 - ox) / c : c < 0 ? (ox - 7) / -c : 1e9, n > 0 ? (H - 7 - oy) / n : n < 0 ? (oy - 34) / -n : 1e9);
+      const ex = ox + c * k, ey = oy + n * k, label = `P${q.i + 1} ${Math.round(Math.hypot(sx - ox, sy - oy) / TILE)}`;
+      for (const [grow, col] of [[1, '#1a1220'], [0, q.color]]) for (let i = 0; i < 5; i++) for (let j = -i; j <= i; j++) { ctx.fillStyle = col; ctx.fillRect(Math.round(ex - c * i - n * j * 0.7) - grow, Math.round(ey - n * i + c * j * 0.7) - grow, 1 + grow * 2, 1 + grow * 2); }
+      // the label goes beside the line, on the side with room
+      const beside = [1, -1].map((d) => [ex - c * 4 - n * d * 15, ey - n * 4 + c * d * 10 - 3]), room = ([x, y]) => Math.min(x - 16, W - 16 - x, y - 30, H - 10 - y);
+      const [lx, ly] = room(beside[0]) >= room(beside[1]) ? beside[0] : beside[1];
+      drawCentered(ctx, label, Math.round(Math.max(16, Math.min(W - 16, lx))), Math.round(Math.max(30, Math.min(H - 10, ly))), q.color);
     }
     if (p.down && !g.paused && !g.mapView) {
       const d = p.down, lv = g.run.lives;
