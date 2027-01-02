@@ -1,5 +1,6 @@
-// Hand-made levels: one puzzle room per phase, and the throne room where the
-// final boss waits. Each is drawn in ASCII and turned into the same shape of
+// Hand-made levels: the boss rooms and the practice room, plus the original
+// puzzle rooms. Puzzles are now generated (src/puzzlegen.js); the old designs
+// only step in if the generator ever came up empty. Each is drawn in ASCII and turned into the same shape of
 // level object the generator makes, so the game can play it the same way.
 //
 //   # rock   B brick   d dirt   c clay   = platform   H ladder   X metal block
@@ -8,6 +9,7 @@
 // Entities stand in the tile they are drawn in (feet at its bottom).
 
 import { T, CW, CH } from './levelgen.js';
+import { generatePuzzle } from './puzzlegen.js';
 
 const TILES = { '#': T.ROCK, B: T.BRICK, d: T.DIRT, q: T.DIRT, L: T.LAVA, c: T.CLAY, '=': T.PLAT, H: T.LADDER, X: T.BLOCK, g: T.GATE };
 
@@ -147,7 +149,7 @@ const WARDEN_ROOM = [
   '############################################',
 ];
 
-// Puzzle per phase. Later phases reuse the designs with enemies added.
+// The original puzzle of each phase (now the fallback).
 const PUZZLES = [
   { map: STEPS, name: 'Build the stairs', hint: 'The exit is on a high shelf. Dig the dirt, then right click to place it as steps.' },
   { map: BRIDGE, name: 'Bridge the gap', hint: 'The key is buried in the dirt down in the pit. Dig it out, then build a way across and up to the gate.' },
@@ -186,7 +188,12 @@ function build(rows, level, extra = []) {
   };
 }
 
-export function buildPuzzle(phase, level) {
+// A new puzzle for every seed; the game rolls a seed each time you walk in.
+export function buildPuzzle(phase, level, seed = 1) {
+  return generatePuzzle(seed, phase, level) || buildFixedPuzzle(phase, level);
+}
+
+export function buildFixedPuzzle(phase, level) {
   const pz = PUZZLES[Math.max(0, Math.min(4, phase - 1))];
   return { ...build(pz.map, level, pz.guards), puzzle: pz };
 }

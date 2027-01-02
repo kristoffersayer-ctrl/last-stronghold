@@ -1,6 +1,7 @@
 import { generateLevel, T, TILE, CW, CH, isSolid, SECRET_HITS } from './levelgen.js';
 import { themeFor, phaseName, PHASES } from './theme.js';
 import { buildPuzzle, buildBossRoom, buildPractice } from './rooms.js';
+import { lostSoil } from './puzzlegen.js';
 import { NODES, canVisit, difficulty, nodeTitle, PHASE_COUNT } from './worldmap.js';
 import { Sandbox } from './sandbox.js';
 import { Intro } from './intro.js';
@@ -19,6 +20,9 @@ import {
   makeCanvas, drawCritter, drawArcana, GEAR_FX, drawHuman, drawArmor, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
 import { drawText, drawCentered, textWidth } from './font.js';
+import { polish, silhouette } from './gfx/core.js';
+import { drawBack, drawFront, drawLight } from './gfx/side.js';
+import { drawBullet, eject, updateCases, drawCases } from './gfx/bullets.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
 import { input, mouse } from './input.js';
 import { sfx, toggleMute } from './sfx.js';
@@ -312,9 +316,10 @@ export class Game {
   }
 
   updateMap(dt) {
-    if (this.run?.dev && input.hit('devjump') && !this.dialog) return this.devJumpMenu();
-    if (input.hit('brew') && !this.dialog) this.brewMenu();
-    else if (this.dialog) this.updateDialog();
+    const busy = this.sandbox.fun.busy; // playing an activity: the keys are its own
+    if (this.run?.dev && input.hit('devjump') && !this.dialog && !busy) return this.devJumpMenu();
+    if (input.hit('brew') && !this.dialog && !busy) this.brewMenu();
+    else if (this.dialog) { this.updateDialog(); input.endFrame(); } // so the key that answered doesn't also talk or roll
     this.sandbox.update(dt);
   }
 
@@ -328,7 +333,48 @@ export class Game {
     if (run.cleared.includes(id)) return;
     sfx('door');
     run.inLevel = id;
+    if (n.kind === 'puzzle') this.rollPuzzle();
     this.startLevel(difficulty(run.phase, id), id);
+  }
+
+  // A new puzzle every time you walk in (Kris), and never the same mix of
+  // chambers twice in a row. Kept in the run so a page reload brings it back.
+  rollPuzzle() {
+    const run = this.run, n = difficulty(run.phase, 'pz');
+    for (let i = 0; i < 8; i++) {
+      run.puzzleSeed = (Math.random() * 4294967296) >>> 0;
+      const name = buildPuzzle(run.phase, n, run.puzzleSeed).puzzle.name;
+      if (name === this.lastPuzzle) continue;
+      this.lastPuzzle = name;
+      break;
+    }
+  }
+
+  // Puzzle rooms: if dirt was destroyed or left out of reach and there isn't
+  // enough to finish the chamber you're in, its soil grows back.
+  regrowSoil(dt) {
+    const p = this.player;
+    if (!this.lvl.stages || (this.soilT = (this.soilT ?? 2) - dt) > 0) return;
+    this.soilT = 2;
+    if (!p.onGround) return;
+    const tx = Math.floor((p.x + p.w / 2) / TILE), ty = Math.floor((p.y + p.h - 1) / TILE);
+    const blocked = (x, y) => {
+      const box = { x: x * TILE, y: y * TILE, w: TILE, h: TILE };
+      return overlap(box, p) || this.guards.some((e) => overlap(box, e));
+    };
+    const back = lostSoil(this.lvl, this.grid, tx, ty, this.run.dirt, this.openedGates, blocked);
+    for (const c of back) {
+      this.setTile(c.x, c.y, T.DIRT);
+      this.placed.set(c.y * this.lvl.width + c.x, 10); // counts as placed: no digging XP from it
+      this.burst(c.x * TILE + 8, c.y * TILE + 8, this.theme.dirt, 6, 40);
+    }
+    if (back.length) this.log('The ground shifts, and fresh dirt pushes up where the old soil was.', '#c9a070');
+  }
+
+  // Ground a human will walk on: solid or a ledge, but not lava.
+  footing(x, y) {
+    const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+    return (this.solid(tx, ty) && this.tile(tx, ty) !== T.LAVA) || this.oneWay(tx, ty);
   }
 
   // Called when you walk out of a level's exit.
@@ -471,7 +517,7 @@ export class Game {
     run.level = n;
     this.setTheme(run.phase, node.step || 2);
     const bossType = PHASE_BOSS[run.phase - 1];
-    const lvl = id === 'practice' ? buildPractice() : bossRoom ? buildBossRoom(n, run.phase) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n) : generateLevel((run.seed + n * 7919) >>> 0, n, { phase: run.phase });
+    const lvl = id === 'practice' ? buildPractice() : bossRoom ? buildBossRoom(n, run.phase) : node.kind === 'puzzle' ? buildPuzzle(run.phase, n, run.puzzleSeed ?? run.seed) : generateLevel((run.seed + n * 7919) >>> 0, n, { phase: run.phase });
     if (bossRoom) this.theme.light = Math.min(this.theme.light, 0.45); // boss rooms are lit up for the fight
     this.levelLabel = id === 'practice' ? 'Practice' : bossRoom ? (run.phase === PHASE_COUNT ? 'The Deep Cell' : 'Boss room') : nodeTitle(run.phase, id);
     this.door = null;
@@ -501,6 +547,7 @@ export class Game {
     this.pickups = [];
     this.popups = [];
     this.particles = [];
+    this.cases = []; // spent brass
     this.grenades = [];
     this.clouds = []; // blast areas being shown, and mustard gas while it lingers
     this.keysHeld = new Set();
@@ -872,7 +919,7 @@ export class Game {
     } else if (this.run.noclip) this.noclipMove(dt, dir, upHeld, downHeld);
     else this.movePlayer(dt, dir, upHeld, downHeld);
     this.heavySteps(dt, vy0, wasGround);
-    // lava (phase 3 puzzle): touching it burns for a heart and bounces you up
+    // lava (puzzle rooms): touching it burns for a heart and bounces you up
     if (!this.run.noclip && this.touchingLava()) {
       if (p.inv <= 0 && !this.run.god) {
         this.popup('Hot!', p.x + 5, p.y - 10, '#ff8a2a');
@@ -924,6 +971,7 @@ export class Game {
       this.ui && (this.ui.mapDirty = true);
     }
 
+    this.regrowSoil(dt);
     this.updateInteractions(dt);
     if (this.state !== 'play' || !this.run) return; // left the level (practice door, boss room...)
     for (const f of this.forage) if (!f.taken && overlap(p, f)) { f.taken = true; this.gather(f.id, f.x + 4, f.y); }
@@ -1264,7 +1312,7 @@ export class Game {
       if (!input.down(k)) p.dbl[k] = false;
     }
     // with diggable ground overhead, a double-tapped W digs instead of jumping again
-    const digUp = p.dbl.up && !!this.digTime(this.tile(ptx, Math.floor((p.y - 4) / TILE)));
+    const digUp = p.dbl.up && !!this.digTime(this.tile(ptx, Math.floor((p.y + p.h - PH - 4) / TILE)));
     const jumpHit = !digUp && (input.hit('jump') || (input.hit('up') && !onLadder && !p.climb));
     const jumpHeld = !digUp && (input.down('jump') || (input.down('up') && !p.climb));
     p.drop = p.onGround && p.dbl.down && this.oneWay(ptx, footTy) && !ladderBelow;
@@ -1661,7 +1709,7 @@ export class Game {
       // dirt at your feet, middle or just your head all count
       for (const y of [p.y + p.h / 2, p.y + p.h - 2, p.y + 1]) if (diggable(tx, Math.floor(y / TILE))) return dir > 0 ? 'right' : 'left';
     }
-    if (upHeld && (p.onGround || p.climb) && diggable(cx, Math.floor((p.y - 4) / TILE))) return 'up';
+    if (upHeld && (p.onGround || p.climb) && diggable(cx, Math.floor((p.y + p.h - PH - 4) / TILE))) return 'up';
     const below = Math.floor((p.y + p.h + 1) / TILE);
     // (not while crouch-walking with A/D held)
     if (downHeld && !dir && (p.onGround || p.climb) && diggable(cx, below) && this.tile(cx, below) !== T.LADDER) return 'down';
@@ -1688,7 +1736,7 @@ export class Game {
     const way = dbl || (downHeld ? 'down' : upHeld ? 'up' : p.face > 0 ? 'right' : 'left');
     let tx, ty;
     if (way === 'down') { tx = cx; ty = Math.floor((p.y + p.h + 1) / TILE); }
-    else if (way === 'up') { tx = cx; ty = Math.floor((p.y - 4) / TILE); }
+    else if (way === 'up') { tx = cx; ty = Math.floor((p.y + p.h - PH - 4) / TILE); }
     else {
       tx = Math.floor((way === 'right' ? p.x + p.w + 2 : p.x - 2) / TILE);
       // dig whatever is in the way: middle first, then feet, then head
@@ -1854,11 +1902,12 @@ export class Game {
       const sp = w.speed * this.items.bulletSpeed * (w.pellets ? rnd(0.85, 1.1) : 1);
       this.bullets.push({
         x: p.x + p.w / 2 + Math.cos(this.aim) * 12, y: p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 12, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
-        dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage * (mods.scope ? SCOPE_DAMAGE : 1), pierce: w.pierce, splash: w.splash, friendly: true, t: w.life || (w.splash ? 2 : 0.9), hit: new Set(), color: w.color,
+        dmg: w.dmg * this.fx.damage * this.gear.dmg * this.items.damage * (mods.scope ? SCOPE_DAMAGE : 1), pierce: w.pierce, splash: w.splash, friendly: true, t: w.life || (w.splash ? 2 : 0.9), small: !!w.pellets, hit: new Set(), color: w.color,
         air: !p.onGround && !p.climb, // jumping or falling: a kill with this shot scores double
       });
     }
     if (w.pellets) p.vx -= Math.cos(this.aim) * 30; // a little kick
+    if (!w.splash) eject(this.cases, p.x + p.w / 2 + Math.cos(this.aim) * 5, p.y + (p.duck ? 2 : 6) + Math.sin(this.aim) * 5 - 2, Math.cos(this.aim) < 0 ? -1 : 1, w.cls);
     if (p.fmjArmed && !w.splash && run.fmj > 0) {
       const b = this.bullets[this.bullets.length - 1];
       b.fmj = true;
@@ -2091,13 +2140,13 @@ export class Game {
         // turn at walls and ledges first, then walk the new way (setting the
         // speed first made them bump the same wall every other frame)
         const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-        if (e.hitWall === e.dir || (e.onGround && !this.solidAt(ax, e.y + e.h + 2) && !this.oneWay(Math.floor(ax / TILE), Math.floor((e.y + e.h + 2) / TILE))) || this.solidAt(ax, e.y + e.h / 2)) e.dir *= -1;
+        if (e.hitWall === e.dir || (e.onGround && !this.footing(ax, e.y + e.h + 2)) || this.solidAt(ax, e.y + e.h / 2)) e.dir *= -1;
         e.vx = e.dir * d.speed;
       }
       // don't walk off ledges while chasing either
       if (e.alerted && e.vx && e.onGround) {
         const ax = e.vx > 0 ? e.x + e.w + 1 : e.x - 1;
-        if (!this.solidAt(ax, e.y + e.h + 2) && !this.oneWay(Math.floor(ax / TILE), Math.floor((e.y + e.h + 2) / TILE))) e.vx = 0;
+        if (!this.footing(ax, e.y + e.h + 2)) e.vx = 0;
       }
       this.moveBody(e, dt);
       if (overlap(p, e)) {
@@ -2199,7 +2248,7 @@ export class Game {
       const dmg = WARDEN_FOOT.dmg[dist < 55 ? 0 : dist < 100 ? 1 : 2];
       for (let i = 0; i < 7; i++) {
         const sa = a + (i - 3) * 0.09 + rnd(-0.03, 0.03), sp = rnd(240, 280);
-        this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: WARDEN_FOOT.pelletLife, dmg });
+        this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: WARDEN_FOOT.pelletLife, dmg, small: true });
       }
       this.burst(gx, gy, '#ffd23f', 5, 60);
       e.aim = 0.3;
@@ -2279,7 +2328,7 @@ export class Game {
     if (e.cd <= 0) {
       const dist = Math.hypot(dx, dy), gx = ex + e.dir * 10, gy = e.y + 12, a = Math.atan2(p.y + 7 - gy, p.x + 5 - gx);
       if (dist < 120) {
-        for (let i = 0; i < 6; i++) { const sa = a + (i - 2.5) * 0.1, sp = rnd(230, 270); this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: 0.45, dmg: dist < 60 ? 1.5 : 1 }); }
+        for (let i = 0; i < 6; i++) { const sa = a + (i - 2.5) * 0.1, sp = rnd(230, 270); this.bullets.push({ x: gx, y: gy, vx: Math.cos(sa) * sp, vy: Math.sin(sa) * sp, friendly: false, t: 0.45, dmg: dist < 60 ? 1.5 : 1, small: true }); }
         e.cd = 1.0;
       } else {
         for (let i = -1; i <= 1; i++) this.bullets.push({ x: gx, y: gy, vx: Math.cos(a + i * 0.1) * 200, vy: Math.sin(a + i * 0.1) * 200, friendly: false, t: 2, dmg: 0.5 });
@@ -2486,7 +2535,7 @@ export class Game {
     const spread = d.shot === 'pellets' ? [-0.18, 0, 0.18] : [rnd(-miss, miss)];
     for (const s of spread) {
       const a = ang + s;
-      this.bullets.push({ x: ex + e.dir * 11, y: gy, vx: e.dir * Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, friendly: false, t: d.shot === 'pellets' ? 0.7 : 2.2, dmg: d.dmg });
+      this.bullets.push({ x: ex + e.dir * 11, y: gy, vx: e.dir * Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, friendly: false, t: d.shot === 'pellets' ? 0.7 : 2.2, dmg: d.dmg, small: d.shot === 'pellets' });
     }
     sfx('enemyShoot');
   }
@@ -3100,6 +3149,7 @@ export class Game {
         this.collect(k.item, k.x + 4, k.y);
       }
     }
+    updateCases(this.cases, dt, (x, y, from) => this.solidAt(x, y) || (this.tile(Math.floor(x / TILE), Math.floor(y / TILE)) === T.PLAT && Math.floor(y / TILE) > Math.floor(from / TILE)));
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const q = this.particles[i];
       q.x += q.vx * dt;
@@ -3467,10 +3517,23 @@ export class Game {
     ctx.restore();
   }
 
+  // Medium and up: a soft shadow on the wall behind a sprite.
+  castShadow(img, x, y, flip, scale) {
+    const ctx = this.ctx, [dx, dy, a] = this.wallShadow, w = img.width * scale;
+    ctx.save();
+    ctx.globalAlpha *= a;
+    ctx.translate(x + dx + (flip ? w : 0), y + dy);
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(silhouette(img), 0, 0, w, img.height * scale);
+    ctx.restore();
+  }
+
   sprite(img, x, y, flip = false, scale = 1) {
     const ctx = this.ctx;
+    img = polish(img);
     x = Math.round(x);
     y = Math.round(y);
+    if (this.wallShadow) this.castShadow(img, x, y, flip, scale);
     if (!flip) return ctx.drawImage(img, x, y, img.width * scale, img.height * scale);
     ctx.save();
     ctx.translate(x + img.width * scale, y);
@@ -3530,7 +3593,7 @@ export class Game {
   critter(frames, frame, x, y, flip, weapon, scale = 1, aim = null) {
     this.sprite(frames[frame], x, y, flip, scale);
     if (!weapon) return;
-    const img = this.sprites.weapons[weapon];
+    const img = polish(this.sprites.weapons[weapon]);
     const bob = frame === 1 || frame === 2 ? 1 : 0;
     if (aim === null) {
       const gx = flip ? x + (24 - 13 - img.width) * scale : x + 13 * scale;
@@ -3680,17 +3743,7 @@ export class Game {
     const c0 = Math.max(0, Math.floor(camX / TILE)), c1 = Math.min(lvl.width - 1, c0 + W / TILE + 1);
     const r0 = Math.max(0, Math.floor(camY / TILE)), r1 = Math.min(lvl.height - 1, r0 + Math.ceil(HPX / TILE) + 1);
     const tiles = this.tiles, grid = this.grid, LW = lvl.width;
-    for (let y = r0; y <= r1; y++)
-      for (let x = c0; x <= c1; x++) {
-        let c = grid[y * LW + x];
-        const px = x * TILE, py = y * TILE;
-        if (c === T.AIR || c === T.PLAT || c === T.LADDER) ctx.drawImage(tiles.back ? tiles.back[((x * 73856093) ^ (y * 19349663)) >>> 0 & 3] : tiles[0], px, py);
-        if (c === T.AIR) continue;
-        if (c === T.DIRT && y > 0 && grid[(y - 1) * LW + x] === T.AIR) c = 9;
-        if (c === T.LAVA) { this.drawLava(px, py, x, grid[(y - 1) * LW + x] !== T.LAVA); continue; }
-        ctx.drawImage(tiles[c], px, py);
-      }
-    if (this.theme.torches) this.drawTorches(c0, c1, r0, r1);
+    drawBack(this, ctx, camX, camY, W, HPX);
     this.drawUtilityFx();
     for (const [idx, hp] of this.placed) {
       const x = idx % LW, y = (idx / LW) | 0;
@@ -3899,38 +3952,12 @@ export class Game {
       if (p.dodgeT <= 0) this.drawGearFx(Math.round(sx), Math.round(sy), p.face < 0);
       ctx.restore();
     }
-    for (const b of this.bullets) {
-      const bx = Math.round(b.x), by = Math.round(b.y);
-      if (b.splash) {
-        ctx.fillStyle = '#5f6f4a';
-        ctx.fillRect(bx - 4, by - 2, 8, 4);
-        ctx.fillStyle = '#ffb030';
-        ctx.fillRect(b.vx > 0 ? bx - 6 : bx + 4, by - 1, 2, 2);
-        continue;
-      }
-      if (b.kind === 'bag') {
-        ctx.fillStyle = '#22252c';
-        ctx.fillRect(bx - 3, by - 3, 6, 6);
-        ctx.fillStyle = '#3a3e48';
-        ctx.fillRect(bx - 1, by - 5, 2, 2);
-        continue;
-      }
-      if (b.kind === 'shell') {
-        ctx.fillStyle = '#4f5a32';
-        ctx.fillRect(bx - 2, by - 2, 5, 5);
-        ctx.fillStyle = '#ffb030';
-        ctx.fillRect(bx - 1, by - 1, 2, 2);
-        continue;
-      }
-      ctx.fillStyle = b.friendly ? b.color : '#ff5a4a';
-      ctx.fillRect(bx - 2, by - 1, 4, 2);
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(bx - 1, by - 1, 2, 1);
-    }
+    drawCases(ctx, this.cases);
     for (const q of this.particles) {
       ctx.fillStyle = q.color;
       ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
     }
+    drawFront(this, ctx, camX, camY, W, HPX);
     // secret rooms look like blank (solid) rooms until a brick of theirs is shot out
     for (const sc of this.lvl.secrets || []) {
       if (sc.open || (sc.open = sc.door.some(([x, y]) => this.tile(x, y) !== T.SECRET))) continue;
@@ -3974,20 +4001,46 @@ export class Game {
     }
     // darkness closes in on later levels
     const light = this.mapView ? 0 : this.theme.light * (this.items?.light ?? 1);
-    if (light > 0) {
-      const px = p.x + 5 - camX, py = p.y + 7 - camY;
-      const g = ctx.createRadialGradient(px, py, 30, px, py, 230);
-      g.addColorStop(0, 'rgba(8,4,14,0)');
-      g.addColorStop(1, `rgba(8,4,14,${light})`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, HPX);
-    }
-    if (this.theme.torches || this.route?.length) {
+    if (!this.mapView) drawLight(this, ctx, camX, camY, W, HPX, light);
+    // bullets go on top of the darkness: no glow, but always easy to see
+    ctx.save();
+    ctx.translate(-camX + sx, -camY);
+    this.drawRounds(ctx);
+    ctx.restore();
+    if (this.route?.length) {
       ctx.save();
       ctx.translate(-camX + sx, -camY);
-      if (this.theme.torches) this.drawTorches(c0, c1, r0, r1, true);
       this.drawRoute(); // above the darkness, so the route stays readable
       ctx.restore();
+    }
+  }
+
+  // Everything that flies out of a gun (world space).
+  drawRounds(ctx) {
+    for (const b of this.bullets) {
+      const bx = Math.round(b.x), by = Math.round(b.y);
+      if (b.splash) {
+        ctx.fillStyle = '#5f6f4a';
+        ctx.fillRect(bx - 4, by - 2, 8, 4);
+        ctx.fillStyle = '#ffb030';
+        ctx.fillRect(b.vx > 0 ? bx - 6 : bx + 4, by - 1, 2, 2);
+        continue;
+      }
+      if (b.kind === 'bag') {
+        ctx.fillStyle = '#22252c';
+        ctx.fillRect(bx - 3, by - 3, 6, 6);
+        ctx.fillStyle = '#3a3e48';
+        ctx.fillRect(bx - 1, by - 5, 2, 2);
+        continue;
+      }
+      if (b.kind === 'shell') {
+        ctx.fillStyle = '#4f5a32';
+        ctx.fillRect(bx - 2, by - 2, 5, 5);
+        ctx.fillStyle = '#ffb030';
+        ctx.fillRect(bx - 1, by - 1, 2, 2);
+        continue;
+      }
+      drawBullet(ctx, b);
     }
   }
 
@@ -4028,43 +4081,6 @@ export class Game {
     };
     for (const e of this.guards) if (e.stun > 0) stars(e);
     if (this.player.stun > 0) stars(this.player);
-  }
-
-  // Dungeon wall torches: a few open wall tiles that sit one tile above a floor
-  // get a sconce with a flickering flame and a warm pool of light.
-  torchAt(x, y) {
-    const LW = this.lvl.width, g = this.grid;
-    if (((x * 31 + y * 17) % 23) !== 0 || y < 1 || y + 2 >= this.lvl.height) return false;
-    return g[y * LW + x] === T.AIR && g[(y + 1) * LW + x] === T.AIR && isSolid(g[(y + 2) * LW + x]);
-  }
-
-  // Two passes: the sconces with the walls, then the flames and their glow on top
-  // of the darkness, so torches still shine at the edge of what you can see.
-  drawTorches(c0, c1, r0, r1, glow = false) {
-    const ctx = this.ctx, t = this.t;
-    for (let y = r0; y <= r1; y++)
-      for (let x = c0; x <= c1; x++) {
-        if (!this.torchAt(x, y)) continue;
-        const px = x * TILE + 7, py = y * TILE + 6, f = Math.sin(t * 13 + x) * 0.5 + Math.sin(t * 7.3 + y * 3) * 0.5;
-        if (!glow) {
-          ctx.fillStyle = '#2a2520'; ctx.fillRect(px - 1, py + 5, 4, 2); ctx.fillRect(px, py + 7, 2, 3); // iron sconce
-          ctx.fillStyle = '#5a4028'; ctx.fillRect(px, py + 2, 2, 4); // torch handle
-          continue;
-        }
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = '#ff9a3e';
-        for (const [r, a] of [[26 + f * 2, 0.06], [16, 0.08], [8, 0.12]]) {
-          ctx.globalAlpha = a;
-          ctx.beginPath();
-          ctx.arc(px + 1, py, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.fillStyle = '#ff6a1a'; ctx.fillRect(px - 1, py - 2 - (f > 0 ? 1 : 0), 4, 4 + (f > 0 ? 1 : 0));
-        ctx.fillStyle = '#ffd23f'; ctx.fillRect(px, py - 1, 2, 2);
-        if (f > 0.6) { ctx.fillStyle = '#ff9a3e'; ctx.fillRect(px + (f > 0.8 ? 2 : -1), py - 4, 1, 1); }
-      }
   }
 
   // Freed prisoners: small icons under the top bar. A newly freed one crawls
@@ -4380,9 +4396,11 @@ export class Game {
       ctx.fillStyle = i < run.phase - 1 ? '#5ad24a' : i === run.phase - 1 ? '#ffd23f' : '#4a2f48';
       ctx.fillRect(W - 6 - (PHASE_COUNT - i) * 8, 13, 6, 5);
     }
-    drawText(ctx, "WASD to walk, Space to roll. E at a door to go in, or next to someone to talk", 6, HPX - 16, "#c9ced8");
+    const fun = this.sandbox.fun;
+    drawText(ctx, fun.hint || "WASD to walk, Space to roll. E at a door to go in, or next to someone to talk", 6, HPX - 16, fun.hint ? '#8ad0ff' : '#c9ced8');
     const goal = run.phase === PHASE_COUNT ? 'The king waits at the end' : `Beat the Gate dungeon and ${ENEMIES[PHASE_BOSS[run.phase - 1]].name}`;
     drawText(ctx, goal, 6, HPX - 8, '#9cf0a0');
+    if (textWidth(goal) + textWidth(fun.tally) + 24 < W) drawText(ctx, fun.tally, W - 6 - textWidth(fun.tally), HPX - 8, '#8ad0ff');
     if (this.state === 'shop') {
       ctx.fillStyle = 'rgba(20,12,28,0.7)';
       ctx.fillRect(W / 2 - 70, 40, 140, 100);

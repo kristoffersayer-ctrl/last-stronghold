@@ -16,6 +16,8 @@ import { CAST, CROWD, BARKS, CROWD_NAMES, CROWD_LINES, SPECIES, HUMANS, SARGE } 
 import { SHOPKEEPER } from './animals.js';
 import { input } from './input.js';
 import { sfx } from './sfx.js';
+import * as town from './gfx/town.js'; // ground, shading and light
+import { Fun, FUN_PROPS } from './activities.js';
 
 export const ST = 16; // sandbox tile size in pixels
 
@@ -87,6 +89,7 @@ function ellipse(x, cx, cy, rx, ry, c) {
 }
 
 const PROPS = {
+  ...FUN_PROPS, // the activities' stands, noticeboard and goal (src/activities.js)
   tree: { w: 1, h: 1, cw: 30, ch: 34, ox: -7, oy: -18, art(R, D, P, v) {
     const leaf = v % 7 === 3 ? ['#a8701a', '#d89a2a', '#f2c050'] : ['#2f7a2e', '#45a040', '#78c860'];
     R(13, 20, 4, 14, '#6a4a2a'); R(12, 31, 6, 2, '#5a3a20');
@@ -236,6 +239,13 @@ function artFor(type, phase, v) {
   propArt.set(key, c);
   return c;
 }
+
+// A prop's image, where it is drawn (map pixels) and its footprint in tiles.
+function propImg(q, phase) {
+  const d = PROPS[q.type];
+  return [artFor(q.type, phase, VARIED.has(q.type) ? q.v % 8 : 0), q.tx * ST + d.ox, q.ty * ST + d.oy, d.w, d.h];
+}
+const VARIED = new Set(['tree', 'stall', 'hedge', 'tent', 'statue', 'bush']);
 
 // Character sprites, built once per species: idle and two walk frames.
 const npcArt = new Map();
@@ -387,6 +397,10 @@ export class Sandbox {
     // the landmark in the middle of the plaza, and this phase's set pieces
     this.landmarks(px, py);
 
+    // things to do: activity spots, noticeboard, ball and goal
+    this.fun = new Fun(this);
+    this.fun.place();
+
     // scattered props
     const SCATTER = [
       [['tree', 8], ['bush', 3], ['rock', 2], ['hay', 1], ['log', 1], ['scarecrow', 0.4]],
@@ -408,6 +422,7 @@ export class Sandbox {
       const side = rng.int(0, 3), tx = side === 0 ? 2 : side === 1 ? cols - 3 : rng.int(2, cols - 3), ty = side >= 2 ? (side === 2 ? 3 : rows - 3) : rng.int(3, rows - 3);
       if (this.free(tx, ty, 1, 1)) this.addProp('tree', tx, ty);
     }
+    this.fun.hide(); // the keepsakes
     // wall dressing: banners in the castle, chains in the dungeon
     if (phase >= 4) for (let x = 4; x < cols - 4; x += phase === 4 ? 6 : 9) if (!this.solidRun(x, 3)) this.props.push({ type: phase === 4 ? 'banner' : 'chains', tx: x, ty: 1, w: 1, h: 1, v: x, wall: true });
 
@@ -516,6 +531,7 @@ export class Sandbox {
       this.light((px + 0.5) * ST, (py + 0.5) * ST, 40, 0.12);
       // cells for the human prisoners along the top wall
       for (const c of CAST[4].filter((c) => c.cell)) {
+        delete c._cell; // left over from another run's layout
         const [tx] = this.spot(c.at);
         if (this.free(tx - 1, 3, 3, 2)) { this.place('cell', tx - 1, 3); this.place('bars', tx - 1, 4, { solid: false }); c._cell = { tx: tx - 1, ty: 3 }; }
       }
@@ -541,6 +557,9 @@ export class Sandbox {
         addNpc(c, (c._cell.tx + 1.5) * ST, (c._cell.ty + 1) * ST + 10).caged = true;
         continue;
       }
+      // whoever runs an activity stands by it
+      const post = this.fun.hostSpot(c.id);
+      if (post) { addNpc({ ...c, do: 'stand' }, ...post.host); continue; }
       const [x, y] = this.freeNear(this.spot(c.at));
       addNpc(c, x, y);
     }
@@ -607,12 +626,15 @@ export class Sandbox {
     return [(tx + 0.5) * ST, (ty + 0.5) * ST];
   }
 
+  frames(species) { return framesFor(species); }
+
   // Put the player in front of a stop (where they just came out).
   placeAt(id) {
     const s = this.stops[id] || this.stops.start;
     Object.assign(this.player, { x: s.spawn.x, y: s.spawn.y, moving: false, roll: null });
     if (this.blocked(this.player.x, this.player.y, 5, 3)) { const [x, y] = this.freeNear([Math.floor(s.spawn.x / ST), Math.floor(s.spawn.y / ST)]); this.player.x = x; this.player.y = y; }
     this.notes = [];
+    this.fun.reset();
     const sarge = this.npcs.find((n) => n.id === SARGE.id);
     if (sarge && !sarge.talked && (id || 'start') === 'start') this.g.log(`${SARGE.name} is waving at you from right by the camp. Walk up and press E to talk.`, '#ffd23f');
   }
@@ -641,7 +663,7 @@ export class Sandbox {
     this.t += dt;
     // talking: everyone keeps going, except whoever is talking to you
     if (!g.dialog) for (const n of this.npcs) n.talking = false;
-    if (!g.dialog) {
+    if (!g.dialog && !this.fun.frozen) {
       const dx = (input.down('right') || input.down('aimRight') ? 1 : 0) - (input.down('left') || input.down('aimLeft') ? 1 : 0);
       const dy = (input.down('down') || input.down('aimDown') ? 1 : 0) - (input.down('up') || input.down('aimUp') ? 1 : 0);
       p.moving = !!(dx || dy);
@@ -668,10 +690,11 @@ export class Sandbox {
         if (dx) p.flip = dx < 0;
         p.anim += dt;
       }
-      if (input.hit('talk') || input.hit('ok')) this.interact();
+      if ((input.hit('talk') || input.hit('ok')) && !this.fun.busy) this.interact();
     } else p.moving = false;
 
     this.updateNpcs(dt);
+    this.fun.update(dt);
     this.updateCritters(dt);
     this.updateParts(dt);
     for (const n of this.notes) n.t -= dt;
@@ -708,6 +731,7 @@ export class Sandbox {
     if (s) return this.tryEnter(s.id);
     const st = this.nearStation();
     if (st) return st.kind === 'bench' ? this.g.benchMenu() : this.g.brewMenu();
+    if (this.fun.interact()) return;
     const n = this.nearNpc();
     if (n) this.talk(n);
   }
@@ -770,6 +794,7 @@ export class Sandbox {
   updateNpcs(dt) {
     const p = this.player, rng = this.rng;
     for (const n of this.npcs) {
+      if (n.busy) continue; // in the middle of an activity
       n.bub && (n.bub.t -= dt) <= 0 && (n.bub = null);
       // the sergeant calls out on her own clock: every 6-9 ticks
       if (n.id === SARGE.id && !n.talking && (n.barkT -= dt) <= 0) {
@@ -947,10 +972,7 @@ export class Sandbox {
     ctx.fillRect(0, 0, W, H);
 
     // ground
-    const c0 = Math.max(0, Math.floor(cx / ST)), c1 = Math.min(this.cols - 1, Math.floor((cx + W) / ST));
-    const r0 = Math.max(0, Math.floor(cy / ST)), r1 = Math.min(this.rows - 1, Math.floor((cy + H) / ST) + 1);
-    for (let ty = r0; ty <= r1; ty++)
-      for (let tx = c0; tx <= c1; tx++) this.drawTile(ctx, R, tx, ty);
+    if (!town.ground(this, ctx, cx, cy, W, H, ox, oy, (q) => propImg(q, this.phase), g.playerFrames()[0])) { ctx.fillStyle = '#0c0818'; ctx.fillRect(0, 0, W, H); return; }
 
     // props, people and critters, back to front
     const list = [];
@@ -962,6 +984,7 @@ export class Sandbox {
     for (const n of this.npcs) if (n.x > cx - 20 && n.x < cx + W + 20 && n.y > cy - 10 && n.y < cy + H + 30) list.push({ y: n.y, f: () => this.drawChar(ctx, R, n, n.frames, ox, oy) });
     for (const c of this.critters) if (c.st !== 'gone' && c.x > cx - 10 && c.x < cx + W + 10 && c.y > cy - 10 && c.y < cy + H + 40) list.push({ y: c.y + (c.z > 20 ? 400 : 0), f: () => this.drawCritter(R, c) });
     list.push({ y: p.y, f: () => this.drawPlayer(ctx, R, ox, oy) });
+    list.push(...this.fun.drawList(ctx, R, ox, oy));
     list.sort((a, b) => a.y - b.y);
     for (const e of list) e.f();
 
@@ -972,8 +995,7 @@ export class Sandbox {
     }
 
     // darkness and light
-    if (P.tint) { ctx.fillStyle = P.tint; ctx.fillRect(0, 0, W, H); }
-    if (P.dark) this.drawDark(ctx, W, H, ox, oy);
+    town.light(this, ctx, W, H, ox, oy);
 
     // signs over the stops, speech bubbles and prompts
     for (const s of Object.values(this.stops)) if (s.p) this.drawSign(ctx, s, ox, oy, W);
@@ -984,93 +1006,24 @@ export class Sandbox {
       }
     }
     for (const nt of this.notes) this.bubble(ctx, nt.text, nt.x + ox, nt.y + oy, nt.color === '#9cf0a0' ? '#1a3a1a' : '#3a1a1a', nt.color);
-    if (!g.dialog) {
+    if (!g.dialog && !this.fun.busy) {
       const door = this.nearDoor(), st = door ? null : this.nearStation();
-      const n = door || st ? null : this.nearNpc();
+      const n = door || st || this.fun.near() ? null : this.nearNpc();
       if (st) this.bubble(ctx, st.kind === 'bench' ? 'E: GUNSMITHING' : 'E: BREW', st.x + ox, st.y + oy - 34 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
       if (door) {
         const ok = canVisit(door.id, run.cleared);
         if (ok) this.bubble(ctx, `E: GO IN`, door.door.x + ox, door.door.y + oy - 20 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
       } else if (n) this.bubble(ctx, 'E: TALK', n.x + ox, n.y + oy - 42 + Math.round(Math.sin(t * 5)), '#1a1220', '#ffd23f');
     }
-  }
-
-  drawTile(ctx, R, tx, ty) {
-    const P = this.P, i = this.idx(tx, ty), gnd = this.ground[i], x = tx * ST, y = ty * ST, ph = this.phase;
-    const h = (tx * 73856093) ^ (ty * 19349663), v = (h >>> 0) % 7;
-    if (gnd === G.WALL) {
-      const below = ty + 1 < this.rows && this.ground[i + this.cols] !== G.WALL;
-      if (below) {
-        R(x, y, ST, ST, P.wf);
-        R(x, y, ST, 3, P.wt);
-        if (ph === 1) { R(x + 3 + (v % 3), y + 6, 3, 10, '#4a3420'); R(x, y - 6, ST, 9, P.wt); R(x + (v * 3) % 12, y - 8, 6, 4, P.wd); }
-        else if (ph === 2) { R(x, y + 3, ST, 1, P.wd); if (tx % 4 === 1) { R(x + 3, y + 6, 10, 8, '#3a4a6a'); R(x + 3, y + 6, 10, 1, P.wd); R(x + 7, y + 6, 1, 8, P.wd); R(x + 2, y + 14, 12, 2, '#a8784a'); } else R(x + (v % 2 ? 0 : 15), y + 3, 1, 13, P.wd); }
-        else if (ph === 3) { R(x + (v * 5) % 13, y + 6 + (v % 6), 2, 2, P.wd); R(x + ((v + 3) * 7) % 13, y + 10, 2, 2, '#1f4a1c'); }
-        else if (ph === 4) { for (let b = 4; b < ST; b += 4) R(x, y + b, ST, 1, P.wd); R(x + ((ty * 3 + tx) % 2 ? 4 : 11), y + 4, 1, 12, P.wd); }
-        else { R(x + (v * 3) % 10, y + 5, 5, 4, P.s2); R(x + (v * 5) % 11, y + 11, 4, 3, P.s3); if (v === 2) R(x + 2, y + 3, 6, 2, P.wd); }
-      } else {
-        R(x, y, ST, ST, P.wt);
-        if (ph === 1) { R(x + (v * 5) % 12, y + (v * 3) % 12, 5, 4, P.wd); R(x + ((v + 2) * 7) % 12, y + ((v + 1) * 5) % 12, 4, 3, '#2a6428'); }
-        else if (ph === 2) { R(x, y + (tx % 2 ? 4 : 10), ST, 1, '#8a2a24'); }
-        else if (ph === 3) { R(x + (v * 5) % 12, y + (v * 3) % 12, 3, 3, P.wd); }
-        else if (ph === 4) { R(x, y, ST, 1, '#8a8aa0'); R(x + 4 * (v % 3), y + 6, 4, 4, P.wd); }
-        else { R(x + (v * 3) % 12, y + (v * 5) % 12, 4, 3, P.s3); }
-      }
-      return;
-    }
-    if (gnd === G.WATER) {
-      R(x, y, ST, ST, P.w1);
-      const s = Math.sin(this.t * 2 + tx * 1.7 + ty * 2.3);
-      if (s > 0.4) R(x + (v * 3) % 10, y + 5 + (v % 5), 4, 1, P.w2);
-      if (this.decor[i] === 11) { R(x + 4, y + 6, 7, 5, '#3f9a3a'); R(x + 7, y + 6, 1, 3, P.w1); if (v === 1) R(x + 6, y + 7, 2, 2, '#ff8ac0'); }
-      // edge against land
-      if (ty > 0 && this.ground[i - this.cols] !== G.WATER) R(x, y, ST, 2, P.w2);
-      return;
-    }
-    const path = gnd === G.PATH, plaza = gnd === G.PLAZA;
-    const a = path ? (v % 2 ? P.p1 : P.p2) : plaza ? (v % 2 ? P.f1 : P.f2) : (v % 3 ? P.g1 : P.g2);
-    R(x, y, ST, ST, a);
-    if (ph === 2 && !path) { // cobbles
-      const d = plaza ? P.pe : P.gd;
-      R(x, y + (tx % 2 ? 7 : 15), ST, 1, d); R(x + (ty % 2 ? 7 : 15), y, 1, 8, d); R(x + (ty % 2 ? 3 : 11), y + 8, 1, 8, d);
-    } else if ((ph === 3 || ph === 5) && (path || plaza)) { // flagstones
-      R(x, y + 15, ST, 1, P.pe); R(x + (ty % 2 ? 15 : 7), y, 1, ST, P.pe);
-    } else if (ph === 4 && !path) { // stone floor
-      R(x, y + 15, ST, 1, P.gd); R(x + 15, y, 1, ST, P.gd);
-    } else if (!path && !plaza && v < 2) R(x + (v * 7) % 12, y + (v * 5 + 3) % 12, 2, 1, P.gd);
-    if (path) {
-      // soft edges where the path meets the ground
-      const edge = ph === 4 ? P.pe : P.pe;
-      if (tx > 0 && this.ground[i - 1] !== G.PATH) R(x, y, 1, ST, edge);
-      if (tx < this.cols - 1 && this.ground[i + 1] !== G.PATH) R(x + 15, y, 1, ST, edge);
-      if (this.ground[i - this.cols] !== G.PATH) R(x, y, ST, 1, edge);
-      if (this.ground[i + this.cols] !== G.PATH) R(x, y + 15, ST, 1, edge);
-      if (ph !== 4 && v === 3) R(x + 5, y + 6, 2, 1, P.pe);
-    }
-    const dec = this.decor[i];
-    if (!dec) return;
-    const fl = ['#ffffff', '#ffd23f', '#ff7fa8', '#b48cff', '#ff6a4a'];
-    switch (dec) {
-      case 1: R(x + 3 + v, y + 4, 2, 2, fl[v % 5]); R(x + 10 - v, y + 10, 2, 2, fl[(v + 2) % 5]); R(x + 4 + v, y + 6, 1, 2, P.gd); break; // flowers
-      case 2: R(x + 4 + v, y + 8, 1, 3, P.gd); R(x + 6 + v, y + 7, 1, 4, P.gd); R(x + 8 + v, y + 9, 1, 2, P.gd); break; // grass tuft
-      case 3: R(x + 5 + v, y + 9, 3, 2, P.s1); R(x + 5 + v, y + 9, 2, 1, P.s2); break; // pebble
-      case 4: R(x + 7, y + 8, 2, 3, '#e8e0d0'); R(x + 5, y + 6, 6, 3, v % 2 ? '#d04040' : '#c8a070'); R(x + 6, y + 6, 1, 1, '#ffffff'); break; // mushroom
-      case 5: R(x + 2 + v, y + 6, 9, 4, ph === 5 ? P.w1 : '#8a9aa8'); R(x + 4 + v, y + 7, 3, 1, P.w2); break; // puddle
-      case 6: R(x + 3, y + 8, 8, 2, '#d8d0c0'); R(x + 2, y + 7, 2, 4, '#d8d0c0'); R(x + 10, y + 7, 2, 4, '#d8d0c0'); break; // bones
-      case 7: R(x + v, y + 4, 6, 3, P.wd); R(x + 3 + v, y + 9, 5, 2, P.wd); break; // moss
-      case 8: R(x + 6, y + 8, 2, 3, '#9cf0a0'); R(x + 5, y + 6, 4, 2, '#5ad2a0'); break; // glowing mushroom
-      case 9: R(x + 3 + v, y + 5, 1, 4, P.gd); R(x + 4 + v, y + 8, 3, 1, P.gd); break; // crack
-      case 10: R(x + 4 + v, y + 8, 4, 1, '#d8b850'); R(x + 6 + v, y + 7, 3, 1, '#c8a040'); break; // straw
-      case 12: R(x + 2, y + 3, 3, 3, fl[(v + tx) % 5]); R(x + 9, y + 6, 3, 3, fl[(v + ty) % 5]); R(x + 5, y + 11, 3, 3, fl[(v + 1) % 5]); R(x + 3, y + 7, 1, 2, '#2a6428'); break; // flowerbed
-    }
+    this.fun.drawOver(ctx, W, H, ox, oy);
+    town.veil(ctx, W, H);
   }
 
   drawProp(ctx, R, q, ox, oy) {
     const d = PROPS[q.type], t = this.t;
-    const img = artFor(q.type, this.phase, q.type === 'tree' || q.type === 'stall' || q.type === 'hedge' || q.type === 'tent' || q.type === 'statue' || q.type === 'bush' ? q.v % 8 : 0);
+    const [img, ix, iy] = propImg(q, this.phase);
     const x = q.tx * ST, y = q.ty * ST;
-    R(x + 1, y + d.h * ST - 3, d.w * ST - 2, 3, 'rgba(0,0,0,0.18)');
-    ctx.drawImage(img, Math.round(x + d.ox + ox), Math.round(y + d.oy + oy));
+    town.prop(this, ctx, q, img, ox, oy, ix, iy, d.w, d.h);
     const fl = (n) => Math.floor(t * n + q.tx) % 2;
     // live touches
     if (q.type === 'campfire') { R(x + 5, y + 3 - fl(8), 6, 5, '#ff6a1a'); R(x + 6, y + 1 - fl(10), 4, 4, '#ffd23f'); R(x + 7, y - fl(6), 2, 2, '#fff2a8'); }
@@ -1136,7 +1089,7 @@ export class Sandbox {
   drawChar(ctx, R, n, frames, ox, oy) {
     const img = n.moving ? frames.walk[Math.floor(n.anim * 8) % 2] : frames.idle;
     const bob = n.do === 'work' && !n.talking && Math.sin(this.t * 6 + n.bob) > 0.7 ? 1 : 0;
-    R(n.x - 6, n.y - 1, 12, 3, 'rgba(0,0,0,0.22)');
+    town.contact(ctx, n.x + ox, n.y + oy);
     if (n.id === SARGE.id) { // a slowly turning rainbow ring at her feet, so she's easy to spot
       const cols = ['#e8403a', '#f08a2a', '#f2d23a', '#4ab84a', '#3a8ae0', '#8a4ac8'];
       for (let i = 0; i < 28; i++) {
@@ -1144,13 +1097,13 @@ export class Sandbox {
         R(Math.round(n.x + Math.cos(a) * 12), Math.round(n.y + Math.sin(a) * 5), 2, 1, cols[Math.floor(i / 28 * 6 + this.t * 1.5) % 6]);
       }
     }
-    this.g.sprite(img, Math.round(n.x - img.width / 2 + ox), Math.round(n.y - img.height + 1 + oy - bob), n.flip);
+    this.g.sprite(town.person(img), Math.round(n.x - img.width / 2 + ox), Math.round(n.y - img.height + 1 + oy - bob), n.flip);
   }
 
   drawPlayer(ctx, R, ox, oy) {
     const p = this.player, g = this.g, fr = g.playerFrames();
     const img = p.moving ? fr[1 + (Math.floor(p.anim * 9) % 2)] : fr[0];
-    R(p.x - 7, p.y - 1, 14, 3, 'rgba(0,0,0,0.28)');
+    town.contact(ctx, p.x + ox, p.y + oy);
     const x = Math.round(p.x - 12 + ox), y = Math.round(p.y - 23 + oy);
     if (p.roll) {
       // curl up and tumble, like the roll in the levels
@@ -1164,7 +1117,7 @@ export class Sandbox {
       ctx.restore();
       return;
     }
-    g.sprite(img, x, y, p.flip);
+    g.sprite(town.person(img), x, y, p.flip);
     g.drawGearFx?.(x, y, p.flip);
   }
 
@@ -1185,42 +1138,5 @@ export class Sandbox {
         break;
       }
     }
-  }
-
-  drawDark(ctx, W, H, ox, oy) {
-    const P = this.P, t = this.t;
-    if (!this.shade || this.shade.width !== W || this.shade.height !== H) [this.shade, this.shadeCtx] = makeCanvas(W, H);
-    const s = this.shadeCtx;
-    s.globalCompositeOperation = 'source-over';
-    s.clearRect(0, 0, W, H);
-    s.fillStyle = `rgba(6,4,12,${P.dark})`;
-    s.fillRect(0, 0, W, H);
-    s.globalCompositeOperation = 'destination-out';
-    const hole = (x, y, r) => {
-      if (x < -r || y < -r || x > W + r || y > H + r) return;
-      const gr = s.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, 'rgba(0,0,0,1)');
-      gr.addColorStop(0.5, 'rgba(0,0,0,0.6)');
-      gr.addColorStop(1, 'rgba(0,0,0,0)');
-      s.fillStyle = gr;
-      s.fillRect(x - r, y - r, r * 2, r * 2);
-    };
-    hole(this.player.x + ox, this.player.y - 10 + oy, 84);
-    for (const l of this.lights) hole(l.x + ox, l.y + oy, l.r * (1 + Math.sin(t * 9 + l.ph) * l.flicker));
-    for (const c of this.critters) if (c.type === 'firefly' && Math.sin(t * 3 + c.hx) > -0.3) hole(c.x + ox, c.y - c.z + oy, 12);
-    ctx.drawImage(this.shade, 0, 0);
-    // warm glow on top of the fires
-    ctx.globalCompositeOperation = 'lighter';
-    for (const l of this.lights) {
-      if (l.flicker < 0.15) continue;
-      const x = l.x + ox, y = l.y + oy, r = l.r * 0.6;
-      if (x < -r || x > W + r || y < -r || y > H + r) continue;
-      const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, 'rgba(255,140,40,0.12)');
-      gr.addColorStop(1, 'rgba(255,140,40,0)');
-      ctx.fillStyle = gr;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    ctx.globalCompositeOperation = 'source-over';
   }
 }
