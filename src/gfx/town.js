@@ -1,23 +1,20 @@
-// Enhanced graphics for the open worlds (the top-down phase sandboxes).
-// sandbox.js calls in here only when gfx.level is 1 or more.
-//   1 Light  textured ground, soft path edges, better contact shadows
-//   2 Medium shaded props and people, cast shadows, richer ground, water, glows
-//   3 High   coloured light, swaying plants, clouds, beams, drifting leaves
-//   4 Ultra  shadows thrown by fires, bloom, foreground, fog, reflections
+// How the open worlds look: textured ground with soft edges, shaded props and
+// people, cast shadows, coloured light, swaying plants and drifting weather.
+// The ground is baked into 64 px chunks that rebuild when a tile changes.
 import { makeCanvas } from '../art.js';
-import { gfx, hash, rgb, shade, rgba, vnoise, polish, silhouette, addGlow, flicker, LightMap, bloom } from './core.js';
+import { hash, rgb, shade, rgba, vnoise, polish, silhouette, addGlow, flicker, LightMap } from './core.js';
 
 const ST = 16, CT = 4, CP = ST * CT; // chunks are 4 x 4 tiles
 const PATH = 1, WATER = 2, WALL = 3, PLAZA = 4;
 const FL = ['#ffffff', '#ffd23f', '#ff7fa8', '#b48cff', '#ff6a4a'];
 
-// Per phase: sun shadow strength, ambient light and lamp colours, floating bits, fog.
+// Per phase: sun shadow strength, ambient light and lamp colours, floating bits.
 const MOOD = [
   { sun: 0.26, amb: '#fffaf0', warm: '#ffe9a0', cloud: 0.2, beam: '#fff0b0', bits: ['#fff6c0', '#ffffff', '#f8c8d8'], n: 16 },
   { sun: 0.28, amb: '#fff0da', warm: '#ffcc78', cloud: 0.2, beam: '#ffe0a0', bits: ['#f8e8c0', '#ffffff'], n: 14 },
-  { sun: 0.26, amb: '#b6a4c2', warm: '#ffa070', cloud: 0.1, beam: '#ffa868', bits: ['#ffb8d0', '#ffd8e4', '#ffe27a'], n: 20, fog: '#e0b8c8', fa: 0.08 },
-  { sun: 0.3, amb: '#64628e', beam: '#8a9cf0', bits: ['#a8a8c8', '#c8c0e0'], n: 16, fog: '#8c90c8', fa: 0.2 },
-  { sun: 0.3, amb: '#504858', bits: ['#7ad8a0', '#c89a60'], n: 18, fog: '#8a9a80', fa: 0.2 },
+  { sun: 0.26, amb: '#b6a4c2', warm: '#ffa070', cloud: 0.1, beam: '#ffa868', bits: ['#ffb8d0', '#ffd8e4', '#ffe27a'], n: 20 },
+  { sun: 0.3, amb: '#64628e', beam: '#8a9cf0', bits: ['#a8a8c8', '#c8c0e0'], n: 16 },
+  { sun: 0.3, amb: '#504858', bits: ['#7ad8a0', '#c89a60'], n: 18 },
 ];
 
 // ---------------------------------------------------------------- ground
@@ -35,30 +32,40 @@ function ashlar(x, y, w, h, s) {
   return cut;
 }
 // Rounded stones or leaves: nearest of the jittered cell centres.
+const jitter = new Map(); // per pattern: each cell's centre and id, worked out once per chunk
 function cells(x, y, w, h, s) {
   const cx = Math.floor(x / w), cy = Math.floor(y / h);
-  let d1 = 99, d2 = 99, dx = 0, dy = 0;
+  let q = jitter.get(s);
+  if (!q) jitter.set(s, (q = { at: new Int32Array(8192).fill(1 << 30), v: new Float64Array(12288) }));
+  let d1 = 99, d2 = 99, dx = 0, dy = 0, n = 0;
   for (let j = -1; j <= 1; j++)
     for (let i = -1; i <= 1; i++) {
-      const a = (x - (cx + i + 0.15 + hash(cx + i, cy + j, s) * 0.7) * w) / w, b = (y - (cy + j + 0.15 + hash(cx + i, cy + j, s + 1) * 0.7) * h) / h;
-      const d = Math.sqrt(a * a + b * b);
-      if (d < d1) { d2 = d1; d1 = d; dx = a; dy = b; cut.id = hash(cx + i, cy + j, s + 2); } else if (d < d2) d2 = d;
+      const gx = cx + i, gy = cy + j, k = ((gy & 63) << 6) | (gx & 63), o = k * 3;
+      if (q.at[k * 2] !== gx || q.at[k * 2 + 1] !== gy) {
+        q.at[k * 2] = gx; q.at[k * 2 + 1] = gy;
+        q.v[o] = 0.15 + hash(gx, gy, s) * 0.7; q.v[o + 1] = 0.15 + hash(gx, gy, s + 1) * 0.7; q.v[o + 2] = hash(gx, gy, s + 2);
+      }
+      const a = (x - (gx + q.v[o]) * w) / w, b = (y - (gy + q.v[o + 1]) * h) / h, d = Math.sqrt(a * a + b * b);
+      if (d < d1) { d2 = d1; d1 = d; dx = a; dy = b; n = o; } else if (d < d2) d2 = d;
     }
+  cut.id = q.v[n + 2];
   cut.e = d2 - d1;
   cut.lit = cut.e < 0.13 ? -1 : -(dx + dy * 1.4);
   return cut;
 }
 const fbm = (x, y, s) => vnoise(x / 26, y / 26, 512, s) * 0.6 + vnoise(x / 9, y / 9, 512, s + 1) * 0.4 - 0.5;
 
-function bake(S, cx, cy, L) {
+function bake(S, cx, cy) {
   const [c, x] = makeCanvas(CP, CP), P = S.P, ph = S.phase, X0 = cx * CP, Y0 = cy * CP;
   const at = (tx, ty) => (S.inside(tx, ty) ? S.ground[ty * S.cols + tx] : WALL);
   const M = 9, N = CP + M * 2, type = new Uint8Array(N * N); // ground kind per pixel, with a margin
-  const wob = ph === 4 ? 0 : ph === 1 ? 5 : 3;
+  const wob = ph === 4 ? 0 : ph === 1 ? 5 : 3, first = at(cx * CT, cy * CT);
+  let plain = true; // all one kind of ground, out to where the margin and the wobble reach
+  for (let ty = cy * CT - 1; ty <= cy * CT + CT; ty++) for (let tx = cx * CT - 1; tx <= cx * CT + CT; tx++) if (at(tx, ty) !== first) plain = false;
   for (let j = 0; j < N; j++)
     for (let i = 0; i < N; i++) {
       const wx = X0 + i - M, wy = Y0 + j - M, k0 = at(Math.floor(wx / ST), Math.floor(wy / ST));
-      if (k0 === WALL || !wob) { type[j * N + i] = k0; continue; }
+      if (k0 === WALL || !wob || plain) { type[j * N + i] = k0; continue; }
       const ex = (vnoise(wx / 7, wy / 7, 512, 3) - 0.5) * wob * 2 + (hash(wx, wy, 1) - 0.5) * (wob > 4 ? 2 : 0), ey = (vnoise(wx / 7, wy / 7, 512, 4) - 0.5) * wob * 2;
       const k = at(Math.floor((wx + ex) / ST), Math.floor((wy + ey) / ST));
       type[j * N + i] = k === WALL ? k0 : k;
@@ -78,7 +85,7 @@ function bake(S, cx, cy, L) {
         if (ph === 1 || ph === 3) {
           const q = cells(wx, wy, 5, 5, 11);
           col = top ? C.wt : C.wf;
-          v = (q.lit === -1 ? -0.35 : q.lit) * (0.26) + (q.id - 0.5) * 0.24 + n * 0.3 + (top ? 0.03 : 0.1 - (fy / 16) * 0.4);
+          v = (q.lit === -1 ? -0.35 : q.lit) * 0.26 + (q.id - 0.5) * 0.24 + n * 0.3 + (top ? 0.03 : 0.1 - (fy / 16) * 0.4);
           if (top && q.id > 0.72) { to = C.wd; tk = 0.6; }
         } else if (ph === 2) {
           if (top) { // roof tiles in soft, uneven rows
@@ -129,7 +136,7 @@ function bake(S, cx, cy, L) {
         } else { // grass: patches plus blades
           col = C.g1; v = n * 0.42 + g * 0.07;
           const bx = Math.floor(wx / 3), by = Math.floor((wy + hash(bx, 0, 6) * 9) / 5), b = hash(bx, by, 7);
-          if (b > (0.55) && wx - bx * 3 === 1) v += (wy + Math.floor(hash(bx, 0, 6) * 9)) % 5 < 3 ? 0.13 : -0.14;
+          if (b > 0.55 && wx - bx * 3 === 1) v += (wy + Math.floor(hash(bx, 0, 6) * 9)) % 5 < 3 ? 0.13 : -0.14;
           if (n < -0.2) { to = C.p1; tk = Math.min(0.35, (-0.2 - n) * 3); }
           if (n > 0.14) { to = green; tk = 0.18; }
         }
@@ -142,7 +149,7 @@ function bake(S, cx, cy, L) {
         if (diff(dn) || diff(T(i + 1, j))) v += low ? 0.05 : -0.2;
         // wet bank round water, and the shade at the foot of walls
         if (T(i, j + 2) === WATER || T(i, j - 2) === WATER || T(i - 2, j) === WATER || T(i + 2, j) === WATER) { to = sand; tk = 0.6; v -= 0.12; }
-        for (let r = 1; r < (9); r++) if (T(i, j - r) === WALL) { v -= (0.36) * (1 - r / (9)); break; }
+        for (let r = 1; r < 9; r++) if (T(i, j - r) === WALL) { v -= 0.36 * (1 - r / 9); break; }
         for (let r = 1; r < 6; r++) if (T(i - r, j) === WALL || T(i + r, j) === WALL) { v -= 0.2 * (1 - r / 6); break; }
       }
       const o = (j * CP + i) * 4, m = v < 0 ? [14, 8, 34] : [255, 244, 210], a = Math.min(0.75, Math.abs(v));
@@ -153,7 +160,7 @@ function bake(S, cx, cy, L) {
   // painted details, tile by tile (one tile over the edge so nothing is cut off)
   const R = (a, b, w, h, col) => { x.fillStyle = col; x.fillRect(a - X0, b - Y0, w, h); };
   for (let ty = cy * CT - 1; ty <= cy * CT + CT; ty++)
-    for (let tx = cx * CT - 1; tx <= cx * CT + CT; tx++) if (S.inside(tx, ty)) details(S, R, tx, ty, 3);
+    for (let tx = cx * CT - 1; tx <= cx * CT + CT; tx++) if (S.inside(tx, ty)) details(S, R, tx, ty);
   return c;
 }
 
@@ -164,9 +171,9 @@ const tuft = (R, x, y, P, n, s, sway = 0) => {
   }
 };
 const bloomAt = (R, x, y, col, P) => { R(x, y + 1, 1, 3, P.gd); R(x - 1, y, 3, 1, col); R(x, y - 1, 1, 3, col); R(x, y, 1, 1, col === FL[1] ? '#a86a10' : '#ffe27a'); };
-const clump = (S, tx, ty) => S.phase % 2 && S.phase < 4 && !S.ground[S.idx(tx, ty)] && !S.solid[S.idx(tx, ty)] && hash(tx, ty, 70) < (0.2);
+const clump = (S, tx, ty) => S.phase % 2 && S.phase < 4 && !S.ground[S.idx(tx, ty)] && !S.solid[S.idx(tx, ty)] && hash(tx, ty, 70) < 0.2;
 
-function details(S, R, tx, ty, L) {
+function details(S, R, tx, ty) {
   const P = S.P, ph = S.phase, i = S.idx(tx, ty), k = S.ground[i], x = tx * ST, y = ty * ST, v = Math.floor(hash(tx, ty, 71) * 7), h = hash(tx, ty, 72);
   if (k === WALL) {
     if (ty + 1 >= S.rows || S.ground[i + S.cols] === WALL) { if (ph === 1 && h < 0.16) { R(x + v, y + 6, 2, 2, FL[v % 5]); } return; }
@@ -184,7 +191,7 @@ function details(S, R, tx, ty, L) {
     return;
   }
   switch (dec) {
-    case 1: for (let b = 0; b < (4); b++) bloomAt(R, x + 3 + ((v + b * 5) % 11), y + 4 + ((v * 3 + b * 4) % 9), FL[(v + b * 2) % 5], P); break;
+    case 1: for (let b = 0; b < 4; b++) bloomAt(R, x + 3 + ((v + b * 5) % 11), y + 4 + ((v * 3 + b * 4) % 9), FL[(v + b * 2) % 5], P); break;
     case 2: tuft(R, x + 8, y + 11, P, 4, v); break;
     case 3: R(x + 3 + v, y + 11, 6, 1, 'rgba(0,0,0,0.25)'); R(x + 3 + v, y + 8, 5, 3, P.s1); R(x + 3 + v, y + 8, 3, 1, P.s2); R(x + 9 + v, y + 10, 2, 2, P.s1); break;
     case 4: R(x + 4, y + 11, 8, 1, 'rgba(0,0,0,0.25)'); R(x + 7, y + 8, 2, 3, '#e8e0d0'); R(x + 5, y + 6, 6, 3, v % 2 ? '#c03838' : '#b88c60'); R(x + 6, y + 5, 4, 2, v % 2 ? '#e85a50' : '#d8ac80'); R(x + 6, y + 6, 1, 1, '#ffffff'); R(x + 9, y + 7, 1, 1, '#ffffff'); break;
@@ -194,13 +201,12 @@ function details(S, R, tx, ty, L) {
     case 8: R(x + 6, y + 8, 2, 3, '#c8f8d0'); R(x + 4, y + 6, 6, 2, '#48b890'); R(x + 5, y + 5, 4, 1, '#9cf0c8'); R(x + 11, y + 10, 1, 2, '#c8f8d0'); R(x + 10, y + 9, 3, 1, '#5ad2a0'); break;
     case 9: R(x + 3 + v, y + 4, 1, 4, P.gd); R(x + 4 + v, y + 7, 3, 1, P.gd); R(x + 6 + v, y + 8, 1, 3, P.gd); R(x + 4 + v, y + 8, 3, 1, shade(P.g1, 0.12)); break;
     case 10: for (let b = 0; b < 6; b++) R(x + 2 + ((v + b * 5) % 11), y + 5 + ((b * 7 + v) % 8), 3, 1, b % 2 ? '#d8b850' : '#a88830'); break;
-    case 12: for (let b = 0; b < (7); b++) { const a = x + 2 + ((b * 7 + v) % 13), e = y + 3 + ((b * 5 + v * 2) % 11); R(a - 1, e + 1, 3, 2, '#2a6428'); bloomAt(R, a, e, FL[(v + tx + b) % 5], P); } break;
+    case 12: for (let b = 0; b < 7; b++) { const a = x + 2 + ((b * 7 + v) % 13), e = y + 3 + ((b * 5 + v * 2) % 11); R(a - 1, e + 1, 3, 2, '#2a6428'); bloomAt(R, a, e, FL[(v + tx + b) % 5], P); } break;
   }
   
   if (S.solid[i] || (ph === 4 && k === PATH)) return;
   // extra ground dressing, more of it at each level
   const q = hash(tx, ty, 74), den = 0.42;
-  if (false) tuft(R, x + 8, y + 12, P, 7, v);
   if (q > den || dec) return;
   const o = q / den, a = x + 2 + v, b = y + 4 + (v * 3) % 8;
   if (ph === 1 || ph === 3) {
@@ -225,14 +231,14 @@ function puddle(R, x, y, c, P) {
 const isPuddle = (S, tx, ty) => S.decor[S.idx(tx, ty)] === 5;
 
 const chunks = new Map();
-let owner = null;
+let owner = null, seen = 0; // the world they belong to, and when it was first fully painted
 function chunk(S, cx, cy) {
-    let h = 3 + 17 * S.phase;
+    let h = S.phase;
   for (let y = cy * CT - 1; y <= cy * CT + CT; y++) for (let x = cx * CT - 1; x <= cx * CT + CT; x++) if (S.inside(x, y)) { const i = S.idx(x, y); h = (Math.imul(h, 31) + S.ground[i] * 64 + S.decor[i] * 2 + S.solid[i]) | 0; }
   const key = `${cx},${cy}`;
   let e = chunks.get(key);
   if (e) chunks.delete(key);
-  if (!e || e.h !== h) e = { h, c: bake(S, cx, cy, 3) };
+  if (!e || e.h !== h) e = { h, c: bake(S, cx, cy) };
   chunks.set(key, e);
   if (chunks.size > 140) chunks.delete(chunks.keys().next().value);
   return e.c;
@@ -244,7 +250,7 @@ const skins = new WeakMap();
 function skin(src) {
     let c = skins.get(src), x;
   if (c) return c;
-  const img = polish(src, 3), w = img.width, h = img.height, k = 1.15;
+  const img = polish(src), w = img.width, h = img.height, k = 1.15;
   [c, x] = makeCanvas(w, h);
   x.drawImage(img, 0, 0);
   const id = x.getImageData(0, 0, w, h), d = id.data;
@@ -287,7 +293,7 @@ export const contact = (ctx, x, y) => blob(ctx, x, y, 7, 2, 0.3);
 export const person = (img) => polish(img);
 
 // Shadows thrown over the ground. The sun comes from the front left, so they
-// fall behind and to the right; near a fire (Ultra) they also point away from it.
+// fall behind and to the right.
 let sh = null;
 function shadows(S, ctx, casters, ox, oy, W, H) {
   const m = MOOD[S.phase - 1];
@@ -304,13 +310,21 @@ function shadows(S, ctx, casters, ox, oy, W, H) {
 }
 
 // ---------------------------------------------------------------- ground pass
+// Returns false while the ground is still being painted on arrival.
 // propImg(q) gives [image, x, y, w, h] for a prop: its art, place and footprint.
 export function ground(S, ctx, cx, cy, W, H, ox, oy, propImg, playerImg) {
   const t = S.t, P = S.P;
-  if (owner !== S) { chunks.clear(); owner = S; }
-  const R = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x + ox), Math.round(y + oy), w, h); };
+  const all = []; // the chunks in view
   for (let y = Math.max(0, Math.floor(cy / CP)); y * CP < cy + H && y * CT < S.rows; y++)
-    for (let x = Math.max(0, Math.floor(cx / CP)); x * CP < cx + W && x * CT < S.cols; x++) ctx.drawImage(chunk(S, x, y), x * CP + ox, y * CP + oy);
+    for (let x = Math.max(0, Math.floor(cx / CP)); x * CP < cx + W && x * CT < S.cols; x++) all.push([x, y]);
+  if (owner !== S) { chunks.clear(); owner = S; seen = 0; }
+  if (!seen) { // arriving: paint the ground over a few frames instead of in one long one, then fade in
+    const t0 = performance.now();
+    for (const [x, y] of all) if (!chunks.has(`${x},${y}`)) { if (performance.now() - t0 > 9) return false; chunk(S, x, y); }
+    seen = performance.now();
+  }
+  const R = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x + ox), Math.round(y + oy), w, h); };
+  for (const [x, y] of all) ctx.drawImage(chunk(S, x, y), x * CP + ox, y * CP + oy);
   // bake one chunk just off screen per frame, so walking never has to wait for one
   ahead: for (let y = Math.max(0, Math.floor(cy / CP) - 1); (y - 1) * CP < cy + H && y * CT < S.rows; y++)
     for (let x = Math.max(0, Math.floor(cx / CP) - 1); (x - 1) * CP < cx + W && x * CT < S.cols; x++) if (!chunks.has(`${x},${y}`)) { chunk(S, x, y); break ahead; }
@@ -322,7 +336,7 @@ export function ground(S, ctx, cx, cy, W, H, ox, oy, propImg, playerImg) {
     for (let tx = Math.max(0, Math.floor(cx / ST)); tx <= c1; tx++) {
       const x = tx * ST, y = ty * ST;
       if (S.ground[S.idx(tx, ty)] === WATER) {
-        for (let b = 0; b < (3); b++) {
+        for (let b = 0; b < 3; b++) {
           const a = Math.sin(t * 1.3 + tx * 1.7 + ty * 2.3 + b * 2.1), e = Math.floor(hash(tx, ty, 90 + b) * 11);
           if (a > 0.1) R(x + e + Math.round(a * 2), y + ((e * 5 + b * 6) % 15), Math.round(2 + a * 4), 1, b === 1 ? '#ffffff' : P.w2);
         }
@@ -340,6 +354,12 @@ export function ground(S, ctx, cx, cy, W, H, ox, oy, propImg, playerImg) {
     void w;
   }
   shadows(S, ctx, cast, ox, oy, W, H);
+  return true;
+}
+// The short fade when you arrive.
+export function veil(ctx, W, H) {
+  const a = 1 - (performance.now() - seen) / 280;
+  if (a > 0) { ctx.fillStyle = `rgba(12,8,24,${a})`; ctx.fillRect(0, 0, W, H); }
 }
 
 // ---------------------------------------------------------------- light and air
@@ -391,13 +411,14 @@ function beams(ctx, S, W, H, m) {
 
 // Everything over the scene: darkness, glows, weather, foreground.
 export function light(S, ctx, W, H, ox, oy) {
+  const lights = [...S.lights, ...S.fun.lights().map((l) => ({ flicker: 0.15, ph: l.x, ...l }))]; // lamps, and whatever an activity has lit
   const P = S.P, t = S.t, m = MOOD[S.phase - 1], dark = P.dark, pl = S.player;
   const near = (l, r) => l.x + ox > -r && l.x + ox < W + r && l.y + oy > -r && l.y + oy < H + r;
   
   if (m.cloud) drift(ctx, cloud('#1a2250', 0.5), ox + t * 7, oy + t * 3, 3, 2.4, W, H, m.cloud);
   map.begin(W, H, m.amb);
   if (S.phase > 2) map.add(pl.x + ox, pl.y - 10 + oy, 120, '#fff4e4', S.phase === 3 ? 0.35 : 0.85);
-  for (const l of S.lights) if (near(l, l.r * 2)) map.add(l.x + ox, l.y + oy, l.r * (S.phase === 4 ? 1.35 : fireish(l) ? 1.9 : 1.5) * flicker(t, l.ph), lampColor(l), S.phase === 4 ? 0.7 : dark > 0.3 ? 0.95 : dark ? 0.6 : 0.3);
+  for (const l of lights) if (near(l, l.r * 2)) map.add(l.x + ox, l.y + oy, l.r * (S.phase === 4 ? 1.35 : fireish(l) ? 1.9 : 1.5) * flicker(t, l.ph), lampColor(l), S.phase === 4 ? 0.7 : dark > 0.3 ? 0.95 : dark ? 0.6 : 0.3);
   for (const c of S.critters) if (c.type === 'firefly') map.add(c.x + ox, c.y - (c.z || 0) + oy, 18, '#f0e070', 0.3 + 0.3 * Math.sin(t * 1.3 + c.hx));
   map.apply(ctx);
   if (m.warm) { // low sun from the top left
@@ -405,12 +426,12 @@ export function light(S, ctx, W, H, ox, oy) {
     g.addColorStop(0, rgba(m.warm, 0.2)); g.addColorStop(0.6, rgba(m.warm, 0.05)); g.addColorStop(1, 'rgba(40,40,120,0.12)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
-  for (const l of S.lights) if (near(l, l.r)) addGlow(ctx, l.x + ox, l.y + oy, l.r * (fireish(l) ? 1.3 : 0.8), lampColor(l), (fireish(l) ? 0.42 : 0.3) * (S.phase === 5 ? 1 : 0.6) * flicker(t, l.ph));
+  for (const l of lights) if (near(l, l.r)) addGlow(ctx, l.x + ox, l.y + oy, l.r * (fireish(l) ? 1.3 : 0.8), lampColor(l), (fireish(l) ? 0.42 : 0.3) * (S.phase === 5 ? 1 : 0.6) * flicker(t, l.ph));
   garlands(S, ctx, W, H, ox, oy);
   if (m.beam) beams(ctx, S, W, H, m);
   // drifting pollen, petals, dust or spores; they hang in the world as you walk
   const wrap = (v, n) => ((v % n) + n) % n;
-  for (let i = 0; i < m.n * (1); i++) {
+  for (let i = 0; i < m.n; i++) {
     const d = 0.8 + hash(i, 3) * 0.5, x = wrap(hash(i, 1) * 900 + t * (S.phase > 3 ? 2 : 9) * d + ox * d + Math.sin(t * 0.8 + i) * 6, W + 20) - 10, y = wrap(hash(i, 2) * 700 + t * (S.phase > 3 ? -2 : 6) * d + oy * d + Math.sin(t * 1.1 + i * 2) * 3, H + 20) - 10;
     ctx.globalAlpha = 0.45 + 0.35 * Math.sin(t * 0.7 + i * 1.9);
     ctx.fillStyle = m.bits[i % m.bits.length];
@@ -418,13 +439,6 @@ export function light(S, ctx, W, H, ox, oy) {
     if (S.phase === 5 && i % 2 === 0) addGlow(ctx, x, y, 6, '#50d090', 0.3);
   }
   ctx.globalAlpha = 1;
-  return;
-  if (m.fog) { drift(ctx, cloud(m.fog, 0.46), ox + t * 5, oy + 20, 3, 1.3, W, H, m.fa); drift(ctx, cloud(m.fog, 0.5), ox * 1.1 - t * 4, oy * 1.1, 2, 0.9, W, H, m.fa * 0.7); }
-  bloom(ctx, W, H, dark > 0.3 ? 0.5 : dark ? 0.34 : 0.2);
-  front(S, ctx, W, H);
-  const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.55, W / 2, H / 2, W * 0.66);
-  g.addColorStop(0, 'rgba(10,6,24,0)'); g.addColorStop(1, 'rgba(10,6,24,0.3)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
 
 // Strings of pennants and little lanterns between neighbouring lamp posts.
@@ -451,44 +465,4 @@ function garlands(S, ctx, W, H, ox, oy) {
       if (f < 4 && k % 32 < 20) { ctx.fillStyle = PENNANT[(k >> 3) % 4]; ctx.fillRect(X, Y + 1, 1, f === 0 || f === 3 ? 2 : 4); }
     }
   }
-}
-
-// Ultra's foreground: dark shapes close to the camera, hugging the two upper
-// corners, sliding a little faster than the ground.
-const fronts = new Map();
-function front(S, ctx, W, H) {
-  const ph = S.phase;
-  let c = fronts.get(ph), x;
-  if (!c) {
-    [c, x] = makeCanvas(120, 200);
-    const R = (a, b, w, h, col) => { x.fillStyle = col; x.fillRect(Math.round(a), Math.round(b), w, h); };
-    if (ph === 1 || ph === 3) { // a leafy bough
-      for (let i = 0; i < 84; i++) R(i, 20 + Math.sin(i / 14) * 5 - i * 0.08, 1, Math.max(1, 5 - i / 18), '#2a1c18');
-      for (let i = 0; i < 150; i++) {
-        const u = hash(i, 1, 95), a = u * u * 104, b = 4 + hash(i, 2, 95) * (54 - a * 0.42), s = 3 + (hash(i, 3, 95) * 3 | 0), col = ['#12301c', '#1a4424', '#245a2c'][i % 3];
-        R(a, b, s + 2, s - 1, col); R(a + 1, b - 1, s, s + 1, col); R(a + 1, b - 1, 2, 1, '#3c7a38');
-        if (ph === 3 && i % 6 === 0) { R(a + 1, b + 1, 3, 3, '#b85878'); R(a + 1, b + 1, 2, 1, '#e890a8'); }
-      }
-    } else if (ph === 2) { // the edge of an awning with its fringe, and a lantern
-      for (let i = 0; i < 108; i++) { const d = 30 - i * 0.2, s = (i >> 3) % 2, e = [0, 2, 3, 4, 4, 3, 2, 0][i % 8]; R(i, 0, 1, d, s ? '#6e2c28' : '#8a7a64'); R(i, d, 1, e, s ? '#561f20' : '#6e6050'); R(i, d - 3, 1, 1, s ? '#8a3c34' : '#a8987e'); }
-      R(22, 26, 1, 16, '#2a1c18'); R(17, 42, 11, 13, '#2a1c18'); R(19, 44, 7, 9, '#ffcf70'); R(21, 45, 3, 7, '#fff0b8');
-    } else if (ph === 4) { // a pillar, a drape and its tassel
-      for (let i = 0; i < 16; i++) R(i, 0, 1, 200, ['#23233a', '#2c2c46', '#363654', '#2a2a42', '#1c1c30'][Math.min(4, i >> 1)]);
-      for (let i = 16; i < 76; i++) { const k = (i - 16) / 60, d = 34 * (1 - k) * (1 - k) + 18; R(i, 0, 1, d, (i >> 2) % 3 ? '#4a1420' : '#601a2a'); R(i, d, 1, 2, '#9a7a28'); }
-    } else { // hanging chains and teeth of rock
-      for (let i = 0; i < 100; i++) { const d = 24 + 22 * hash(i >> 3, 7, 95) * (1 - i / 110) * (1 - Math.abs((i % 8) - 4) / 5); R(i, 0, 1, d, i % 8 < 3 ? '#241c18' : '#1a1410'); }
-      for (const [a, n] of [[14, 9], [46, 6], [70, 4]]) for (let i = 0; i < n; i++) { const y = 18 + i * 7; R(a, y, 4, 7, '#3c3640'); R(a + 1, y + 2, 2, 3, '#14100e'); R(a, y, 1, 6, '#57505c'); }
-    }
-    fronts.set(ph, c);
-  }
-  const s = Math.round(Math.sin(S.t * 0.6) * (ph === 1 || ph === 3 ? 1.5 : 0.6)), k = Math.min(1, W / 347);
-  const p = Math.max(0, Math.min(1, S.cam.x / Math.max(1, S.cols * ST - W)));
-  const y = 18 - Math.round(Math.max(0, S.cam.y) * 0.04);
-  ctx.drawImage(c, Math.round(-8 - p * 34 * k) + s, y);
-  ctx.save();
-  ctx.translate(W + Math.round(8 + (1 - p) * 34 * k) - s, y);
-  ctx.scale(-1, 1);
-  ctx.drawImage(c, 0, 0);
-  ctx.restore();
-  void H;
 }

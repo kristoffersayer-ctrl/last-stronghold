@@ -1,13 +1,9 @@
-// Enhanced graphics for the side-on levels (levels 1-4; 0 is the original
-// look, drawn in game.js). Solid tiles, their edges and the still decoration
-// are baked into 128 px chunks that rebuild themselves when a tile changes.
-//   1 Light   textured tiles with real edges, soft corner shading, a cleaner sky
-//   2 Medium  + room backdrops with windows, decoration, lamps, shaded sprites
-//   3 High    + coloured light, sunbeams, more parallax, things that move
-//   4 Ultra   + walls that cast shadows, lit relief, fog, reflections, bloom
+// How the side-on levels look: textured rock with real edges, a backdrop for
+// every room, small decorations, coloured light, sunbeams and parallax. Solid
+// tiles are baked into 128 px chunks that rebuild themselves when a tile changes.
 import { makeCanvas, painter } from '../art.js';
 import { T, TILE, CW, CH, isSolid } from '../levelgen.js';
-import { gfx, hash, mix, shade, rgba, rgb, vnoise, polish, addGlow, flicker, LightMap, bloom } from './core.js';
+import { hash, mix, shade, rgba, vnoise, polish, addGlow, flicker, LightMap } from './core.js';
 
 const RW = CW * TILE, RH = CH * TILE; // one room in pixels
 const N = 8, CP = N * TILE; // chunk size in tiles and pixels
@@ -37,7 +33,7 @@ function grain(c, x, amt, broad, seed = 0) {
 }
 
 // Courses of cut stone (or brick). Repeats across the canvas width.
-function courses(x, W, H, heights, wMin, wMax, col, L, seed, soft = 1) {
+function courses(x, W, H, heights, wMin, wMax, col, seed, soft = 1) {
   const R = (a, b, w, h, c) => { x.fillStyle = c; x.fillRect(a, b, w, h); if (a + w > W) x.fillRect(a - W, b, w, h); };
   let y = 0;
   for (let r = 0; y < H; r++) {
@@ -68,7 +64,7 @@ function courses(x, W, H, heights, wMin, wMax, col, L, seed, soft = 1) {
 }
 
 // 64 x 64 repeating textures, one per solid material.
-function surface(kind, th, L) {
+function surface(kind, th) {
   const [c, x] = makeCanvas(64, 64);
   const { R, D } = painter(x);
   const col = { base: th.rock, dk: th.rockDk, hi: th.rockHi };
@@ -104,10 +100,10 @@ function surface(kind, th, L) {
         if (kind2 === 3) { D(px + 8, py + 8, 2, mix(base, th.rockDk, 0.6)); R(px + 6, py + 5, 1, 1, bd); R(px + 8, py + 4, 1, 1, bd); R(px + 10, py + 5, 1, 1, bd); } // a paw stamp
       }
       break;
-    case 'stone': courses(x, 64, 64, [8, 9, 7, 8], 9, 17, col, 3, 11); break;
-    case 'block': courses(x, 64, 64, [8], 14, 18, { ...col, hi: mix(th.rockHi, '#8a8ab0', 0.3) }, 3, 21); break;
-    case 'rough': courses(x, 64, 64, [7, 5, 8, 6, 6], 7, 15, { ...col, moss: th.moss }, 3, 31, 1.15); g += 0.05; break;
-    case 'brick': courses(x, 64, 64, [4], 8, 8, { base: th.brick, dk: th.brickDk, hi: mix(th.brick, '#fff0d0', 0.45) }, 3, 41); break;
+    case 'stone': courses(x, 64, 64, [8, 9, 7, 8], 9, 17, col, 11); break;
+    case 'block': courses(x, 64, 64, [8], 14, 18, { ...col, hi: mix(th.rockHi, '#8a8ab0', 0.3) }, 21); break;
+    case 'rough': courses(x, 64, 64, [7, 5, 8, 6, 6], 7, 15, { ...col, moss: th.moss }, 31, 1.15); g += 0.05; break;
+    case 'brick': courses(x, 64, 64, [4], 8, 8, { base: th.brick, dk: th.brickDk, hi: mix(th.brick, '#fff0d0', 0.45) }, 41); break;
     case 'dirt':
       R(0, 0, 64, 64, th.dirt);
       for (let i = 0; i < 90; i++) { const px = Math.floor(hash(i, 1, 51) * 64), py = Math.floor(hash(i, 2, 51) * 64), w = 2 + Math.floor(hash(i, 3, 51) * 3); R(px, py, w, 1, mix(th.dirt, th.dirtDk, 0.5 + hash(i, 4) * 0.5)); if (i % 3 === 0) R(px, py - 1, w, 1, shade(th.dirt, 0.12)); }
@@ -147,7 +143,7 @@ function frame(x, cx, top, w, bottom, col, hi, dk) { // an arch with a dressed s
   arch(x, cx, top, w, bottom);
 }
 
-function rooms(th, L) {
+function rooms(th) {
   const st = th.backStyle, out = [];
   const nv = 4;
   for (let v = 0; v < nv; v++) {
@@ -182,9 +178,9 @@ function rooms(th, L) {
       }
     } else {
       const col = { base: back, dk, hi };
-      if (st === 'stone') courses(x, RW, RH, [10, 11, 9, 10], 14, 26, col, 3, 101 + v, 0.8);
-      else if (st === 'brick') courses(x, RW, RH, [8], 14, 20, { ...col, hi: mix(back, '#8088b8', 0.35) }, 3, 111 + v, 0.85);
-      else courses(x, RW, RH, [9, 7, 10, 8, 6], 9, 20, { ...col, moss: th.moss }, 3, 121 + v, 0.85);
+      if (st === 'stone') courses(x, RW, RH, [10, 11, 9, 10], 14, 26, col, 101 + v, 0.8);
+      else if (st === 'brick') courses(x, RW, RH, [8], 14, 20, { ...col, hi: mix(back, '#8088b8', 0.35) }, 111 + v, 0.85);
+      else courses(x, RW, RH, [9, 7, 10, 8, 6], 9, 20, { ...col, moss: th.moss }, 121 + v, 0.85);
       if (st === 'stone') {
         for (const px of [20, 180]) { R(px - 5, 16, 11, 144, mix(back, dk, 0.5)); R(px - 5, 16, 3, 144, hi); R(px + 4, 16, 2, 144, shade(dk, -0.15)); R(px - 8, 16, 17, 6, hi); R(px - 8, 22, 17, 2, shade(dk, -0.15)); R(px - 8, 152, 17, 8, mix(back, dk, 0.3)); } // columns
         if (v === 1) win(100, 44, 48, 124); else if (v === 2) { win(66, 52, 32, 116); win(134, 52, 32, 116); }
@@ -215,7 +211,7 @@ function rooms(th, L) {
 
 // Under a real ceiling the wall falls into shade (and the Market hangs a
 // valance). Tall halls skip it halfway up.
-function trim(th, L) {
+function trim(th) {
   const [c, x] = makeCanvas(RW, 64), { R } = painter(x), d = 0.19;
   const back = th.back, dk = th.backDk;
   if (th.backStyle === 'awning') {
@@ -231,7 +227,7 @@ function trim(th, L) {
 }
 
 // The far layers, 384 wide and seamless. f is how fast each one moves.
-function layers(th, L) {
+function layers(th) {
   const W = 384, H = 264, st = th.backStyle, out = [];
   const make = (f, fn, drift = 0) => { const [c, x] = makeCanvas(W, H); fn(painter(x), x); out.push({ c, f, drift }); };
   const ridge = (x, base, amp, k, col, hi, s) => { for (let px = 0; px < W; px++) { const q = (px / W) * TAU, h = Math.round(base - amp * (Math.sin(q * k + s) * 0.6 + Math.sin(q * (k * 2 + 1) + s * 3) * 0.3 + Math.sin(q * 11 + s) * 0.1)); x.fillStyle = col; x.fillRect(px, h, 1, H - h); x.fillStyle = hi; x.fillRect(px, h, 1, 2); } };
@@ -253,7 +249,7 @@ function layers(th, L) {
     x.fillStyle = g; x.fillRect(0, 0, W, H);
     if (night) for (let i = 0; i < 90; i++) R(Math.floor(hash(i, 1, 81) * W), Math.floor(hash(i, 2, 81) * 150), 1, 1, hash(i, 3) > 0.75 ? '#ffffff' : '#8a90c8');
   });
-  if (true) make(0.06, ({ R, D }, x) => { // clouds
+  make(0.06, ({ R, D }, x) => { // clouds
     const a = night ? ['#2c2c58', '#242450'] : st === 'stone' ? ['#f0b090', '#b87888'] : ['#ffffff', '#dceef8'];
     for (const [cx, cy, w] of [[20, 62, 78], [150, 96, 54], [236, 48, 92], [340, 84, 46]]) { cloud(D, R, cx, cy, w, ...a); for (const o of [0, -W]) x.clearRect(cx + o - 30, cy + 4, w + 60, 30); }
   }, 3);
@@ -284,12 +280,12 @@ function layers(th, L) {
 // ---------------------------------------------------------------- everything for one theme
 let art = null;
 function artFor(th) {
-  const key = `${th.backStyle}|${3}`;
+  const key = th.backStyle;
   if (art?.key === key) return art;
   const mats = {};
-  for (const k of [th.rockStyle, 'dirt', 'clay', 'brick']) mats[k] = surface(k, th, 3);
-  if (th.t > 0.5) mats.concrete = surface('concrete', th, 3);
-  art = { key, mats, rooms: rooms(th, 3), trim: trim(th, 3), layers: layers(th, 3), chunks: new Map(), mood: MOOD[th.backStyle] };
+  for (const k of [th.rockStyle, 'dirt', 'clay', 'brick']) mats[k] = surface(k, th);
+  if (th.t > 0.5) mats.concrete = surface('concrete', th);
+  art = { key, mats, rooms: rooms(th), trim: trim(th), layers: layers(th), chunks: new Map(), mood: MOOD[th.backStyle] };
   return art;
 }
 
@@ -311,7 +307,7 @@ function reader(g) {
 const SOLID_LOOK = (c) => isSolid(c) && c !== T.LAVA;
 
 // What grows, hangs or lies at an open tile (the same every time).
-function decorAt(at, x, y, st, L) {
+function decorAt(at, x, y, st) {
   if (at(x, y) !== T.AIR) return null;
   const z = hash(x, y, 301), dens = 0.68, under = at(x, y + 1), over = at(x, y - 1);
   if ((under === T.ROCK || under === T.DIRT || under === T.BRICK) && z < dens) return { floor: true, v: hash(x, y, 302), dirt: under === T.DIRT };
@@ -319,7 +315,7 @@ function decorAt(at, x, y, st, L) {
   return null;
 }
 
-function drawDecor(R, D, d, px, py, st, th, L, t) {
+function drawDecor(R, D, d, px, py, st, th, t) {
   const v = d.v, b = py + 16, sw = (k, ph = 0) => (Math.round(Math.sin(t * 1.3 + px * 0.05 + ph) * k)), i8 = Math.floor(v * 8);
   const tuft = (n, hi, lo, hh) => { for (let i = 0; i < n; i++) { const q = Math.floor(hash(i, px, py) * 14), h = 2 + Math.floor(hash(i, px, py + 1) * hh); R(px + q, b - h, 1, h, lo); R(px + q + sw(1, i), b - h - 1, 1, 2, hi); } };
   if (d.floor) {
@@ -350,7 +346,7 @@ else if (v < 0.5) for (const [q, h] of [[4, 6], [9, 4]]) { R(px + q - 1, b - 1, 
 
 // Edges: a lit top, shaded sides and underside, rounded corners, and grass,
 // leaves or chips that spill over the edge, by material.
-function drawSolid(x, R, a, at, c, tx, ty, px, py, th, L) {
+function drawSolid(x, R, a, at, c, tx, ty, px, py, th) {
   const mat = c === T.ROCK || c === T.SECRET ? a.mats[th.rockStyle] : c === T.DIRT ? a.mats.dirt : c === T.CLAY ? a.mats.clay : c === T.BRICK ? a.mats.brick : c === T.CONCRETE ? a.mats.concrete : null;
   if (!mat) return false;
   x.drawImage(mat, (((tx % 4) + 4) % 4) * 16, (((ty % 4) + 4) % 4) * 16, 16, 16, px, py, 16, 16);
@@ -388,7 +384,7 @@ function drawSolid(x, R, a, at, c, tx, ty, px, py, th, L) {
   return true;
 }
 
-function plank(R, px, py, tx, ty, at, th, L) { // one-way ledge
+function plank(R, px, py, tx, ty, at, th) { // one-way ledge
   const t = shade(th.plank, (hash(tx, ty, 2) - 0.5) * 0.14), hi = shade(t, 0.3), end = (q) => at(q, ty) !== T.PLAT;
   R(px, py, 16, 5, t); R(px, py, 16, 1, hi); R(px, py + 3, 16, 1, mix(t, th.plankDk, 0.5)); R(px, py + 4, 16, 1, th.plankDk);
   for (let i = 0; i < 3; i++) R(px + 1 + Math.floor(hash(i, tx, ty) * 11), py + 1 + (i % 2), 3, 1, mix(t, th.plankDk, 0.4));
@@ -398,7 +394,7 @@ function plank(R, px, py, tx, ty, at, th, L) { // one-way ledge
   R(px, py + 5, 16, 1, 'rgba(12,6,26,0.25)'); R(px, py + 6, 16, 2, 'rgba(12,6,26,0.12)');
 }
 
-function ladder(R, px, py, tx, ty, th, L) {
+function ladder(R, px, py, tx, ty, th) {
   const hi = shade(th.plank, 0.25);
   R(px + 4, py, 1, 16, 'rgba(12,6,26,0.22)'); R(px + 14, py, 1, 16, 'rgba(12,6,26,0.22)');
   for (const q of [2, 12]) { R(px + q, py, 2, 16, th.plank); R(px + q, py, 1, 16, hi); R(px + q + 1, py, 1, 16, mix(th.plank, th.plankDk, 0.5)); }
@@ -421,13 +417,13 @@ function bake(g, a, at, cx, cy) {
   const th = g.theme, st = th.backStyle;
   const c = document.createElement('canvas');
   c.width = c.height = CP;
-  const x = c.getContext('2d', { willReadFrequently: false }); // Ultra reads it back for the relief
+  const x = c.getContext('2d');
   const { R, D } = painter(x);
   const x0 = cx * N, y0 = cy * N;
   const each = (fn) => { for (let j = -1; j <= N; j++) for (let i = -1; i <= N; i++) fn(x0 + i, y0 + j, i * 16, j * 16, at(x0 + i, y0 + j)); };
   if (st !== 'sky') each((tx, ty, px, py, q) => {
     if (isSolid(q)) return;
-    const s = (dx, dy) => SOLID_LOOK(at(tx + dx, ty + dy)), n = 9, k = 0.20500000000000002;
+    const s = (dx, dy) => SOLID_LOOK(at(tx + dx, ty + dy)), n = 9, k = 0.205;
     for (let i = 0; i < n; i++) {
       const f = k * (1 - i / n);
       if (s(0, -1)) R(px, py + i, 16, 1, `rgba(12,6,26,${f * 1.5})`);
@@ -438,17 +434,14 @@ function bake(g, a, at, cx, cy) {
   });
   const m = a.mood;
   each((tx, ty, px, py) => { if (lampAt(at, tx, ty, m)) lampBase(R, px, py, m.lamp); });
-  
-  let solidOnly = null;
   each((tx, ty, px, py, q) => {
     if (q === T.VOID) R(px, py, 16, 16, th.rockDk);
-    else if (q === T.PLAT) plank(R, px, py, tx, ty, at, th, 3);
-    else if (q === T.LADDER) ladder(R, px, py, tx, ty, th, 3);
+    else if (q === T.PLAT) plank(R, px, py, tx, ty, at, th);
+    else if (q === T.LADDER) ladder(R, px, py, tx, ty, th);
     else if (q === T.AIR || q === T.LAVA) return;
-    else if (!drawSolid(x, R, a, at, q, tx, ty, px, py, th, 3)) x.drawImage(polish(g.tiles[q]), px, py);
+    else if (!drawSolid(x, R, a, at, q, tx, ty, px, py, th)) x.drawImage(polish(g.tiles[q]), px, py);
   });
-  
-  return { c, relief: solidOnly };
+  return { c };
 }
 
 function chunkAt(g, a, at, cx, cy) {
@@ -477,12 +470,11 @@ export function drawBack(g, ctx, camX, camY, W, H) {
     const w = q.c.width, o = (((camX * q.f - (t * q.drift)) % w) + w) % w, oy = -Math.round((camY / spanY) * 40 * Math.min(1, q.f * 5));
     for (let x = -Math.round(o); x < W; x += w) ctx.drawImage(q.c, x, oy);
   }
-  if (st === 'sky' || (st !== 'dungeon')) { // sun or moon
-    const sx = Math.round(W * 0.74), sy = st === 'stone' ? 130 : 58, n = 1;
-    if (st !== 'awning') { addGlow(ctx, sx, sy, 70 * n, m.sun, 0.55); ctx.fillStyle = st === 'brick' ? '#e8ecff' : '#fff8d8'; ctx.beginPath(); ctx.arc(sx, sy, st === 'brick' ? 9 : 11, 0, TAU); ctx.fill(); }
+  if (st !== 'dungeon') { // sun or moon
+    const sx = Math.round(W * 0.74), sy = st === 'stone' ? 130 : 58;
+    if (st !== 'awning') { addGlow(ctx, sx, sy, 70, m.sun, 0.55); ctx.fillStyle = st === 'brick' ? '#e8ecff' : '#fff8d8'; ctx.beginPath(); ctx.arc(sx, sy, st === 'brick' ? 9 : 11, 0, TAU); ctx.fill(); }
   }
   ctx.restore();
-  
 
   const rx0 = Math.floor(camX / RW), rx1 = Math.floor((camX + W) / RW), ry0 = Math.floor(camY / RH), ry1 = Math.floor((camY + H) / RH);
   for (let ry = ry0; ry <= ry1; ry++) for (let rx = rx0; rx <= rx1; rx++) {
@@ -503,10 +495,8 @@ export function drawBack(g, ctx, camX, camY, W, H) {
     }
     ctx.restore();
   }
-  
   const c0 = Math.floor(camX / CP), c1 = Math.floor((camX + W) / CP), r0 = Math.floor(camY / CP), r1 = Math.floor((camY + H) / CP);
-  a.view = [];
-  for (let cy = r0; cy <= r1; cy++) for (let cx = c0; cx <= c1; cx++) { const q = chunkAt(g, a, at, cx, cy); a.view.push([q, cx * CP, cy * CP]); ctx.drawImage(q.c, cx * CP, cy * CP); }
+  for (let cy = r0; cy <= r1; cy++) for (let cx = c0; cx <= c1; cx++) ctx.drawImage(chunkAt(g, a, at, cx, cy).c, cx * CP, cy * CP);
 
   const { R, D } = painter(ctx), tx0 = Math.floor(camX / TILE) - 1, tx1 = tx0 + Math.ceil(W / TILE) + 2, ty0 = Math.floor(camY / TILE) - 1, ty1 = ty0 + Math.ceil(H / TILE) + 2;
   a.lamps = [];
@@ -515,7 +505,7 @@ export function drawBack(g, ctx, camX, camY, W, H) {
     if (q === T.LAVA) g.drawLava(x * TILE, y * TILE, x, at(x, y - 1) !== T.LAVA);
     if (q !== T.AIR) continue;
     if (lampAt(at, x, y, m)) a.lamps.push([x * TILE + 8, y * TILE + 7, x * 1.7 + y]);
-    { const d = decorAt(at, x, y, st, 3); if (d) drawDecor(R, D, d, x * TILE, y * TILE, st, th, 3, t); }
+    { const d = decorAt(at, x, y, st); if (d) drawDecor(R, D, d, x * TILE, y * TILE, st, th, t); }
   }
   // characters and things throw a soft shadow on the wall behind them
   g.wallShadow = st !== 'sky' ? [4, 3, 0.34] : null;
@@ -527,24 +517,10 @@ export function drawBack(g, ctx, camX, camY, W, H) {
   for (const c of g.chests) if (near(c)) foot(c.x + 7, c.y + 14, 16);
 }
 
-const fogs = new Map();
-function fog(col) {
-  if (fogs.has(col)) return fogs.get(col);
-  const [c, x] = makeCanvas(256, 44), id = x.createImageData(256, 44), [r, gg, b] = rgb(col);
-  for (let y = 0; y < 44; y++) for (let q = 0; q < 256; q++) {
-    const n = vnoise(q / 32, y / 14, 8, 5) * 0.65 + vnoise(q / 16, y / 8, 16, 6) * 0.35, i = (y * 256 + q) * 4, e = Math.sin((y / 44) * Math.PI);
-    id.data[i] = r; id.data[i + 1] = gg; id.data[i + 2] = b; id.data[i + 3] = Math.max(0, n - 0.34) * 210 * e;
-  }
-  x.putImageData(id, 0, 0);
-  fogs.set(col, c);
-  return c;
-}
-
-// In front of the characters: short grass at their feet, motes, reflections.
+// In front of the characters: short grass at their feet, motes.
 export function drawFront(g, ctx, camX, camY, W, H) {
   const a = art, t = g.t, th = g.theme, st = th.backStyle, at = a.at;
   g.wallShadow = null;
-  
   const { R } = painter(ctx);
   const tx0 = Math.floor(camX / TILE), ty0 = Math.floor(camY / TILE);
   if (st === 'sky' || st === 'stone') for (let y = ty0; y <= ty0 + H / TILE + 1; y++) for (let x = tx0; x <= tx0 + W / TILE + 1; x++) {
@@ -562,42 +538,23 @@ export function drawFront(g, ctx, camX, camY, W, H) {
     R(Math.round(px), Math.round(py), 1, 1, a.mood.mote);
   }
   ctx.globalAlpha = 1;
-  
-}
-
-// The area a light can see, by stepping rays across the grid (Ultra).
-function reach(at, x, y, r, out = 7) {
-  const n = 96, poly = new Float32Array(n * 2);
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU, dx = Math.cos(a), dy = Math.sin(a);
-    let d = 4;
-    while (d < r && !SOLID_LOOK(at(Math.floor((x + dx * d) / TILE), Math.floor((y + dy * d) / TILE)))) d += 5;
-    d = Math.min(r, d + out); // spill a little onto the wall itself
-    poly[i * 2] = x + dx * d; poly[i * 2 + 1] = y + dy * d;
-  }
-  return poly;
 }
 
 const map = new LightMap();
-let rel = null;
 // Light and dark over the finished picture; screen space. light: how dark this level is (0-0.85).
 export function drawLight(g, ctx, camX, camY, W, H, light) {
   const a = art, m = a.mood, t = g.t, th = g.theme, st = th.backStyle, p = g.player, at = a.at;
   const px = p.x + 5 - camX, py = p.y + 7 - camY;
-  const shadows = false;
-  if (shadows && st !== 'awning') reflect(ctx, at, camX, camY, W, H);
-  const at2 = (x, y, r) => { if (!shadows) return null; const q = reach(at, x + camX, y + camY, r); for (let i = 0; i < q.length; i += 2) { q[i] -= camX; q[i + 1] -= camY; } return q; };
   const grey = Math.round(255 * (1 - light * 0.9));
   let amb = `#${grey.toString(16).padStart(2, '0').repeat(3)}`;
   amb = mix(amb, m.amb, light > 0.05 ? 0.5 : 0.75);
   map.begin(W, H, amb);
-  if (light > 0) { // the player carries a soft light; half of it ignores walls, so nobody is hidden
-    map.add(px, py, 320, '#ffe4c0', light * (shadows ? 0.62 : 0.98));
-    if (shadows) map.add(px, py, 210, '#ffdcb0', light * 0.75, at2(px, py, 200));
+  if (light > 0) { // the player carries a soft light
+    map.add(px, py, 320, '#ffe4c0', light * 0.98);
   }
   for (const [lx, ly, ph] of a.lamps) {
     const x = lx - camX, y = ly - camY, f = flicker(t, ph), r = (104) * f;
-    map.add(x, y, r, m.lampCol, (0.95) * (th.t < 0.6 ? 0.55 : 1), at2(x, y, r));
+    map.add(x, y, r, m.lampCol, (0.95) * (th.t < 0.6 ? 0.55 : 1));
   }
   const spot = (o, dx, dy, r, c, k) => map.add(o.x + dx - camX, o.y + dy - camY, r, c, k);
   if (g.door) spot(g.door, 8, 18, 70, '#ffd060', 0.7);
@@ -607,7 +564,6 @@ export function drawLight(g, ctx, camX, camY, W, H, light) {
   }
   map.apply(ctx);
 
-  
   // flames, and a warm halo on top of the dark
   const { R } = painter(ctx);
   const halo = (0.34) * (th.t < 0.3 ? 0.2 : th.t < 0.6 ? 0.4 : 1); // gentler in daylight
@@ -626,55 +582,4 @@ export function drawLight(g, ctx, camX, camY, W, H, light) {
     }
     ctx.restore();
   }
-  
-}
-
-// Ultra: damp or polished floors mirror whatever stands on them.
-let mir = null;
-function reflect(ctx, at, camX, camY, W, H) {
-  if (!mir || mir[0].width !== W) mir = makeCanvas(W, H);
-  mir[1].drawImage(ctx.canvas, 0, 0);
-  ctx.save();
-  ctx.scale(1, -1);
-  for (let y = Math.floor(camY / 16) + 1; y * 16 < camY + H; y++) for (let x = Math.floor(camX / 16); x * 16 < camX + W; x++) {
-    if (at(x, y) !== T.ROCK || at(x, y - 1) !== T.AIR) continue;
-    const sx = Math.max(0, x * 16 - camX), w = Math.min(16, W - sx), fy = y * 16 - camY;
-    for (const [o, h, al] of [[1, 3, 0.4], [4, 3, 0.25], [7, 4, 0.12]]) if (fy - o - h >= 0) { ctx.globalAlpha = al; ctx.drawImage(mir[0], sx, fy - o - h, w, h, sx, -(fy + o + h), w, h); }
-  }
-  ctx.restore();
-}
-
-// Ultra: the alpha of the relief, kept apart because multiply fills it in.
-let msk = null;
-function reliefMask(a, camX, camY, W, H) {
-  if (!msk || msk[0].width !== W) msk = makeCanvas(W, H);
-  const [c, x] = msk;
-  x.clearRect(0, 0, W, H);
-  for (const [q, px, py] of a.view) x.drawImage(q.relief, px - camX, py - camY);
-  return c;
-}
-
-// Ultra: dark shapes close to the camera along the bottom edge, moving a little faster.
-let fg = null;
-function foreground(ctx, camX, W, H, th) {
-  const st = th.backStyle;
-  if (!fg || fg.st !== st) {
-    const [c, x] = makeCanvas(480, 30), { R, D } = painter(x), k = st === 'sky' ? '#1d4a24' : st === 'awning' ? '#4a2c1a' : st === 'stone' ? '#1e2a24' : '#0c0a12';
-    for (const [x0, w] of [[10, 110], [300, 90]]) for (let i = 0; i < w; i += 3) {
-      const h = Math.sin((i / w) * Math.PI) * (st === 'awning' ? 9 : 12), z = hash(i, x0, 7);
-      if (st === 'sky' || st === 'stone') { const n = Math.round(h * (0.5 + z * 0.8)), ln = (z - 0.5) * 9; for (let q = 0; q < n; q++) R(Math.round(x0 + i + ln * (q / n) ** 2), 30 - q, q < n * 0.35 ? 3 : q < n * 0.7 ? 2 : 1, 1, k); } else D(x0 + i, 32, Math.round(h * (0.5 + z * 0.5)), k);
-    }
-    const [c2, y2] = makeCanvas(480, 18), p2 = painter(y2); // and hanging from the top, just under the score bar
-    for (const [x0, w] of [[150, 120], [400, 60]]) for (let i = 0; i < w; i += st === 'awning' ? 1 : 3) {
-      const z = hash(i, x0, 8), h = Math.sin((i / w) * Math.PI);
-      if (st === 'awning') p2.R(x0 + i, 0, 1, 6 + Math.round(Math.abs(Math.sin((i / 15) * Math.PI)) * 6), Math.floor(i / 15) % 2 ? '#7a3428' : '#a89878');
-      else if (st === 'sky' || st === 'stone') { for (let q = 0; q < h * 3 * (0.4 + z); q++) { const a = Math.floor(hash(i, q, 9) * 5); p2.R(x0 + i + a, q * 5, 5, 3, q % 2 ? k : shade(k, 0.1)); p2.R(x0 + i + a + 1, q * 5 - 1, 3, 5, k); } }
-      else if (i % 15 === 0) for (let q = 0; q < 5 + z * 12; q += 5) { p2.R(x0 + i, q, 3, 4, k); p2.R(x0 + i + 1, q + 1, 1, 2, '#2a2430'); p2.R(x0 + i + 1, q + 4, 1, 1, k); }
-    }
-    fg = { c, c2, st };
-  }
-  const o = (((camX * 1.35) % 480) + 480) % 480;
-  ctx.globalAlpha = 0.88;
-  for (let x = -Math.round(o); x < W; x += 480) { ctx.drawImage(fg.c, x, H - 30); ctx.drawImage(fg.c2, x, 26); }
-  ctx.globalAlpha = 1;
 }

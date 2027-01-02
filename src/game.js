@@ -20,7 +20,7 @@ import {
   makeCanvas, drawCritter, drawArcana, GEAR_FX, drawHuman, drawArmor, drawTurretBase, drawItems, drawAmmo, drawTiles, drawWeapons, drawBackdrop, makeSkyGradient,
 } from './art.js';
 import { drawText, drawCentered, textWidth } from './font.js';
-import { gfx, polish, silhouette } from './gfx/core.js';
+import { polish, silhouette } from './gfx/core.js';
 import { drawBack, drawFront, drawLight } from './gfx/side.js';
 import { drawBullet, eject, updateCases, drawCases } from './gfx/bullets.js';
 import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js';
@@ -3517,9 +3517,6 @@ export class Game {
     ctx.restore();
   }
 
-  // Graphics level 0-4 (0 = the original look); see src/gfx/.
-  setGfx(level) { gfx.level = Math.max(0, Math.min(4, level | 0)); }
-
   // Medium and up: a soft shadow on the wall behind a sprite.
   castShadow(img, x, y, flip, scale) {
     const ctx = this.ctx, [dx, dy, a] = this.wallShadow, w = img.width * scale;
@@ -3533,7 +3530,7 @@ export class Game {
 
   sprite(img, x, y, flip = false, scale = 1) {
     const ctx = this.ctx;
-    if (gfx.level > 1) img = polish(img);
+    img = polish(img);
     x = Math.round(x);
     y = Math.round(y);
     if (this.wallShadow) this.castShadow(img, x, y, flip, scale);
@@ -3746,18 +3743,7 @@ export class Game {
     const c0 = Math.max(0, Math.floor(camX / TILE)), c1 = Math.min(lvl.width - 1, c0 + W / TILE + 1);
     const r0 = Math.max(0, Math.floor(camY / TILE)), r1 = Math.min(lvl.height - 1, r0 + Math.ceil(HPX / TILE) + 1);
     const tiles = this.tiles, grid = this.grid, LW = lvl.width;
-    if (gfx.level) drawBack(this, ctx, camX, camY, W, HPX);
-    else for (let y = r0; y <= r1; y++)
-      for (let x = c0; x <= c1; x++) {
-        let c = grid[y * LW + x];
-        const px = x * TILE, py = y * TILE;
-        if (c === T.AIR || c === T.PLAT || c === T.LADDER) ctx.drawImage(tiles.back ? tiles.back[((x * 73856093) ^ (y * 19349663)) >>> 0 & 3] : tiles[0], px, py);
-        if (c === T.AIR) continue;
-        if (c === T.DIRT && y > 0 && grid[(y - 1) * LW + x] === T.AIR) c = 9;
-        if (c === T.LAVA) { this.drawLava(px, py, x, grid[(y - 1) * LW + x] !== T.LAVA); continue; }
-        ctx.drawImage(tiles[c], px, py);
-      }
-    if (this.theme.torches && gfx.level < 2) this.drawTorches(c0, c1, r0, r1);
+    drawBack(this, ctx, camX, camY, W, HPX);
     this.drawUtilityFx();
     for (const [idx, hp] of this.placed) {
       const x = idx % LW, y = (idx / LW) | 0;
@@ -3971,7 +3957,7 @@ export class Game {
       ctx.fillStyle = q.color;
       ctx.fillRect(Math.round(q.x), Math.round(q.y), 2, 2);
     }
-    if (gfx.level) drawFront(this, ctx, camX, camY, W, HPX);
+    drawFront(this, ctx, camX, camY, W, HPX);
     // secret rooms look like blank (solid) rooms until a brick of theirs is shot out
     for (const sc of this.lvl.secrets || []) {
       if (sc.open || (sc.open = sc.door.some(([x, y]) => this.tile(x, y) !== T.SECRET))) continue;
@@ -4015,31 +4001,22 @@ export class Game {
     }
     // darkness closes in on later levels
     const light = this.mapView ? 0 : this.theme.light * (this.items?.light ?? 1);
-    if (gfx.level > 1 && !this.mapView) drawLight(this, ctx, camX, camY, W, HPX, light);
-    else if (light > 0) {
-      const px = p.x + 5 - camX, py = p.y + 7 - camY;
-      const g = ctx.createRadialGradient(px, py, 30, px, py, 230);
-      g.addColorStop(0, 'rgba(8,4,14,0)');
-      g.addColorStop(1, `rgba(8,4,14,${light})`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, HPX);
-    }
+    if (!this.mapView) drawLight(this, ctx, camX, camY, W, HPX, light);
     // bullets go on top of the darkness: no glow, but always easy to see
     ctx.save();
     ctx.translate(-camX + sx, -camY);
     this.drawRounds(ctx);
     ctx.restore();
-    if (this.theme.torches || this.route?.length) {
+    if (this.route?.length) {
       ctx.save();
       ctx.translate(-camX + sx, -camY);
-      if (this.theme.torches && gfx.level < 2) this.drawTorches(c0, c1, r0, r1, true);
       this.drawRoute(); // above the darkness, so the route stays readable
       ctx.restore();
     }
   }
 
   // Everything that flies out of a gun (world space).
-  drawRounds(ctx, style) {
+  drawRounds(ctx) {
     for (const b of this.bullets) {
       const bx = Math.round(b.x), by = Math.round(b.y);
       if (b.splash) {
@@ -4063,7 +4040,7 @@ export class Game {
         ctx.fillRect(bx - 1, by - 1, 2, 2);
         continue;
       }
-      drawBullet(ctx, b, style);
+      drawBullet(ctx, b);
     }
   }
 
@@ -4104,43 +4081,6 @@ export class Game {
     };
     for (const e of this.guards) if (e.stun > 0) stars(e);
     if (this.player.stun > 0) stars(this.player);
-  }
-
-  // Dungeon wall torches: a few open wall tiles that sit one tile above a floor
-  // get a sconce with a flickering flame and a warm pool of light.
-  torchAt(x, y) {
-    const LW = this.lvl.width, g = this.grid;
-    if (((x * 31 + y * 17) % 23) !== 0 || y < 1 || y + 2 >= this.lvl.height) return false;
-    return g[y * LW + x] === T.AIR && g[(y + 1) * LW + x] === T.AIR && isSolid(g[(y + 2) * LW + x]);
-  }
-
-  // Two passes: the sconces with the walls, then the flames and their glow on top
-  // of the darkness, so torches still shine at the edge of what you can see.
-  drawTorches(c0, c1, r0, r1, glow = false) {
-    const ctx = this.ctx, t = this.t;
-    for (let y = r0; y <= r1; y++)
-      for (let x = c0; x <= c1; x++) {
-        if (!this.torchAt(x, y)) continue;
-        const px = x * TILE + 7, py = y * TILE + 6, f = Math.sin(t * 13 + x) * 0.5 + Math.sin(t * 7.3 + y * 3) * 0.5;
-        if (!glow) {
-          ctx.fillStyle = '#2a2520'; ctx.fillRect(px - 1, py + 5, 4, 2); ctx.fillRect(px, py + 7, 2, 3); // iron sconce
-          ctx.fillStyle = '#5a4028'; ctx.fillRect(px, py + 2, 2, 4); // torch handle
-          continue;
-        }
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = '#ff9a3e';
-        for (const [r, a] of [[26 + f * 2, 0.06], [16, 0.08], [8, 0.12]]) {
-          ctx.globalAlpha = a;
-          ctx.beginPath();
-          ctx.arc(px + 1, py, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.fillStyle = '#ff6a1a'; ctx.fillRect(px - 1, py - 2 - (f > 0 ? 1 : 0), 4, 4 + (f > 0 ? 1 : 0));
-        ctx.fillStyle = '#ffd23f'; ctx.fillRect(px, py - 1, 2, 2);
-        if (f > 0.6) { ctx.fillStyle = '#ff9a3e'; ctx.fillRect(px + (f > 0.8 ? 2 : -1), py - 4, 1, 1); }
-      }
   }
 
   // Freed prisoners: small icons under the top bar. A newly freed one crawls
