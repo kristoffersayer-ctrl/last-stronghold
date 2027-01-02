@@ -363,8 +363,18 @@ export class Fun {
 
   start(def) {
     this.guide = null;
-    this.active = new GAMES[def.id](this, def, this.spotOf(def.id));
+    const spot = this.spotOf(def.id);
+    if (GAMES[def.id].fromStart) this.toStart(spot);
+    this.active = new GAMES[def.id](this, def, spot);
     sfx('open');
+  }
+
+  // Races begin at the start line, also when you try again (Kris).
+  toStart(spot) {
+    const sb = this.sb, free = (x, y) => !sb.solid[sb.idx(x, y)];
+    const open = this.reachable((x, y) => free(x - 1, y) && free(x + 1, y) && free(x, y + 1)).map(([x, y]) => ({ x: (x + 0.5) * ST, y: (y + 0.5) * ST + 2 }));
+    const d = (q) => Math.hypot(q.x - spot.x, q.y - spot.y), q = open.reduce((m, k) => (d(k) < d(m) ? k : m));
+    Object.assign(sb.player, q, { roll: null, moving: false });
   }
 
   // A minigame is over. score: what its best() compares; low: lower is better.

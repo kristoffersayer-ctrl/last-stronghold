@@ -196,6 +196,7 @@ export class UI {
     if (act === 'util' && g.run?.utility?.[i] > 0) { g.run.util = i; g.changed(); }
     if (act === 'mute') toggleMute();
     if (act === 'music') toggleMusic();
+    if (act === 'credits' && g.state === 'title') g.rollCredits();
     if (act === 'display' || act === 'options' || act === 'times') this.optView = act === 'options' ? null : act;
     if (act === 'exitlevel') g.askExitLevel();
     if (act === 'devjump') g.devJumpMenu();
@@ -550,7 +551,7 @@ export class UI {
     const exit = this.g.state === 'play' && this.g.run?.inLevel ? '<button data-act="exitlevel">Exit level</button>' : '';
     const top = exit || jump ? `<div class="row tight">${exit}${jump}</div>` : '';
     const vols = `<div class="vols">${[['master', 'Master'], ['music', 'Music'], ['sfx', 'Game sounds']].map(([k, n]) => { const v = Math.round(volume(k) * 100); return `<label><span>${n}</span><input type="range" min="0" max="100" step="5" value="${v}" data-vol="${k}"><output>${v}%</output></label>`; }).join('')}</div>`;
-    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div>${vols}<div class="row tight"><button data-act="display">Display</button><button data-act="times">Best times</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
+    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div>${vols}<div class="row tight"><button data-act="display">Display</button><button data-act="times">Best times</button>${this.g.state === 'title' ? '<button data-act="credits">Credits</button>' : `<button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button>`}</div>
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }
@@ -580,7 +581,7 @@ export class UI {
   // Minimap of explored rooms. Drawn only when you enter a new room.
   drawMap() {
     const g = this.g, lvl = g.lvl, c = this.mapCtx, cv = this.map;
-    if (!lvl || ['title', 'select', 'map', 'shop', 'won', 'over'].includes(g.state)) {
+    if (!lvl || ['title', 'select', 'map', 'shop', 'won', 'over', 'credits'].includes(g.state)) {
       cv.hidden = true;
       return;
     }

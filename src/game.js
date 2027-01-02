@@ -27,6 +27,7 @@ import { SHOP, HOSTAGE_TRADE, RANSOM, GUNSMITH, EXTENDED_MAG } from './prices.js
 import { input, mouse } from './input.js';
 import { sfx, shot, toggleMute, reloadPlan, caseSound } from './sfx.js';
 import { music } from './music.js';
+import { Credits } from './credits.js';
 import { HELP, callFriend, updateHelper } from './helpers.js';
 import { best, record, daily, dayName, today } from './records.js';
 import { makeRng } from './rng.js';
@@ -110,6 +111,7 @@ const PH = 18, DUCK_H = 9;
 // Exit doors: stand in one for DOOR_TIME seconds while it grows from
 // DOOR_START of its size to full size, then you go through.
 // (Kris: 2 ticks shorter than the first 2 s, a tick being 0.6 s.)
+const WON_TIME = 9; // seconds on the final score before the credits roll by themselves
 const DOOR_TIME = 0.8, DOOR_START = 0.4;
 const MAXFALL = 480;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -854,10 +856,11 @@ export class Game {
   tune() {
     const st = this.state, run = this.run;
     if (st === 'intro' || st === 'over') return music(null);
-    if (!run || ['title', 'select', 'devpass', 'dev', 'won'].includes(st)) return music(PHASE_TUNES[0], true);
+    // the main theme (Kris): Pale Child's song, or the Meadow's tune if its file is missing
+    if (!run || ['title', 'select', 'devpass', 'dev', 'won', 'credits'].includes(st)) return music('village', PHASE_TUNES[0]);
     if (this.inBoss && this.boss) return music(run.phase === PHASE_COUNT ? 'king' : 'boss');
     const tune = PHASE_TUNES[run.phase - 1];
-    if (st === 'map' || st === 'shop') return music('village', tune); // Kris's song in every open world (the phase's tune if the file is missing)
+    if (st === 'map' || st === 'shop') return music('village', tune); // the song in every open world (the phase's tune if the file is missing)
     music(tune, this.inBoss || !!this.lvl?.puzzle);
   }
 
@@ -936,7 +939,10 @@ export class Game {
         break;
       case 'won':
         this.timer += dt;
-        if (this.timer > 1.5 && input.confirm()) this.state = 'title';
+        if (this.timer > WON_TIME || (this.timer > 1.5 && input.confirm())) this.rollCredits();
+        break;
+      case 'credits':
+        if (this.credits.update(dt, input.confirm() || input.hit('back'))) { this.credits = null; this.state = 'title'; this.changed(); }
         break;
       case 'dead':
         this.timer += dt;
@@ -3834,6 +3840,7 @@ export class Game {
     else if (this.state === 'select') this.drawSelect();
     else if (this.state === 'over') this.drawOver();
     else if (this.state === 'won') this.drawWon();
+    else if (this.state === 'credits') this.credits.draw(ctx, W, HPX);
     else if (this.state === 'map' || this.state === 'shop') this.drawMapScreen();
     else if (this.state === 'devpass' || this.state === 'dev') this.drawDev();
     else {
@@ -4711,12 +4718,18 @@ export class Game {
     drawCentered(ctx, `W: daily dungeon, ${dayName(today())}${b ? ` (your best ${clock(b.t, true)})` : ''}     Double-tap S: practice room`, W / 2, 209, '#9cf0a0');
   }
 
+  rollCredits() {
+    this.credits = new Credits(this);
+    this.state = 'credits';
+    this.changed();
+  }
+
   drawWon() {
     const ctx = this.ctx;
     ctx.fillStyle = '#1a0a14';
     ctx.fillRect(0, 0, W, HPX);
     drawCentered(ctx, 'The stronghold has fallen', W / 2, 50, '#ffd23f', 3);
-    drawCentered(ctx, 'After forty years, the animals rule the world.', W / 2, 86, '#ffffff');
+    drawCentered(ctx, 'After fifty years, the animals rule the world.', W / 2, 86, '#ffffff');
     drawCentered(ctx, `Final score: ${this.run.score}`, W / 2, 108, '#ffd23f', 2);
     if (this.run.time && this.runRecord) drawCentered(ctx, `Time in dungeons: ${clock(this.run.time)}${this.runRecord.beat ? '  A NEW BEST!' : `  (best ${clock(this.runRecord.old)})`}`, W / 2, 122, '#9cf0a0');
     this.critter(this.playerFrames(), Math.floor(this.t * 4) % 2 ? 0 : 3, W / 2 - 24, 132, false, this.run.gun, 2);

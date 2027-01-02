@@ -22,7 +22,7 @@ let html = readFileSync(join(root, 'index.html'), 'utf8');
 html = html.replace(/<!-- stamp:start[\s\S]*?<!-- stamp:end -->\n?/, '');
 const tag = '<script type="module">import "./src/main.js";</script>';
 if (!html.includes(tag)) throw new Error('module script tag not found in index.html');
-// Kris's song goes inside the file too.
+// The open-world song goes inside the file too.
 const song = join(root, 'audio/village.mp3');
 const songs = existsSync(song) ? `<script>LS_SONGS={village:"${readFileSync(song, 'base64')}"}</script>\n` : '';
 html = html.replace(tag, () => `${songs}<script>\n${js}</script>`);
