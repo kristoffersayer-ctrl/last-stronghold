@@ -18,6 +18,7 @@ const LOGO_W = 72, LOGO_H = 32;
 const LOGO_RLE = '0h1b3g1a2b0z0i1a3e1b0n1a3k1a2c1a0z0f1b3h1b0j1a3l2e1a0z0e1b3k1a0g1a3l2h1a0z0b1a2a1a3l1b0e3d1d3d1a2k1a0v1b2e3e1c3e1a0c1a3c1e3c1a2m1a0s1a2h3f1c3e1a0b3d1d3c1a2r1a0l2m1a3d1d3e0a1a3i1c2t1b0e1a2q1a3l0a3i1e2v1a2b1a2s1a3k1a3i1f2z2p1d3j1a3g1j2z2l1g3i0a3e1n2z2f1s0b1u2z2b1u0c1y2u1w0c1z1a2p1y0d1z1z1o0f1z1z1n0g1z1z1l0i1z1z1k0i1z1z1i0m1z1z1f0n1z1z1e0q1z1z1a0u1z1x0w1z1u0z0a1z1q0z0d1z1n0z0h1z1h0z0o1z1c0z0r1z0z0w1u0z0z0g1k0z0c';
 const LOGO_COLORS = [null, '#ffc90e', '#c6a839', '#fff200'];
 const LOGO_BG = '#300a24';
+const HEART = ['0110110', '1111111', '1111111', '0111110', '0011100', '0001000'];
 
 export const logo = drawLogo;
 function drawLogo() {
@@ -36,7 +37,7 @@ function drawLogo() {
 
 // The script (Kris), one line per beat. scene picks the picture.
 const BEATS = [
-  { scene: 'logo', dur: 3.6 },
+  { scene: 'logo', dur: 5 },
   { scene: 'toil', text: 'For 250,000 years, animals served humans.' },
   { scene: 'toil', text: 'We toiled arduously while our human masters profited from our work.', coins: true },
   { scene: 'kind', text: 'Some were kind...' },
@@ -146,11 +147,19 @@ export class Intro {
   logo(ctx, R, S, t, W, H) {
     R(0, 0, W, H, LOGO_BG);
     const k = W >= 300 ? 3 : 2, lw = LOGO_W * k, lh = LOGO_H * k;
-    const y = Math.round(H / 2 - lh / 2 - 18 - Math.max(0, 1 - t) * 6);
+    const y = Math.round(H / 2 - lh / 2 - 24 - Math.max(0, 1 - t) * 6);
     S(this.logoImg, W / 2 - lw / 2, y, false, k);
     const line = "Mac 'n Cheese Productions", sc = textWidth(line, 2) <= W - 16 ? 2 : 1;
     if (t > 0.6) drawCentered(ctx, line, W / 2, y + lh + 14, '#ffd23f', sc, '#5a2a10');
-    if (t > 1.2) drawCentered(ctx, 'Presents', W / 2, y + lh + 14 + 9 * sc, '#ffd23f', sc, '#5a2a10');
+    if (t > 1.2) drawCentered(ctx, 'Presents', W / 2, y + lh + 14 + 7.5 * sc, '#ffd23f', sc, '#5a2a10');
+    if (t > 1.8) { // the dedication (Kris picked the hearts)
+      const ded = 'Dedicated to Maz', w = textWidth(ded, 2) + 2, x = Math.round(W / 2 - w / 2), dy = H - 24;
+      drawCentered(ctx, ded, W / 2, dy, '#ffb3c7', 2, '#5a1a34');
+      for (const hx of [x - 14, x + w + 7]) {
+        HEART.forEach((row, j) => [...row].forEach((v, i) => +v && R(hx + i, dy + 2 + j, 1, 1, '#e8607f')));
+        R(hx + 1, dy + 3, 1, 1, '#ffc2d0');
+      }
+    }
   }
 
   // A sepia field: animals hauling a cart for a human with a whip, forever.
