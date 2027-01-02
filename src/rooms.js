@@ -172,7 +172,7 @@ const WARDEN_ROOM = [
 
 // The original puzzle of each phase (now the fallback).
 const PUZZLES = [
-  { map: STEPS, name: 'Build the stairs', hint: 'The exit is on a high shelf. Dig the dirt, then right click to place it as steps.' },
+  { map: STEPS, name: 'Build the stairs', hint: 'The exit is on a high shelf. Dig the dirt, then {rplace} to place it as steps.' },
   { map: BRIDGE, name: 'Bridge the gap', hint: 'The key is buried in the dirt down in the pit. Dig it out, then build a way across and up to the gate.' },
   { map: TOWER_LAVA, name: 'The high key', hint: 'The key sits on a high shelf. Build up to it, take the ladder down, and build a way over the lava to the gate.' },
   { map: BRIDGE, name: 'Bridge the gap, guarded', hint: 'The key is buried in the pit, the gate is high, and the guards are awake.', guards: [[8, 10], [30, 10], [17, 16]] },

@@ -55,11 +55,13 @@ addEventListener('keydown', (e) => {
   e.preventDefault();
   learn(e.code, e.key);
   if (menu) input.press(menu);
-  if (a) input.press(a);
+  if (a === 'rplace') rightPlace(true);
+  else if (a) input.press(a);
 });
 addEventListener('keyup', (e) => {
   const a = FIXED[e.code] || actionOf(e.code);
-  if (a) input.release(a);
+  if (a === 'rplace') rightPlace(false);
+  else if (a) input.release(a);
   if (MENU[e.code]) input.release(MENU[e.code]);
 });
 addEventListener('blur', () => {
@@ -67,6 +69,13 @@ addEventListener('blur', () => {
   mouse.down = false;
   mouse.right = false;
 });
+
+// Placing dirt by the pointer: right click unless Options > Controls moved it (held: keeps
+// placing). 'rclick' also marks map routes and minigame flags, even if shorter than a frame.
+function rightPlace(on) {
+  mouse.right = on;
+  for (const a of ['place', 'rclick']) on ? input.press(a) : input.release(a);
+}
 
 // Mouse aiming over the game canvas, in game pixels.
 export function bindMouse(canvas) {
@@ -77,29 +86,21 @@ export function bindMouse(canvas) {
     mouse.active = true;
   };
   // the wheel click and side buttons do whatever Options > Controls gives them (the hookshot, at first)
-  const extra = (e, on) => { const a = actionOf(mouseCode(e.button)); if (a) on ? input.press(a) : input.release(a); return true; };
+  const extra = (e, on) => {
+    const a = actionOf(mouseCode(e.button));
+    if (on) canvas.setPointerCapture?.(e.pointerId);
+    if (a === 'rplace') rightPlace(on);
+    else if (a) on ? input.press(a) : input.release(a);
+    return true;
+  };
   const down = (e) => {
     if (mouseCode(e.button)) return extra(e, true);
-    if (e.button === 2) {
-      // right click (held) places dirt next to you, toward the pointer
-      mouse.right = true;
-      input.press('place');
-      input.press('rclick'); // a right click, even one shorter than a frame
-      canvas.setPointerCapture?.(e.pointerId);
-      return;
-    }
     canvas.setPointerCapture?.(e.pointerId);
     mouse.down = true;
     input.press('click');
   };
   const up = (e) => {
     if (mouseCode(e.button)) return extra(e, false);
-    if (e.button === 2) {
-      mouse.right = false;
-      input.release('place');
-      input.release('rclick');
-      return;
-    }
     mouse.down = false;
     input.release('click');
   };
@@ -116,7 +117,7 @@ export function bindMouse(canvas) {
     down(e);
   });
   canvas.addEventListener('pointerup', up);
-  canvas.addEventListener('pointercancel', (e) => { up(e); for (const b of [1, 3, 4]) { const a = actionOf(mouseCode(b)); if (a) input.release(a); } });
+  canvas.addEventListener('pointercancel', (e) => { up(e); for (const b of [1, 2, 3, 4]) { const a = actionOf(mouseCode(b)); if (a === 'rplace') rightPlace(false); else if (a) input.release(a); } });
   // no autoscroll (Windows) or paste (Linux) from a wheel click, and the side buttons don't go back a page
   for (const ev of ['mousedown', 'mouseup', 'auxclick']) canvas.addEventListener(ev, (e) => { if (e.button === 1 || e.button >= 3) e.preventDefault(); });
   canvas.addEventListener('pointerleave', () => { if (!mouse.down) mouse.active = false; });
