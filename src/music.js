@@ -175,10 +175,10 @@ export function music(id, calm = false) {
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   try {
     stop();
-    const { ac, out } = audio();
+    const { ac, tunes } = audio();
     gain = ac.createGain();
     gain.gain.value = VOL;
-    gain.connect(out);
+    gain.connect(tunes);
     cur = { id, calm };
     step = 0;
     next = 0;
