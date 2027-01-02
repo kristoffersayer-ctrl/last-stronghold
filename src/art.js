@@ -271,11 +271,19 @@ export function drawHuman(o, frame) {
   if (o.hat === 'crown') { R(hl, headTop - 3, hw, 3, o.hatColor); for (let i = 0; i < hw; i += 3) R(hl + i, headTop - 5, 1, 2, o.hatColor); R(cx, headTop - 2, 1, 1, '#ff4057'); R(hl, headTop + 5, hw, 2, '#e8e8f0'); }
   if (o.extra === 'cape') { R(tl - 3, torsoTop, 3, th + 2, '#5a0a1a'); R(tl - 3, torsoTop, 1, th + 2, '#ffd23f'); R(tl, torsoTop, bw, 1, '#f2f4f8'); }
   if (o.hat === 'peaked') { R(hl - 1, headTop - 3, hw + 3, 3, o.hatColor); R(hl - 1, headTop - 1, hw + 3, 1, '#ffd23f'); R(hl + hw, headTop, 3, 1, '#2b2e36'); R(cx, headTop - 2, 2, 1, '#ffd23f'); R(hl + 1, headTop + 5, hw - 1, 1, '#f2f4f8'); }
+  if (o.hat === 'hood') { R(hl - 1, headTop - 2, hw + 1, 4, o.hatColor); R(hl - 1, headTop, 2, 7, o.hatColor); R(hl, headTop - 3, hw - 2, 1, o.hatColor); }
+  if (o.hat === 'band') { R(hl, headTop + 1, hw, 1, o.hatColor); R(hl - 2, headTop + 2, 2, 1, o.hatColor); R(hl + 2, headTop + 5, hw - 2, 2, '#4a2f22'); }
+  if (o.extra === 'scarf') { R(hl, headTop + 5, hw, 2, '#d0503a'); R(tl - 2, torsoTop, 3, 2, '#d0503a'); R(tl - 3, torsoTop + 2, 2, 1, '#d0503a'); }
   // arms and what they carry
   const ay = torsoTop + (frame === 2 ? 1 : 2);
   if (o.extra === 'bag') {
     if (frame === 2) { D(cx, headTop - 4, 3, '#22252c'); R(cx - 1, headTop - 8, 2, 2, '#3a3e48'); R(cx - 1, headTop - 1, 3, 4, o.shirt); }
     else { D(tl + bw + 2, torsoTop + 6, 3, '#22252c'); R(tl + bw + 1, torsoTop + 2, 2, 2, '#3a3e48'); R(tl + bw - 2, torsoTop + 2, 3, 3, o.shirt); }
+  }
+  if (o.extra === 'bat') {
+    // a big bat: over the shoulder, or swung out in front
+    if (frame === 2) { R(cx + 2, ay, 4, 3, o.skin); R(cx + 5, ay, 8, 3, '#a8703a'); R(cx + 5, ay, 8, 1, '#c98d4b'); }
+    else { R(tl + bw - 3, torsoTop + 2, 3, 4, o.skin); R(tl + bw - 1, torsoTop - 7, 3, 10, '#a8703a'); R(tl + bw - 1, torsoTop - 7, 1, 10, '#c98d4b'); }
   }
   if (o.extra === 'shield') {
     R(tl + bw + (o.gun ? 4 : 0), torsoTop - 4, 3, th + 6, '#7f9ab8');

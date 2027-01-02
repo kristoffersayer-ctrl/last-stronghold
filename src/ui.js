@@ -4,7 +4,8 @@ import { ANIMALS, HOSTAGES, SHOPKEEPER } from './animals.js';
 import { ITEM, ITEMS } from './items.js';
 import { INGREDIENTS, RECIPE, RECIPES } from './arcana.js';
 import { GUNS, GUN, CLASSES, SLOT_CLASSES, SLOT_LABELS, slotOf, maxAmmo, magSize, dps, extCost, shortName } from './loot.js';
-import { phaseName } from './theme.js';
+import { phaseName, PHASES } from './theme.js';
+import { best, dayName } from './records.js';
 import { SETS, SLOTS, SLOT_NAMES, SET_IDS, SPARE_MAX, pieceName, gearStats } from './armor.js';
 import { TILE, CW, CH } from './levelgen.js';
 import { W as VIEW_W, HPX } from './game.js';
@@ -12,7 +13,7 @@ import { toggleMute, isMuted } from './sfx.js';
 import { toggleMusic, musicOn } from './music.js';
 import { drawTabIcons } from './tabicons.js';
 import { drawSkillIcons, drawSupplyIcons } from './skillicons.js';
-import { SKILLS, XP_TABLE, MAX_LEVEL, levelFor } from './skills.js';
+import { SKILLS, XP_TABLE, MAX_LEVEL, PERK, levelFor } from './skills.js';
 import { UTILITY, UTIL_IDS, UTIL_MAX } from './utility.js';
 
 const GW = () => VIEW_W; // the game view's current width
@@ -183,7 +184,7 @@ export class UI {
     if (act === 'util' && g.run?.utility?.[i] > 0) { g.run.util = i; g.changed(); }
     if (act === 'mute') toggleMute();
     if (act === 'music') toggleMusic();
-    if (act === 'display' || act === 'options') this.optView = act === 'display' ? 'display' : null;
+    if (act === 'display' || act === 'options' || act === 'times') this.optView = act === 'options' ? null : act;
     if (act === 'exitlevel') g.askExitLevel();
     if (act === 'devjump') g.devJumpMenu();
     if (act === 'utilnext') g.nextUtility();
@@ -316,7 +317,7 @@ export class UI {
       <p class="label">Weak at</p>${list(gd.weak, 'weak')}
       <p class="small muted">${esc(gd.tip)}</p>
       <p class="label">Starting skills</p><table class="keys">${stats}</table>
-      <p class="small muted">A/D to look at another animal. Double-tap S to try it in a practice room.</p>`;
+      <p class="small muted">A/D to look at another animal. Double-tap S to try it in a practice room. W plays the daily dungeon.</p>`;
   }
 
   // Compact spec card for a gun.
@@ -499,6 +500,7 @@ export class UI {
         <div class="bar"><i style="width:${sel.pct}%;background:${s.color}"></i></div>
         <p class="sk-xp"><span>${sel.xp.toLocaleString()} XP</span><span>${sel.lv >= MAX_LEVEL ? 'Maxed' : `${sel.toNext.toLocaleString()} to ${sel.lv + 1}`}</span></p>
         <p class="small">${esc(s.does)}</p>
+        <p class="small" style="color:${sel.lv >= PERK ? '#9cf0a0' : 'var(--mute)'}">Level ${PERK} perk: ${esc(s.perk)}.</p>
         ${run?.dev ? `<div class="devpick sk-dev"><span class="small" style="align-self:center;color:#7fd8ff">Dev</span>${[['min', '1'], ['-5', '-5'], ['-1', '-1'], ['1', '+1'], ['5', '+5'], ['max', String(MAX_LEVEL)]].map(([v, l]) => `<button data-act="devlvl" data-i="${s.id}|${v}">${l}</button>`).join('')}</div>` : ''}
         <p class="sk-sub">How to train</p><ul class="sk-train">${s.train.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
     const band = run && run.companions.length
@@ -513,8 +515,18 @@ export class UI {
   settings() {
     const keys = [
       ['Move · Jump', 'A D · W'], ['Aim and shoot', 'Arrows or mouse'], ['Use potion · switch gun', '1-4 · 5-8 or wheel'], ['Brew', 'Z'], ['Reload · Semi/burst', 'R · V'],
-      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Throw · switch grenade', 'E · T'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk to a hostage · hack a turret', 'E'], ['Map · Pause · Mute', 'M · P · N'],
+      ['Climb ladder', 'W · S (A · D shuffle off)'], ['Duck · Roll', 'S · Space'], ['Drop through ledge', 'Double-tap S, hold'], ['Place dirt', 'Right click (hold F: far)'], ['Load FMJ round', 'X'], ['Throw · switch grenade', 'E · T'], ['Dig', 'C, or double-tap + hold A/D/W/S'], ['Talk to a hostage · hack a turret', 'E'], ['Call a freed prisoner', 'H'], ['Map · Pause · Mute', 'M · P · N'],
     ];
+    if (this.optView === 'times') {
+      const b = best(), tm = (r) => (r ? `<b>${Math.floor(r.t / 60)}:${String(Math.floor(r.t % 60)).padStart(2, '0')}</b><br><span class="small muted">${esc(r.a)}</span>` : '<span class="muted">-</span>');
+      const rows = PHASES.map((ph, i) => `<tr><td>${esc(ph.name)}</td>${['d1', 'd2', 'd3'].map((id) => `<td>${tm(b.levels[`${i + 1}-${id}`])}</td>`).join('')}</tr>`).join('');
+      const days = Object.keys(b.daily).sort().reverse().slice(0, 5).map((d) => `<tr><td>${dayName(d)}</td><td>${tm(b.daily[d])}</td></tr>`).join('');
+      return `<div class="row tight"><button data-act="options">← Back</button></div>
+        <p class="label">Fastest dungeon clears</p><table class="keys"><tr><td></td><td>1</td><td>2</td><td>Gate + boss</td></tr>${rows}</table>
+        <p class="label">Whole game, time in dungeons</p><p>${tm(b.run?.full)}</p>
+        <p class="label">Daily dungeon</p>${days ? `<table class="keys">${days}</table>` : '<p class="muted small">Press W on the animal picker to play today\'s.</p>'}
+        <p class="muted small">Times are kept in this browser.</p>`;
+    }
     if (this.optView === 'display') {
       const cur = document.documentElement.dataset.look || 'gray';
       const looks = Object.entries(LOOKS).map(([id, l]) => `<button data-act="look" data-i="${id}" class="${id === cur ? 'on' : ''}"><span class="swatch" style="background:${l.swatch}"></span>${l.name}${id === cur ? ' ✓' : ''}</button>`).join('');
@@ -525,7 +537,7 @@ export class UI {
     const jump = this.g.run?.dev && (this.g.state === 'play' || this.g.state === 'map') ? '<button data-act="devjump">Dev: jump (J)</button>' : '';
     const exit = this.g.state === 'play' && this.g.run?.inLevel ? '<button data-act="exitlevel">Exit level</button>' : '';
     const top = exit || jump ? `<div class="row tight">${exit}${jump}</div>` : '';
-    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button><button data-act="display">Display</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
+    return `${top}<div class="row tight"><button data-act="mute">Sound: ${isMuted() ? 'off' : 'on'}</button><button data-act="music">Music: ${musicOn() ? 'on' : 'off'}</button></div><div class="row tight"><button data-act="display">Display</button><button data-act="times">Best times</button><button data-act="quit">${this.confirmQuit ? 'Click again to quit' : 'Quit to title'}</button></div>
       <p class="label">Controls</p>
       <table class="keys">${keys.map(([a, k]) => `<tr><td>${a}</td><td>${k}</td></tr>`).join('')}</table>`;
   }
